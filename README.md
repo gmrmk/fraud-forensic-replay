@@ -1,5 +1,7 @@
 # Fraud Forensic Replay
 
+![The card fraud case in the investigator app: a card used in Houston, then at a Lagos ATM 9h 41m later](docs/screenshot.png)
+
 Built by Jonah Butterbaugh, a fraud investigator who works account takeover and payment fraud
 cases. Fraud Forensic Replay shows how an investigator reads a case: you step through each event,
 see which rules fired, and see the decision and the evidence behind it.
@@ -16,6 +18,8 @@ is fictional.
 
 Built with [Claude Code](https://claude.com/claude-code). Claude is a contributor to this
 repository. Made using Mythos 5.2 Defense.
+
+**My part:** I built the cases from my work as a fraud investigator, decided what gets checked and what each verdict is, and reviewed every output. Claude Code wrote the code.
 
 ## 1. What it is
 
