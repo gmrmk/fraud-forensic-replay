@@ -34,7 +34,9 @@ describe("the counts of a row of the list", () => {
     expect(list).toContain('<span data-counts className="text-muted">');
     const inks = [...css.matchAll(/\[data-counts\] > \[data-tone="(\w+)"\] \{ color: (.+?) !important; \}/g)].map(([, tone, ink]) => [tone, ink]);
     expect(inks).toEqual([["cyan", "inherit"], ["red", "var(--alarm-on-panel)"], ["red", `color-mix(in srgb, var(--alarm-on-panel) ${mix?.[1]}%, var(--text))`]]);
-    expect(css).toMatch(/\[data-counts\] > button \{[^}]*background: none !important;/);
+    // The plate is written on the button itself, so each part of it has to be taken off by force.
+    for (const part of ["border: 0", "padding: 0", "font-weight: inherit", "line-height: 19px", "background: none"])
+      expect(css).toMatch(new RegExp(`\\[data-counts\\] > button \\{[^}]*${part} !important;`));
   });
 });
 

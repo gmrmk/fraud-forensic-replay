@@ -36,7 +36,7 @@ describe("the stylesheet", () => {
   it("holds the factor, the zoom class and the two divided forms once", () => {
     expect(css).toMatch(/--ts:\s*1\s*;/);
     expect(css).toMatch(/\.chrome-zoom\s*\{[^}]*zoom:\s*var\(--ts\)/);
-    expect(css).toMatch(/--vh-c:[\s]*calc\(100vh\s*\/\s*var\(--ts\)\)/);
+    expect(css).toMatch(/--vh-c:[\s]*calc\(100dvh\s*\/\s*var\(--ts\)\)/);
     expect(css).toMatch(/--bottom-stack-c:[\s]*calc\(var\(--bottom-stack-h\)\s*\/\s*var\(--ts\)\)/);
   });
   it("writes no new font-size", () => {
@@ -194,13 +194,10 @@ describe("the window frame", () => {
       <WindowFrame
         id="w1"
         title="Detail"
+        heading="Detail"
         anchorScreen={{ x: 40, y }}
         z={20}
-        accent="#ff0000"
-        pinned={false}
         collapsed={false}
-        flagged={false}
-        canFlag={false}
       >
         <div>body</div>
       </WindowFrame>,
@@ -222,11 +219,11 @@ describe("the window frame", () => {
     const at100 = body(a.container);
     a.unmount();
     expect(at100).toContain("var(--vh-c)");
-    expect(at100).toContain("246px"); // the top (200), the 34 px bar and the 12 px margin
+    expect(at100).toContain("284px"); // the top (200), the header's 72 px and the 12 px margin
     useTextSize.getState().setSize(125);
     const b = frame(200);
-    // 200 window px is 160 chrome px at 125; the bar and the margin are chrome px already.
-    expect(body(b.container)).toContain("206px");
+    // 200 window px is 160 chrome px at 125; the header and the margin are chrome px already.
+    expect(body(b.container)).toContain("244px");
     b.unmount();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { TimelineControls } from "./TimelineControls";
 import { usePlayhead } from "../store/playhead";
 import { useClockForm } from "../store/clock-form";
@@ -41,17 +41,20 @@ describe("TimelineControls - VCR icon transport", () => {
     expect(usePlayhead.getState().isPlaying).toBe(true);
   });
 
-  it("fast-forward steps the rate faster (1× → 4×) and plays", () => {
+  it.each([["faster", 4], ["slower", 0.5]])("%s steps the rate from 1× to %s×, and a paused case stays paused", (name, rate) => {
+    const from = usePlayhead.getState().playhead;
     render(<TimelineControls />);
-    fireEvent.click(screen.getByRole("button", { name: /^faster$/i }));
-    expect(usePlayhead.getState().playbackRate).toBe(4);
-    expect(usePlayhead.getState().isPlaying).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}$`, "i") }));
+    expect(usePlayhead.getState()).toMatchObject({ playbackRate: rate, isPlaying: false, playhead: from });
   });
 
-  it("rewind steps the rate slower (1× → 0.5×)", () => {
+  it("a case that plays goes on at the new rate, and one that the speed 0 stopped goes again", () => {
     render(<TimelineControls />);
-    fireEvent.click(screen.getByRole("button", { name: /^slower$/i }));
-    expect(usePlayhead.getState().playbackRate).toBe(0.5);
+    act(() => usePlayhead.setState({ playbackRate: 1, isPlaying: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^faster$/i }));
+    expect(usePlayhead.getState()).toMatchObject({ playbackRate: 4, isPlaying: true });
+    act(() => usePlayhead.setState({ playbackRate: 0, isPlaying: false }));
+    fireEvent.click(screen.getByRole("button", { name: /^faster$/i }));
     expect(usePlayhead.getState().isPlaying).toBe(true);
   });
 

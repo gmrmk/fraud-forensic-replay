@@ -6,6 +6,19 @@
     <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
     <link rel="preload" href="/data/world/world.json" as="fetch" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // The list, the globe and the Inspector need 960 px side by side, and the bar on one line needs 1160. A narrower
+      // screen gets the page at that width, drawn smaller. Not every browser turns screen.width with the phone.
+      {
+        const fit = () => {
+          const sideways = screen.orientation?.type.startsWith("landscape");
+          const across = (sideways ? Math.max : Math.min)(screen.width, screen.height);
+          document.querySelector('meta[name="viewport"]').content = across >= 960 ? "width=device-width, initial-scale=1" : sideways ? "width=1160" : "width=960";
+        };
+        fit();
+        screen.orientation?.addEventListener("change", fit);
+      }
+    </script>
     <!-- Atkinson Hyperlegible Next is self-hosted via @font-face in src/index.css
          (public/fonts/) - no external font CDN dependency. -->
     <title>Fraud Forensic Replay</title>

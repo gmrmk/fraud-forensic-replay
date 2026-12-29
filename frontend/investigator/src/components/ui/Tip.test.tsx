@@ -92,7 +92,7 @@ describe("TipLayer hover", () => {
     advance(280);
     fireEvent.pointerDown(el("a"));
     expect(layer()).toBeNull();
-    fireEvent.pointerOver(el("b"));
+    fireEvent.pointerOver(el("b"), { clientX: 40 });
     advance(60);
     expect(layer()?.textContent).toContain("Thing B");
   });
@@ -855,6 +855,58 @@ describe("showTipOn", () => {
     } finally {
       loose.remove();
     }
+  });
+});
+
+describe("TipLayer after a press", () => {
+  // The browser tells a still pointer that it is over whatever a press brought under it.
+  it("shows nothing for what comes under a pointer that stands still, until the pointer moves", () => {
+    render(<Harness />);
+    fireEvent.pointerDown(el("a"), { clientX: 40, clientY: 40 });
+    fireEvent.pointerOver(el("b"), { clientX: 40, clientY: 40 });
+    advance(1000);
+    expect(layer()).toBeNull();
+    fireEvent.pointerMove(el("b"), { clientX: 40, clientY: 40 });
+    advance(1000);
+    expect(layer()).toBeNull();
+    fireEvent.pointerMove(el("b"), { clientX: 41, clientY: 40 });
+    advance(280);
+    expect(layer()?.textContent).toContain("Thing B");
+  });
+
+  it("does not come back on the pressed thing when the pointer moves on it", () => {
+    render(<Harness />);
+    fireEvent.pointerOver(el("a"), { clientX: 40, clientY: 40 });
+    advance(280);
+    fireEvent.pointerDown(el("a"), { clientX: 40, clientY: 40 });
+    fireEvent.pointerMove(el("a"), { clientX: 42, clientY: 40 });
+    advance(1000);
+    expect(layer()).toBeNull();
+  });
+
+  it("shows nothing when a script gives the focus back after a press, and does after a key", () => {
+    render(<Harness />);
+    const matches = vi.spyOn(el("a"), "matches").mockImplementation((s: string) => s === ":focus-visible");
+    fireEvent.pointerDown(el("b"), { clientX: 40, clientY: 40 });
+    act(() => el("a").focus());
+    expect(layer()).toBeNull();
+    act(() => el("a").blur());
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => el("a").focus());
+    expect(layer()?.textContent).toContain("Thing A");
+    matches.mockRestore();
+  });
+
+  it("reads the words again when they change while they are shown", async () => {
+    vi.useRealTimers();
+    render(<Harness />);
+    act(() => showTipOn(el("a")));
+    expect(layer()?.textContent).toContain("Thing A");
+    await act(async () => {
+      el("a").setAttribute("data-tip", "Thing C");
+      await Promise.resolve();
+    });
+    expect(layer()?.textContent).toBe("Thing C");
   });
 });
 

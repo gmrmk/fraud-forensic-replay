@@ -161,7 +161,7 @@ describe("buildTickerStream", () => {
     expect(stream[0].primary).toBe("$890.50 at Heskford Lekki");
   });
 
-  it("passes non-money template fields through unformatted", () => {
+  it("writes a stored word or code as the app says it", () => {
     const stream = buildTickerStream(
       {
         login: [
@@ -169,8 +169,8 @@ describe("buildTickerStream", () => {
             id: "l1",
             timestamp: "2026-05-26T10:00:00-05:00",
             device_fp: "Handset-Browser-A1F8",
-            outcome: "challenged",
-            ip_type: "vpn",
+            outcome: "challenge_passed",
+            ip_type: "residential",
           },
         ],
       },
@@ -178,7 +178,7 @@ describe("buildTickerStream", () => {
     );
 
     expect(stream).toHaveLength(1);
-    expect(stream[0].secondary).toBe("challenged, vpn");
+    expect(stream[0].secondary).toBe("Challenge passed, Residential");
   });
 
   it("does NOT decimal-pad a money-named field whose value is not a finite number", () => {
@@ -222,7 +222,7 @@ describe("buildTickerStream", () => {
   });
 
   it("renders a no-placeholder template verbatim and an absent template as empty", () => {
-    const literalNode: ScenarioNode = { ...loginNode, primary: "session", secondary: undefined };
+    const literalNode: ScenarioNode = { ...loginNode, primary: "Per hour", secondary: undefined };
     const stream = buildTickerStream(
       {
         login: [{ id: "l1", timestamp: "2026-05-26T10:00:00-05:00" }],
@@ -230,7 +230,7 @@ describe("buildTickerStream", () => {
       [literalNode],
     );
 
-    expect(stream[0].primary).toBe("session");
+    expect(stream[0].primary).toBe("Per hour");
     expect(stream[0].secondary).toBe("");
   });
 
@@ -280,6 +280,12 @@ describe("buildTickerStream", () => {
     expect(buildTickerStream({}, [])).toEqual([]);
     expect(buildTickerStream({}, [authNode, loginNode])).toEqual([]);
     expect(buildTickerStream({ auth: [] }, [authNode])).toEqual([]);
+  });
+});
+
+describe("resolveTemplate and a number", () => {
+  it("puts a comma in a whole number and leaves a number held as text alone", () => {
+    expect(resolveTemplate("${n} evaluated, ${h} h, ${mcc}", { n: 43060, h: 6.4, mcc: "5411" })).toBe("43,060 evaluated, 6.4 h, 5411");
   });
 });
 
@@ -354,7 +360,7 @@ describe("buildTickerStream against the REAL shipped manifests", () => {
     );
 
     expect(stream[0].primary).toBe("tamsinmere $1,500.00");
-    expect(stream[0].secondary).toBe("sent");
+    expect(stream[0].secondary).toBe("Sent");
   });
 
   it("every card manifest's auth/fraud primary template carries the dollar amount (density law)", () => {

@@ -106,7 +106,7 @@ describe("InspectorField", () => {
 
   // shortcut: reads source text, so a row built by a helper in another file is not seen; the render cases
   // of each body check the drawn rows.
-  it("every row of the Inspector's bodies passes a field, and the kept-out places pass none", () => {
+  it("every row of the Inspector's bodies passes a field", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const ROW = /<InspectorField\s+label=(?:"[^"]*"|\{[^}]*\})\s+field=(?:"([^"]*)"|\{[^}]*\})/g;
     // No InspectorSection is given a field: a section title carries no icon.
@@ -139,13 +139,6 @@ describe("InspectorField", () => {
     }
     // The section primitive draws no icon and takes no field.
     expect(readFileSync(resolve(here, "InspectorSection.tsx"), "utf8")).not.toMatch(/FieldIcon|LibraryIcon|\bfield\b/);
-    const OUT = [
-      "../verdict/NotesBody.tsx",
-    ];
-    for (const file of OUT) {
-      const source = readFileSync(resolve(here, file), "utf8");
-      expect([...source.matchAll(ROW)].length, file).toBe(0);
-    }
   });
 });
 

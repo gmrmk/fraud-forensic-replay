@@ -7,6 +7,7 @@ import { manifestRowToEntity } from "./adapters/manifest-row";
 import { relatedEntities, type PivotContext } from "./matches";
 import type { Entity } from "./entity";
 import type { ScenarioNode } from "./scenarios";
+import { fieldMatchSet } from "./match-set";
 import { drawCounts, showInputsOf, type DrawInputs, type ShowSwitches } from "./marks/draw";
 import { sharedRows } from "./shared-values";
 
@@ -74,10 +75,9 @@ describe("sharedRows", () => {
     ]);
   });
 
-  it("never counts the record itself among a row's members", () => {
-    for (const row of sharedRows(N4, NODES, CTX)) expect(row.members.map((m) => m.id)).not.toContain("nw-0004");
-    const own = sharedRows(N4, NODES, CTX).find((r) => r.key === "network_seen:principal_id")!;
-    expect(own.members.map((m) => m.id)).toEqual(["nw-0005"]);
+  it("counts the record with the others of its kind, and in no other row", () => {
+    const own = sharedRows(N4, NODES, CTX).filter((r) => r.kind === "network_seen");
+    expect(own.map((r) => r.members.map((m) => m.id))).toEqual([["nw-0004", "nw-0005"], ["nw-0004", "nw-0006"]]);
   });
 
   it("reads each row's words and colour from the manifest, the field's label as the Inspector prints it", () => {
@@ -89,15 +89,17 @@ describe("sharedRows", () => {
     expect(row.open).toEqual({ type: "matches", field: "principal_id", value: "pr-1" });
   });
 
-  it("matches the Matches press: the members of a field's rows are what relatedEntities lists, less the record", () => {
-    const rows = sharedRows(N4, NODES, CTX);
-    for (const [field, value] of [["principal_id", "pr-1"], ["network_id", "net-1"]] as const) {
-      const counted = rows.filter((r) => r.field === field && r.open.type === "matches").reduce((n, r) => n + r.members.length, 0);
-      expect(counted, field).toBe(relatedEntities(field, value, CTX).length - 1);
+  it("matches the Matches press: a row's members are the list it opens, and a field's rows are all of the value's", () => {
+    const rows = sharedRows(N4, NODES, CTX).filter((r) => r.open.type === "matches");
+    for (const row of rows) {
+      expect(row.members.map((m) => m.id).sort(), row.key).toEqual(
+        fieldMatchSet(row.field, row.value, CTX, null, row.kind).rows.map((r) => r.record.id).sort(),
+      );
     }
-    // One value, one kind: the row's own count equals the press's, less the record.
-    const net = rows.find((r) => r.key === "request_sample:network_id")!;
-    expect(net.members.map((m) => m.id)).toEqual(["rq-1", "rq-3"]);
+    for (const [field, value] of [["principal_id", "pr-1"], ["network_id", "net-1"]] as const) {
+      const counted = rows.filter((r) => r.field === field).reduce((n, r) => n + r.members.length, 0);
+      expect(counted, field).toBe(relatedEntities(field, value, CTX).length);
+    }
   });
 
   it("carries each member's time, 0 for a record with none", () => {

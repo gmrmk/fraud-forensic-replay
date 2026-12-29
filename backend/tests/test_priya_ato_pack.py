@@ -8,6 +8,7 @@ This is the second signal that the signature fires: it builds the REAL pack
 through the REAL pipeline and runs the REAL rules.evaluate over it."""
 
 import json
+import math
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -476,10 +477,23 @@ def test_the_takeover_is_unchanged_in_every_field(tmp_path):
     ]
 
 
+MANIFEST = Path(__file__).resolve().parents[1] / "scenarios" / "priya-ato.scenario.json"
+
+
+def test_the_story_opens_on_both_of_its_places():
+    # The record that is selected at first stands in Frankfurt, and the card is at home in Houston.
+    home = json.loads(MANIFEST.read_text(encoding="utf-8"))["home"]
+    assert home == SCENARIOS["priya-ato"].home
+    for lat, lng in ((29.7604, -95.3698), (50.1109, 8.6821)):
+        p1, p2 = math.radians(home["lat"]), math.radians(lat)
+        dlng = math.radians(lng - home["lng"])
+        cos = math.sin(p1) * math.sin(p2) + math.cos(p1) * math.cos(p2) * math.cos(dlng)
+        assert math.degrees(math.acos(cos)) <= 45
+
+
 def test_the_phish_note_ends_at_what_the_case_knows():
-    manifest = Path(__file__).resolve().parents[1] / "scenarios" / "priya-ato.scenario.json"
     for annotations in (
         SCENARIOS["priya-ato"].annotations,
-        json.loads(manifest.read_text(encoding="utf-8"))["annotations"],
+        json.loads(MANIFEST.read_text(encoding="utf-8"))["annotations"],
     ):
         assert annotations[0]["note"].endswith("before the takeover login.")

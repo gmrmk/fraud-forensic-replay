@@ -1,5 +1,6 @@
 /** The head of an open Matches, on the panel's first line: what is open, and the cross that closes it. */
 import type { ReactNode } from "react";
+import { X } from "lucide-react";
 import { displayLabel, labelForField } from "../../lib/manifest-fields";
 import { sentenceLabel, sentenceValue } from "../../lib/plain-case";
 import type { MatchSet } from "../../lib/match-set";
@@ -42,9 +43,9 @@ export function MatchHead({ name, children }: { name: string; children: ReactNod
         // The tooltip repeats the name, so it is not also given as a description and read twice.
         {...tip([words])}
         aria-description={undefined}
-        className="shrink-0 leading-none focus-visible:![outline-offset:-2px]"
+        className="shrink-0 focus-visible:![outline-offset:-2px]"
       >
-        ×
+        <X aria-hidden size={17} />
       </button>
     </div>
   );
@@ -63,6 +64,16 @@ export function attributeWords(field: string, value: string, set: MatchSet) {
     })
     .find(Boolean);
   return { label: sentenceLabel(name), value: sentenceValue(said || value) };
+}
+
+/** What a tag on the globe lists: how many, and what they have in common. */
+export function TagTitle({ title, shared }: { title: string; shared: string }) {
+  return (
+    <>
+      <div className="font-mono text-[11px] text-text">{title}</div>
+      {shared ? <div className="font-mono text-[9px] text-muted">{shared}</div> : null}
+    </>
+  );
 }
 
 /** The value, the attribute's name, and the counts under them. */

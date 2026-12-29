@@ -1,32 +1,23 @@
 /**
- * Evidence Workspace window store - the revived pivot store,
- * extended with a three-tier anchor model.
+ * Evidence Workspace window store.
  *
- * Tiers: unpinned glance (single transient slot, replaced by the next
- * glance) → pinned (screen-anchored, survives scrubs) → flagged
- * (node-anchored: lngLat resolved at flag time + a screen-space tether
- * offset; travels with the camera). Collapse-to-bar is orthogonal.
+ * A window stands on the screen, or is tied to a place on the map (node-anchored: the place + a
+ * screen-space tether offset; travels with the camera). A record's window that is not pinned is one
+ * transient slot, replaced by the next record's window. Collapse-to-bar is orthogonal.
  *
  * Per-session only - no localStorage. State resets on reload.
  */
 import { create } from "zustand";
-import type { EntityMatch } from "../lib/matches";
 import type { Entity } from "../lib/entity";
 import { canonicalKind, sameRecord, type RecordRef } from "../lib/marks/types";
 import type { NoteLink } from "../lib/notes/types";
 import { nextPopoutOffset } from "../lib/popout-stack";
 import { popoutOpened } from "../lib/window-focus";
 import { chromeToWindowNow } from "./text-size";
-import {
-  DETAIL_WINDOW_DIMS, NOTES_POPOUT_DIMS, PILE_POPOUT_DIMS, RECORD_WINDOW_DIMS, SECTION_POPOUT_DIMS,
-} from "../lib/window-dims";
+import { INSPECTOR_REACH, RECORD_WINDOW_DIMS, SECTION_POPOUT_DIMS } from "../lib/window-dims";
 
-/** What a popout window shows: one manifest-declared section, a decision's notes, or the list
- *  of records piled at one spot. */
-export type PopoutView =
-  | { type: "section"; sectionId: string; label: string }
-  | { type: "notes"; label: string }
-  | { type: "pile"; label: string; memberIds: readonly string[] };
+/** What a popout window shows: one manifest-declared section of its record. */
+export interface PopoutView { sectionId: string; label: string }
 
 export type Anchor =
   | { type: "screen"; x: number; y: number }
@@ -35,11 +26,9 @@ export type Anchor =
 export interface DetailWindowState {
   id: string;
   kind: "detail";
-  entity: EntityMatch;
-  /** Set on a popout opened from an inspector section; absent on a glance. */
-  view?: PopoutView;
+  entity: Entity;
+  view: PopoutView;
   anchor: Anchor;
-  pinned: boolean;
   collapsed: boolean;
   z: number;
 }
@@ -62,7 +51,6 @@ export interface NoteWindowState {
   noteId: string | null;
   seed: NoteSeed | null;
   anchor: { type: "screen"; x: number; y: number };
-  pinned: boolean;
   collapsed: boolean;
   z: number;
   dirty: boolean;
@@ -79,9 +67,9 @@ export type NoteTarget = { noteId: string } | { seed: NoteSeed };
 
 /**
  * The record's own window. `pinned` is ALWAYS the record's pin (the marks store writes it through
- * `setRecordPinned`), never read from the anchor: a pinned record's window is a pinned window that no
- * glance or other record window evicts. Node-anchored when the record has a place, on the screen
- * when not. It has no flag control: `togglePinned`, `flagToNode` and `unflag` leave it alone.
+ * `setRecordPinned`), never read from the anchor: a pinned record's window is one that no
+ * other record window evicts. Node-anchored when the record has a place, on the screen
+ * when not: `flagToNode` and `unflag` leave it alone.
  */
 export interface RecordWindowState {
   id: string;
@@ -114,10 +102,9 @@ export interface PivotStoreState {
   /** Null until a map is mounted: popouts then stack in one column. */
   pinRoom: PinRoom | null;
   setPinRoom: (fn: PinRoom | null) => void;
-  openGlance: (entity: EntityMatch, at: { x: number; y: number }) => void;
   /** Open a note window: a new draft (`seed`) or a saved note (`noteId`; one window for one note,
-   *  raised when it is asked for again). It opens pinned, so a glance never evicts it
-   *  and unsaved text is never lost that way. `at` is its first place on the screen. With `inside`
+   *  raised when it is asked for again). No other window evicts it, so unsaved text is never
+   *  lost that way. `at` is its first place on the screen. With `inside`
    *  (the id of a record's window) the note is written in that card. A card holds one note: one with
    *  changes stores itself first, and the answer is then the id of the note that is still there. */
   openNote: (target: NoteTarget, at?: { x: number; y: number }, inside?: string) => string;
@@ -129,14 +116,13 @@ export interface PivotStoreState {
   discardNote: (id: string) => void;
   /** A draft was saved: the window now edits that note. */
   bindNote: (id: string, noteId: string) => void;
-  /** Open (or raise) a popout pinned beside the entity's pin, or beside `at` when given (a linked
-   *  badge's popout tethers where it was clicked). Null when there is no spot to pin it to. */
-  openPopout: (entity: Entity, view: PopoutView, at?: { lng: number; lat: number }) => string | null;
+  /** Open (or raise) a popout tied to the entity's place, beside it. Null when it has none. */
+  openPopout: (entity: Entity, view: PopoutView) => string | null;
   /**
    * Open (or raise) the record's own window. One window per record: an open one is raised, unfolded and
    * takes the new `pinned`. A new one drops the unpinned windows first. With a place it is node
-   * anchored, offset like a popout; without, it sits on the screen at `at`, else at a default spot
-   * that steps 24 px for each record window already open. Callers use `openRecordWindow`
+   * anchored, offset like a popout; without, it sits on the screen at `at`, else beside the Inspector,
+   * 24 px further for each record window already open. Callers use `openRecordWindow`
    * (`store/marks.ts`), which fills `place` from the record's lookup and its node.
    */
   openRecord: (
@@ -145,7 +131,6 @@ export interface PivotStoreState {
   ) => string;
   /** The record's pin changed: every window of that record follows. */
   setRecordPinned: (record: RecordRef, pinned: boolean) => void;
-  togglePinned: (id: string) => void;
   toggleCollapsed: (id: string) => void;
   flagToNode: (
     id: string,
@@ -184,9 +169,8 @@ function askCardToLeave(windows: WorkspaceWindow[], card: string, z: number): Wo
   });
 }
 
-/** The single transient slot: drop whatever unpinned window exists. A note window with changes
- *  that are not saved stays, pinned or not: a glance must not lose the person's text. A card whose
- *  note has changes stays until the note is stored; a card that goes takes its notes along. */
+/** The single transient slot: drop the record windows that are not pinned. A card whose note has
+ *  changes stays until the note is stored; a card that goes takes its notes along. */
 function withoutUnpinned(windows: WorkspaceWindow[], z: number): WorkspaceWindow[] {
   const gone = new Set<string>();
   let kept = windows;
@@ -197,35 +181,19 @@ function withoutUnpinned(windows: WorkspaceWindow[], z: number): WorkspaceWindow
   }
   return kept.filter((w) => {
     if (w.kind === "record") return !gone.has(w.id);
-    if (w.kind === "note" && w.inside) return !gone.has(w.inside);
-    return w.pinned || (w.kind === "note" && w.dirty);
+    return !(w.kind === "note" && w.inside && gone.has(w.inside));
   });
 }
 
 /** A person asked for this card again: it stays, and no other note waits for it. */
 const stays = (w: RecordWindowState): RecordWindowState => ({ ...w, leaving: false, next: undefined });
 
-function viewKey(v: PopoutView): string {
-  switch (v.type) {
-    case "notes": return "notes";
-    case "pile": return `pile:${v.memberIds.join(",")}`;
-    case "section": return `section:${v.sectionId}`;
-  }
-}
-
 function isPopoutOf(w: WorkspaceWindow, entity: Entity, view: PopoutView): boolean {
-  return (
-    w.kind === "detail" && w.view !== undefined && w.entity.kind === "entity" &&
-    w.entity.entity.kind === entity.kind && w.entity.entity.id === entity.id &&
-    viewKey(w.view) === viewKey(view)
-  );
+  return w.kind === "detail" && w.entity.kind === entity.kind && w.entity.id === entity.id && w.view.sectionId === view.sectionId;
 }
 
-const POPOUT_HEIGHT: Record<PopoutView["type"], number> = {
-  section: SECTION_POPOUT_DIMS.height, notes: NOTES_POPOUT_DIMS.height, pile: PILE_POPOUT_DIMS.height,
-};
 // The estimates are the chrome's pixels; stacking happens in window pixels, so each crosses out.
-const popoutHeight = (v: PopoutView) => chromeToWindowNow(POPOUT_HEIGHT[v.type]);
+const popoutHeight = () => chromeToWindowNow(SECTION_POPOUT_DIMS.height);
 /** The note window's estimated height (chrome px). It is never node-anchored, so only the stacking
  *  of popouts reads it. */
 const NOTE_WINDOW_HEIGHT = 430;
@@ -234,7 +202,14 @@ const NOTE_WINDOW_HEIGHT = 430;
 function estHeight(w: WorkspaceWindow): number {
   if (w.kind === "note") return chromeToWindowNow(NOTE_WINDOW_HEIGHT);
   if (w.kind === "record") return chromeToWindowNow(RECORD_WINDOW_DIMS.height);
-  return w.view ? popoutHeight(w.view) : chromeToWindowNow(DETAIL_WINDOW_DIMS.height);
+  return popoutHeight();
+}
+
+/** Where a window without a place opens: beside the Inspector, clear of the left list, a step further for each
+ *  such window that is open. */
+function besideInspector(open: number): { x: number; y: number } {
+  const x = window.innerWidth - chromeToWindowNow(INSPECTOR_REACH + RECORD_WINDOW_DIMS.width) - 24 * open;
+  return { x: Math.max(8, Math.round(x)), y: 80 + 24 * open };
 }
 
 export const usePivotStore = create<PivotStoreState>((set, get) => ({
@@ -242,16 +217,6 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
   nextZ: 20,
   pinRoom: null,
   setPinRoom: (fn) => set({ pinRoom: fn }),
-
-  openGlance: (entity, at) => {
-    const s = get();
-    const w: DetailWindowState = {
-      id: makeId(), kind: "detail", entity,
-      anchor: { type: "screen", x: at.x, y: at.y },
-      pinned: false, collapsed: false, z: s.nextZ,
-    };
-    set({ windows: [...withoutUnpinned(s.windows, s.nextZ), w], nextZ: s.nextZ + 1 });
-  },
 
   openNote: (target, at, inside) => {
     const s = get();
@@ -291,13 +256,13 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
     if (held) windows = windows.filter((w) => w.id !== held.id);
     // The place of a new framed window counts the framed ones alone.
     const count = windows.filter((w) => w.kind === "note" && !w.inside).length;
-    const place = at ?? { x: 120 + 24 * count, y: 80 + 24 * count };
+    const place = at ?? besideInspector(count);
     const w: NoteWindowState = {
       id: makeId(), kind: "note",
       noteId: "noteId" in target ? target.noteId : null,
       seed: "seed" in target ? target.seed : null,
       anchor: inside === undefined ? { type: "screen", x: place.x, y: place.y } : NO_PLACE,
-      pinned: true, collapsed: false, z: s.nextZ, dirty: false, closeAsked: false,
+      collapsed: false, z: s.nextZ, dirty: false, closeAsked: false,
       ...(inside === undefined ? {} : { inside }),
     };
     if (inside !== undefined) {
@@ -351,8 +316,8 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
       windows: s.windows.map((w) => (w.id === id && w.kind === "note" ? { ...w, noteId } : w)),
     })),
 
-  openPopout: (entity, view, at) => {
-    const spot = at ?? entity.coords;
+  openPopout: (entity, view) => {
+    const spot = entity.coords;
     if (!spot) return null;
     const s = get();
     const open = s.windows.find((w) => isPopoutOf(w, entity, view));
@@ -371,12 +336,12 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
           ? [{ lngLat: w.anchor.lngLat, offset: w.anchor.offset, collapsed: w.collapsed, height: estHeight(w) }]
           : []
       ),
-      s.pinRoom ? { height: popoutHeight(view), ...s.pinRoom(lngLat) } : undefined
+      s.pinRoom ? { height: popoutHeight(), ...s.pinRoom(lngLat) } : undefined
     );
     const w: DetailWindowState = {
-      id: makeId(), kind: "detail", entity: { kind: "entity", entity }, view,
+      id: makeId(), kind: "detail", entity, view,
       anchor: { type: "node", lngLat, offset },
-      pinned: true, collapsed: false, z: s.nextZ,
+      collapsed: false, z: s.nextZ,
     };
     set({ windows: [...s.windows, w], nextZ: s.nextZ + 1 });
     return w.id;
@@ -414,7 +379,7 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
       anchor = { type: "node", lngLat, offset };
     } else {
       const count = kept.filter((w) => w.kind === "record").length;
-      const spot = place.at ?? { x: 120 + 24 * count, y: 80 + 24 * count };
+      const spot = place.at ?? besideInspector(count);
       anchor = { type: "screen", x: spot.x, y: spot.y };
     }
     const w: RecordWindowState = {
@@ -431,16 +396,6 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
       windows: s.windows.map((w) => (w.kind === "record" && sameRecord(w.record, record) ? { ...w, pinned } : w)),
     })),
 
-  togglePinned: (id) =>
-    set((s) => ({
-      windows: s.windows.map((w) =>
-        // Flag implies pinned: pin state is not directly togglable while
-        // node-anchored - unflag first (the control renders disabled-active).
-        // A record window's pin is its record's pin: it never toggles here.
-        w.id === id && w.kind !== "record" && w.anchor.type === "screen" ? { ...w, pinned: !w.pinned } : w
-      ),
-    })),
-
   toggleCollapsed: (id) =>
     set((s) => ({
       windows: s.windows.map((w) => (w.id === id ? { ...w, collapsed: !w.collapsed } : w)),
@@ -449,15 +404,15 @@ export const usePivotStore = create<PivotStoreState>((set, get) => ({
   flagToNode: (id, lngLat, offset) =>
     set((s) => ({
       windows: s.windows.map((w) =>
-        w.id === id && w.kind !== "note" && w.kind !== "record" ? { ...w, anchor: { type: "node", lngLat, offset }, pinned: true } : w
+        w.id === id && w.kind === "detail" ? { ...w, anchor: { type: "node", lngLat, offset } } : w
       ),
     })),
 
   unflag: (id, at) =>
     set((s) => ({
       windows: s.windows.map((w) =>
-        w.id === id && w.kind !== "record" && w.anchor.type === "node"
-          ? { ...w, anchor: { type: "screen", x: at.x, y: at.y }, pinned: true }
+        w.id === id && w.kind === "detail"
+          ? { ...w, anchor: { type: "screen", x: at.x, y: at.y } }
           : w
       ),
     })),

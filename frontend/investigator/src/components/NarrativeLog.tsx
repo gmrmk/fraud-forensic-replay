@@ -7,15 +7,17 @@ import { useShowInputs, useYourMarks } from "../store/marks";
 import { useNotesStore } from "../store/notes";
 import { drawRecordOf, isShown } from "../lib/marks/draw";
 import { useSoloIds } from "../hooks/useSoloIds";
-import { PivotBadge } from "./pivot/PivotBadge";
-import { otherCounts, relatedEntities, type EntityMatch, type MatchableField, type PivotContext } from "../lib/matches";
+import { FieldMatchBadge } from "./match/FieldMatchBadge";
+import type { MatchableField } from "../lib/matches";
 import { tip } from "./ui/Tip";
-import { NarrativeColumns } from "./NarrativeColumns";
+import { NarrativeColumns, type ListPlace } from "./NarrativeColumns";
 import { entityOf, recordOf, type NarrativeRow as Row } from "./narrative-row";
 import { openTagMenuFrom } from "../store/tag-menu";
 import { canonicalKind } from "../lib/marks/types";
 import { blocksOf } from "../lib/trail";
+import { ADD_ROW } from "../lib/tooltip-words/notes";
 import { YOURS_WORDS } from "../lib/tooltip-words/yours";
+import { addNote, placeNoteWindow } from "./notes/open-note";
 import type { RecordLookup } from "./notes/record-lookup";
 import { usePickedPath, useShownPath } from "./paths/path-session";
 import { useStopFacts } from "./paths/stop-facts";
@@ -33,6 +35,12 @@ const EMPTY_ROWS: Row[] = [];
 
 /** How many events the list shows at first, and how many more each press of "Show more" brings. */
 const PAGE = 8;
+
+/** The values of a row that carry a count. */
+const countedOf = (e: Row): [MatchableField, string][] =>
+  e.kind === "login" ? [["device_fp", e.l.device_fp]]
+  : e.kind === "auth" || e.kind === "fraud" ? [["mcc", e.t.mcc], ["merchant_country", e.t.merchant_country]]
+  : [];
 
 /** The middle side's name and what it says on hover. */
 const PATHS_SIDE = ["Paths", "The paths of the data and your own. Press to show them."] as const;
@@ -57,7 +65,7 @@ function SideButton({ side, lit, words, onPick, children }: {
 
 /** Docked collapsible left rail - the chronological spine. Last 8 events at
  *  or before the playhead, earlier ones on request, of the row shown alone while one is; row click pauses + selects; a row's ×N counts
- *  open glance windows (quick-look, no selection change). Beside it the paths and
+ *  open Matches, as the Inspector's do. Beside it the paths and
  *  the investigator's own list; an open Matches stands in the place of all three and of the head line, so the
  *  list cannot be folded then. What closes gives the focus back.
  *  The panel stands in every story. Data from usePivotData and
@@ -97,7 +105,6 @@ export function NarrativeLog({ lookup }: { lookup: RecordLookup }) {
   // component re-renders at ~60fps during playback. Sort the merged rows
   // ONCE per dataset change; per frame only a binary search runs, and
   // `recent` keeps a STABLE reference while the visible ids are unchanged
-  // so the counts memo below never re-walks the datasets mid-playback
   // (at 43k-row population scale the old
   // filter+sort-per-frame shape real jank).
   const sorted: Row[] = useMemo(() => {
@@ -131,26 +138,11 @@ export function NarrativeLog({ lookup }: { lookup: RecordLookup }) {
     [sorted, visibleIndex, shown],
   );
 
-  // Precompute badge counts once per render (relatedEntities is O(n) per call).
-  // shortcut: every row shown is counted, and drawn again at each frame of play; draw the rows in sight alone if a long list stutters.
-  const counts = useMemo(() => {
-    const txCtx = { transactions, logins, places: [] };
-    const loginCtx = { transactions: [], logins, places: [] };
-    const of = (field: MatchableField, value: string, ctx: PivotContext) =>
-      ({ field, value, count: relatedEntities(field, value, ctx).length, others: otherCounts(field, value, ctx) });
-    const map = new Map<string, ReturnType<typeof of>[]>();
-    for (const e of recent) {
-      if (e.kind === "login") map.set(e.l.id, [of("device_fp", e.l.device_fp, loginCtx)]);
-      else if (e.kind === "auth" || e.kind === "fraud")
-        map.set(e.t.id, [of("mcc", e.t.mcc, txCtx), of("merchant_country", e.t.merchant_country, txCtx)]);
-    }
-    return map;
-  }, [recent, transactions, logins]);
-
   // His list. A note without a record is a block of its own, so that each can be opened.
   const path = useShownPath();
   const marks = useYourMarks(lookup);
   const notes = useNotesStore((s) => s.notes);
+  const notesReady = useNotesStore((s) => s.scenario !== null);
   const facts = useStopFacts();
   const blocks = useMemo(
     () => blocksOf(path, marks, notes, lookup, facts).flatMap((b) => (b.stop !== null ? [b] : b.notes.map((n) => ({ ...b, key: `note:${n.id}`, notes: [n] })))),
@@ -166,24 +158,34 @@ export function NarrativeLog({ lookup }: { lookup: RecordLookup }) {
 
   const panel = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  // A count of the list goes with the list when it opens Matches. Its place among the counts stays, or -1, and so does
+  // the list's own place, so that closing brings both back.
+  const countsIn = () => [...(panel.current?.querySelectorAll<HTMLElement>("[data-counts] button") ?? [])];
+  const counted = useRef(-1);
+  const stood = useRef<ListPlace | null>(null);
   const was = useRef(false);
+  // The cross goes with the list it closes. A press elsewhere that closes the list leaves the focus where it is.
+  const crossed = useRef(false);
   useLayoutEffect(() => {
     const focused = document.activeElement;
     // Null when what had the focus has left the page.
     const held = focused instanceof HTMLElement && focused !== document.body && focused.isConnected ? focused : null;
     if (matching) {
       // The button that opened it. A press inside the list keeps the one from before.
-      if (held && !held.closest("[data-match-list]")) opener.current = held;
-      else if (!held && was.current) panel.current?.querySelector<HTMLElement>("[data-match-list] [data-close]")?.focus();
-    } else if (was.current && !held) {
-      const back = opener.current?.isConnected
+      if (held && !held.closest("[data-match-list]")) {
+        opener.current = held;
+        counted.current = -1;
+      } else if (!held && (was.current || counted.current >= 0)) panel.current?.querySelector<HTMLElement>("[data-match-list] [data-close]")?.focus();
+    } else if (crossed.current && !held) {
+      const back = countsIn()[counted.current] ?? (opener.current?.isConnected
         ? opener.current
         // Two searches: one list of selectors gives the first on the page, and the side button stands above the rows.
         : (panel.current?.querySelector<HTMLElement>('[role="button"][tabindex="0"], [data-head][tabindex="0"]') ??
-          panel.current?.querySelector<HTMLElement>('[data-sides] [aria-pressed="true"]'));
-      back?.focus();
+          panel.current?.querySelector<HTMLElement>('[data-sides] [aria-pressed="true"]')));
+      back?.focus({ preventScroll: true });
     }
     was.current = matching;
+    crossed.current = false;
   }, [opened, matching]);
 
   const onRow = (e: Row) => {
@@ -195,11 +197,16 @@ export function NarrativeLog({ lookup }: { lookup: RecordLookup }) {
   };
   const onMenu = (ev: MouseEvent<HTMLElement>, e: Row) =>
     openTagMenuFrom(ev, [{ kind: canonicalKind(e.kind), id: recordOf(e).id }], "row");
-  const badgesOf = (e: Row, entity: EntityMatch) => counts.get(recordOf(e).id)?.map((c) => <PivotBadge key={c.field} entity={entity} {...c} />);
+  const badgesOf = (e: Row) => countedOf(e).map(([field, value]) => <FieldMatchBadge key={field} field={field} value={value} />);
 
   return (
     <aside
       ref={panel}
+      onClickCapture={(ev) => {
+        const button = (ev.target as Element).closest<HTMLElement>("button")!;
+        if (matching) crossed.current = button?.matches("[data-close]") ?? false;
+        else counted.current = countsIn().indexOf(button);
+      }}
       // A row's hover text sits beside the list, so it covers no other row.
       data-tip-beside="right"
       // The sheets read this: the fold itself, and where the drawing strip begins.
@@ -258,13 +265,29 @@ export function NarrativeLog({ lookup }: { lookup: RecordLookup }) {
       )}
       {matching && <MatchList />}
       {!collapsed && !matching && side === "paths" && <PathsSide />}
-      {!collapsed && !matching && side === "yours" && <YoursList path={path} blocks={blocks} lookup={lookup} />}
+      {!collapsed && !matching && side === "yours" && (blocks.length > 0 ? (
+        <YoursList path={path} blocks={blocks} lookup={lookup} />
+      ) : (
+        <button
+          type="button"
+          data-first-note
+          disabled={!notesReady}
+          aria-label={ADD_ROW.name}
+          {...tip([ADD_ROW.name])}
+          // This button goes when the list has its first note, so the focus comes back to the side's own.
+          onClick={() => addNote(placeNoteWindow(panel.current!.getBoundingClientRect(), "right"), panel.current!.querySelector<HTMLElement>('[data-side="yours"]'))}
+          className="mx-3 mb-3 mt-1 self-start rounded font-mono text-[10px] text-text disabled:opacity-40"
+        >
+          {ADD_ROW.visible}
+        </button>
+      ))}
       {!collapsed && !matching && side === "story" && (
         <NarrativeColumns
           rows={recent}
           playhead={playhead}
           selectedId={selectedId}
           badgesOf={badgesOf}
+          stood={stood}
           onRow={onRow}
           onMenu={onMenu}
         />

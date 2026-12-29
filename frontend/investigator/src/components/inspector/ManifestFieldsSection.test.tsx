@@ -39,7 +39,7 @@ describe("ManifestFieldsSection declared sections", () => {
   it("renders the section in declared order with a pop-out control", () => {
     render(<ManifestFieldsSection entity={change} />);
     expect(screen.getByText("Bank-account Change")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pop out Bank-account change beside its pin" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Bank-account change in a window at its place on the map" })).toBeInTheDocument();
     const text = document.body.textContent ?? "";
     expect(text.indexOf("ACCT ****1685")).toBeLessThan(text.indexOf("ACCT ****4471"));
     expect(text).toContain("Mon, Jun 8 at 9:08 AM");
@@ -207,9 +207,9 @@ describe("ManifestFieldsSection fold", () => {
   it("keeps the pop-out control outside the fold button", () => {
     render(<ManifestFieldsSection entity={change} />);
     const fold = screen.getByRole("button", { name: "Fold the Bank-account Change section" });
-    expect(fold).not.toContainElement(screen.getByRole("button", { name: "Pop out Bank-account change beside its pin" }));
+    expect(fold).not.toContainElement(screen.getByRole("button", { name: "Open Bank-account change in a window at its place on the map" }));
     fireEvent.click(fold);
-    expect(screen.getByRole("button", { name: "Pop out Bank-account change beside its pin" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Bank-account change in a window at its place on the map" })).toBeInTheDocument();
   });
 
   it("folds Shared Values too, last, and a folded section keeps its own state apart from the others", () => {

@@ -6,16 +6,13 @@
 import { memo, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { GROUP_ROWS, groupPaths, lineOn, switchGroup, switchLine, type DataPath, type PathGroup } from "../../lib/data-paths";
-import { kindOnPanelVar, paletteForKind } from "../../lib/entity-palette";
 import { titleLabel } from "../../lib/plain-case";
 import { PATH_WORDS, lineName, linesName, morePaths } from "../../lib/tooltip-words/paths";
 import { useDataPaths } from "../../store/data-paths";
-import { useStoryInk } from "../../store/kind-ink";
 import { useLayers } from "../../store/layers";
 import { useMarksStore } from "../../store/marks";
 import { useSchema } from "../../store/schema";
-import { KIND_SLOT } from "../../theme/entity-mapping";
-import { useOnMenu } from "../LayerRow";
+import { useKindOnPanel } from "../LayerRow";
 import { tip } from "../ui/Tip";
 import { PathButtons } from "./PathButtons";
 import { LineSquare, PathRow, PathStops } from "./PathRow";
@@ -110,13 +107,9 @@ export const PathsSide = memo(function PathsSide() {
   const all = useDataPaths((s) => s.all);
   const nodes = useSchema((s) => s.nodes);
   const hasOwn = useMarksStore((s) => s.paths.length > 0);
-  const onMenu = useOnMenu();
-  const ink = useStoryInk();
+  const colorOf = useKindOnPanel();
   const groups = useMemo(() => groupPaths(paths, nodes), [paths, nodes]);
   const wholes = useMemo(() => groupPaths(all, nodes), [all, nodes]);
-  // As the map draws the line: a built-in kind in its slot's shade for a panel, a story's own kind in its colour,
-  // stepped until it reads on the list.
-  const colorOf = (kind: string) => (kind in KIND_SLOT ? `var(${kindOnPanelVar(kind)})` : onMenu(ink.get(kind)?.mark ?? paletteForKind(kind).hex));
   return (
     // The list has no dialog round it, so this takes the focus when the row that had it goes. The list cuts off
     // what stands outside it, so the ring is drawn inside. The shade at the foot says that more lies below. The

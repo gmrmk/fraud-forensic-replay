@@ -1,9 +1,7 @@
-import { Fragment, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useTimeForm } from "../hooks/useMoment";
 import { isRefused } from "../lib/declined";
 import { HOU_TZ } from "../lib/houston-day";
-import type { EntityMatch } from "../lib/matches";
-import { entityLngLat } from "../lib/node-anchor";
 import { sentenceValue } from "../lib/plain-case";
 import { clock, usd } from "../lib/time-words";
 import { useSchema } from "../store/schema";
@@ -18,6 +16,9 @@ const DAY = new Intl.DateTimeFormat("en-US", { timeZone: HOU_TZ, weekday: "long"
 
 export type { NarrativeRow };
 
+/** Where the list stood when it was taken away, and its first row then. */
+export interface ListPlace { first: string; top: number }
+
 interface Props<Row extends EventRow> {
   rows: readonly Row[];
   /** The clock: the first line has no heading while it is of the clock's day. */
@@ -25,7 +26,9 @@ interface Props<Row extends EventRow> {
   /** The selected record, whose row is shaded. */
   selectedId: string | null;
   /** The counts of a row, on a line of their own, or null. */
-  badgesOf?: (row: Row, entity: EntityMatch) => ReactNode;
+  badgesOf?: (row: Row) => ReactNode;
+  /** Where the list keeps its place while it is away. It takes the place again if its first row is still the same. */
+  stood?: RefObject<ListPlace | null>;
   onRow: (row: Row) => void;
   /** A right press, or the keyboard's menu key, on a row. */
   onMenu: (event: MouseEvent<HTMLElement>, row: Row) => void;
@@ -33,9 +36,11 @@ interface Props<Row extends EventRow> {
   rowGoes?: boolean;
   /** The colour of a row's kind where the story gives its kind one of its own. */
   inkOf?: (row: Row) => string | undefined;
-  /** The rows of an open Matches: a second line under the name, and what the list knows each row by. */
+  /** The rows of an open Matches: a second line under the name, what the list knows each row by, and the name and
+   *  state of a row that says others than its record's own. */
   matches?: {
     detail: (row: Row) => readonly string[];
+    says?: (row: Row) => { place: string; state: string } | undefined;
     props: (row: Row) => { "data-match-key": string; "data-later"?: true; tabIndex: number };
   };
 }
@@ -44,11 +49,20 @@ interface Props<Row extends EventRow> {
  *  its amount, and a heading where the day changes. The columns are one grid, so every line shares their
  *  edges; on a narrow screen the state stands under the amount and the place keeps its width. A row whose
  *  record has a place has its button to the map at its right. */
-export function NarrativeColumns<Row extends EventRow>({ rows, playhead, selectedId, badgesOf, onRow, onMenu, rowGoes = false, inkOf, matches }: Props<Row>) {
+export function NarrativeColumns<Row extends EventRow>({ rows, playhead, selectedId, badgesOf, onRow, onMenu, stood, rowGoes = false, inkOf, matches }: Props<Row>) {
   const nodeFor = useSchema((s) => s.nodeFor);
   const form = useTimeForm();
+  const box = useRef<HTMLDivElement>(null);
+  const first = rows[0] ? idOf(rows[0]) : "";
+  useLayoutEffect(() => {
+    const list = box.current!;
+    if (stood?.current?.first === first) list.scrollTop = stood.current.top;
+    return () => {
+      if (stood) stood.current = { first, top: list.scrollTop };
+    };
+  }, [stood, first]);
   return (
-    <div data-narrative-columns className="overflow-y-auto">
+    <div ref={box} data-narrative-columns className="overflow-y-auto">
       {rows.map((e, i) => {
         const entity = entityOf(e);
         const id = idOf(e);
@@ -62,6 +76,7 @@ export function NarrativeColumns<Row extends EventRow>({ rows, playhead, selecte
         const day = e.ts > 0 ? DAY.format(e.ts) : null;
         const ink = inkOf?.(e);
         const detail = matches?.detail(e) ?? [];
+        const says = matches?.says?.(e);
         return (
           <Fragment key={id}>
             {day !== null && day !== DAY.format(i === 0 ? playhead : rows[i - 1].ts) ? <div data-day className="text-[9px] text-muted">{day}</div> : null}
@@ -86,18 +101,17 @@ export function NarrativeColumns<Row extends EventRow>({ rows, playhead, selecte
             >
               <span data-time className="text-muted">{day === null ? "" : clock(e.ts, form)}</span>
               <span data-place>
-                {e.kind === "transfer" ? sentenceValue(e.transfer.rail) : headlineOf(entity)}
+                {says?.place ?? (e.kind === "transfer" ? sentenceValue(e.transfer.rail) : headlineOf(entity))}
               </span>
               {/* A story's own record has no amount, so its state ends at the line's edge. */}
               <span data-state className={`${alarm ? "text-[color:var(--alarm-on-panel)]" : "text-muted"} ${e.kind === "entity" ? "col-span-2 text-right" : ""}`} style={{ color: ink }}>
-                {state}
+                {says?.state ?? state}
               </span>
               <span data-amount className="font-semibold">
                 {money === null ? null : refused ? <s className="font-normal text-muted">{usd(money.amount)}</s> : usd(money.amount)}
               </span>
-              <span data-counts className="text-muted">{badgesOf?.(e, entity)}</span>
-              {/* An account change or a transfer has no place to go to. */}
-              <span data-go>{rowGoes || entityLngLat(entity) === null ? null : <TargetButton entity={entity} variant="row" />}</span>
+              <span data-counts className="text-muted">{badgesOf?.(e)}</span>
+              <span data-go>{rowGoes ? null : <TargetButton entity={entity} variant="row" />}</span>
               {detail.length === 0 ? null : (
                 <span data-detail className="text-[9px] text-muted">
                   {detail.map((words) => (

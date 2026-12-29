@@ -62,7 +62,7 @@ import { checkScenario } from "../lib/notes/schema";
 import { fail, ok, type Check, type Note, type NoteError, type NoteErrorCode } from "../lib/notes/types";
 import { overlaysOf } from "../lib/verdicts";
 import { useLayers } from "./layers";
-import { useNavigation } from "./navigation";
+import { bringIntoSight } from "./navigation";
 import { makeLine, useNotesStore } from "./notes";
 import { usePivotData } from "./pivot-data";
 import { usePivotStore } from "./pivot";
@@ -441,7 +441,7 @@ export function openRecordWindow(
   if (scenario === null) return null;
   const rec: RecordRef = { kind: canonicalKind(record.kind), id: record.id };
   const lngLat = lookup(rec)?.lngLat ?? null;
-  if (lngLat !== null && usePivotStore.getState().pinRoom?.(lngLat).seen === false) useNavigation.getState().panTo(lngLat);
+  if (lngLat !== null) bringIntoSight(lngLat);
   return usePivotStore.getState().openRecord(rec, {
     lngLat,
     pinned: nodeOf(marks.nodes, rec)?.pinned ?? false,

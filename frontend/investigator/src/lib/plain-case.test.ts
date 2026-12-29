@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainCase, plainMarks, sentenceLabel, sentenceValue, codeWords, titleLabel } from "./plain-case";
+import { plainCase, plainLine, plainMarks, sentenceLabel, sentenceValue, codeWords, titleLabel } from "./plain-case";
 import { moment } from "./time-words";
 import { formatTimeDelta } from "./entities";
 
@@ -49,6 +49,16 @@ describe("the words of Quiet", () => {
 
   it("leaves a sentence that only holds a time alone", () => {
     expect(sentenceValue("Seen at 7:41 AM in Lekki")).toBe("Seen at 7:41 AM in Lekki");
+  });
+});
+
+describe("a record's line of parts", () => {
+  it("writes each part as the app says it, and keeps names, ids and figures", () => {
+    expect(plainLine("grant_created, 720 h")).toBe("Grant created, 720 h");
+    expect(plainLine("failure, net-102 hosting")).toBe("Failure, net-102 hosting");
+    expect(plainLine("aldermoor.example, team, 40 seats")).toBe("aldermoor.example, Team, 40 seats");
+    expect(plainLine("run_a1, seat_7")).toBe("run_a1, seat_7");
+    expect(plainLine("")).toBe("");
   });
 });
 

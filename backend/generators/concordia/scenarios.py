@@ -167,7 +167,7 @@ SCENARIOS: dict[str, ScenarioConfig] = {
     "priya-ato": ScenarioConfig(
         id="priya-ato",
         label="Account, Houston ATO",
-        home={"lat": 31.0, "lng": -95.0, "zoom": 4},
+        home={"lat": 45.0, "lng": -54.0, "zoom": 2},
         # Authored scenario: the sim is never run for priya-ato (cli.py branches to
         # sim/scripted.py), so it carries no agent prompts. The placeholders make a
         # programmatic run_sim(scenario="priya-ato") produce nothing rather than a

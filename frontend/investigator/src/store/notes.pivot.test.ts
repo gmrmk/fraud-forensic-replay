@@ -1,6 +1,6 @@
 /**
- * The note window's place in the workspace store: it opens pinned (a glance must not
- * evict unsaved text), it opens once for one saved note, and closeWindow checks a dirty flag.
+ * The note window's place in the workspace store: no other window takes its
+ * place (its text may be unsaved), it opens once for one saved note, and closeWindow checks a dirty flag.
  */
 import { describe, it, expect, beforeEach } from "vitest";
 import { usePivotStore, type NoteWindowState } from "./pivot";
@@ -16,24 +16,23 @@ const note = (id: string): NoteWindowState => {
 describe("note windows in the pivot store", () => {
   beforeEach(() => usePivotStore.setState({ windows: [], nextZ: 20 }));
 
-  it("a draft opens pinned, clean, not asked to close, on the screen at the given place", () => {
+  it("a draft opens clean, not asked to close, on the screen at the given place", () => {
     const id = st().openNote({ seed: SEED }, { x: 120, y: 90 });
     const w = note(id);
     expect(w.kind).toBe("note");
     expect(w.noteId).toBeNull();
     expect(w.seed).toEqual(SEED);
-    expect(w.pinned).toBe(true);
     expect(w.dirty).toBe(false);
     expect(w.closeAsked).toBe(false);
     expect(w.anchor).toEqual({ type: "screen", x: 120, y: 90 });
   });
 
-  it("a glance does not evict a note window, even when it is unpinned", () => {
+  it("no record's window takes the place of a note window", () => {
     const id = st().openNote({ seed: SEED }, { x: 10, y: 10 });
-    st().togglePinned(id); // the person unpins it
     st().setNoteDirty(id, true);
-    st().openGlance({ kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } }, { x: 5, y: 5 });
-    expect(st().windows.some((w) => w.id === id)).toBe(true);
+    for (const rec of ["rec-1", "rec-2"]) st().openRecord({ kind: "stop", id: rec }, { lngLat: null, pinned: false });
+    expect(st().windows.map((w) => w.kind)).toEqual(["note", "record"]);
+    expect(st().windows[0].id).toBe(id);
   });
 
   it("a saved note opens once: asking again raises the same window", () => {
@@ -96,10 +95,8 @@ describe("note windows in the pivot store", () => {
     expect(again).toBe(id);
   });
 
-  it("closeWindow still closes the other kinds of window without a question", () => {
-    st().openGlance({ kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } }, { x: 1, y: 1 });
-    const id = st().windows[0].id;
-    st().closeWindow(id);
+  it("closeWindow closes a record's window without a question", () => {
+    st().closeWindow(st().openRecord({ kind: "stop", id: "rec-1" }, { lngLat: null, pinned: true }));
     expect(st().windows).toHaveLength(0);
   });
 });

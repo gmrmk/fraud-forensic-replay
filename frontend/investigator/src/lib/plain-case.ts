@@ -70,3 +70,12 @@ export function sentenceValue(value: string): string {
   const said = words.split(" ").map((w) => (INITIALS.has(w) ? w.toUpperCase() : w)).join(" ");
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
+
+/** A record's line of parts in words: a stored code loses its underscores ("challenge_passed" is "Challenge
+ *  passed"). An id holds a digit after its underscore and stays. */
+export const plainLine = (line: string): string =>
+  line
+    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (code) => code.replaceAll("_", " "))
+    .split(", ")
+    .map(sentenceValue)
+    .join(", ");

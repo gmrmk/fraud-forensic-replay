@@ -1,6 +1,6 @@
 /**
- * Per-entity-kind palette helper. Returns the colors of a record's
- * window and of the Inspector's title.
+ * Per-entity-kind palette helper. Returns the color of a kind and the
+ * class of the Inspector's title.
  *
  * The 4-color semantic palette IS the visual language. An investigator
  * needs to read entity type at a glance without parsing text:
@@ -14,8 +14,8 @@ import { slotFor, type RampSlot } from "../theme/entity-mapping";
 import { useSchema } from "../store/schema";
 
 export interface EntityPalette {
-  /** Hex value - pass to WindowFrame's `accent` prop, use anywhere
-   *  Tailwind opacity utilities would no-op on hex tokens. */
+  /** Hex value - use anywhere Tailwind opacity utilities would no-op on
+   *  hex tokens. */
   hex: string;
   /** Tailwind text utility, e.g. `text-accent`. Safe with hex tokens. */
   textClass: string;

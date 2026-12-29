@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useSelection } from "../store/selection";
 import { TargetButton } from "./target/TargetButton";
 import { DecisionsSection } from "./inspector/DecisionsSection";
@@ -111,10 +112,9 @@ export function Inspector() {
         <button
           type="button"
           onClick={clear}
-          className="font-mono text-[10px] tracking-widest text-muted hover:text-text px-2"
           aria-label="Close inspector"
         >
-          ×
+          <X aria-hidden />
         </button>
       </div>
       <div data-inspector-scroll className="flex-1 min-h-0 overflow-y-auto foot-cue">

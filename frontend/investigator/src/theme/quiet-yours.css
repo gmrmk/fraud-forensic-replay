@@ -31,11 +31,12 @@
 :root[data-color] [data-paths-side] [data-path-group] > :first-child { padding-left: 14px; font-size: 13.5px; }
 :root[data-color] [data-paths-side] [data-more-paths] { padding-left: 34px; }
 :root[data-color] [data-paths-side] [data-more-stops] { padding-left: 48px; line-height: 20px; }
-/* What can be done with a path of your own, under its row, and the button that makes one of the pinned records. */
+/* What can be done with a path of your own, under its row, and the buttons that make a path of the pinned records
+   and a first note. */
 :root[data-color] [data-paths-side] [data-path-field] { padding-left: 34px; }
 :root[data-color] [data-paths-side] [data-path-field] input { height: 26px; border-radius: 7px !important; font-size: 14.5px; }
 :root[data-color] [data-paths-side] [data-path-acts] { padding: 2px 14px 8px 34px; }
 :root[data-color] [data-paths-side] [data-path-acts] :is(div, span) { font-size: 13.5px; }
-:root[data-color] [data-paths-side] :is([data-path-acts] button, [data-join-pinned]) { height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--hairline); font-size: 13.5px; font-weight: 600; }
+:root[data-color] aside[data-list] :is([data-path-acts] button, [data-join-pinned], [data-first-note]) { height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--hairline); font-size: 13.5px; font-weight: 600; }
 :root[data-color] [data-paths-side] [data-join-pinned] { margin-left: 34px; }
 :root[data-color] [data-paths-side] [data-join-pinned] > :last-child { font-weight: 400; }

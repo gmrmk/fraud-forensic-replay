@@ -1,6 +1,7 @@
 import { Target } from "lucide-react";
 import { useNavigation } from "../../store/navigation";
 import type { EntityMatch } from "../../lib/matches";
+import { entityLngLat } from "../../lib/node-anchor";
 import { tip } from "../ui/Tip";
 
 interface Props {
@@ -18,12 +19,13 @@ const ICON_SIZE: Record<Props["variant"], number> = {
   row: 10,
 };
 
-/** Universal "go to entity on map" affordance. Lives on every entity-anchored
- *  surface: Inspector header, DetailWindow header, Flyout header,
- *  PivotPopover rows, NarrativeLog rows. Click → useNavigation.navigate
- *  → pan + zoom + pulse + pause + silent selection echo. */
+/** The sign that goes to an event on the map: in the Inspector's head, and at the end of a
+ *  row of the left list whose own press only shows the event. A press runs
+ *  useNavigation.navigate: the map turns and comes closer, the place pulses, the clock
+ *  goes to the event's time and stands, and the event is selected. A record without a place has none. */
 export function TargetButton({ entity, variant }: Props) {
   const navigate = useNavigation((s) => s.navigate);
+  if (entityLngLat(entity) === null) return null;
 
   return (
     <button

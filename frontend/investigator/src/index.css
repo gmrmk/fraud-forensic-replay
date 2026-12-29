@@ -76,7 +76,7 @@
      This is the one place the CSS divides; every chrome height cap reads these two. (Assumes a
      viewport length inside a zoomed element is multiplied by the zoom: design section 7.) */
   --ts: 1;
-  --vh-c: calc(100vh / var(--ts));
+  --vh-c: calc(100dvh / var(--ts));
   --bottom-stack-c: calc(var(--bottom-stack-h) / var(--ts));
 
   /* The colour of a note's slot (lib/notes/colours.ts): the on-panel variable of the scheme, on the
@@ -161,9 +161,11 @@
   left: calc(0.75rem + 44px + 8px - var(--strip-at));
 }
 
-/* The rows of an open Matches that the clock has not reached are in the muted ink. */
+/* What the clock has not reached is in the muted ink: a row of an open Matches, and a window's words. */
 [data-match-list] [data-later],
-[data-match-list] [data-later] .text-text {
+[data-match-list] [data-later] .text-text,
+[data-window-frame][data-later] [data-window-name],
+[data-window-frame][data-later] [data-window-body] .text-text {
   color: var(--text-muted);
 }
 
@@ -208,8 +210,8 @@
   }
 
   /* Bloomberg-terminal-style scrollbars - thin, dark, accent on hover.
-     Override browser defaults so scrollable panels (PivotPopover rows,
-     Inspector body, NarrativeLog) read as part of the HUD chrome
+     Override browser defaults so scrollable panels (the left list, the
+     Inspector body) read as part of the HUD chrome
      instead of stock OS gutters. Applies to WebKit/Blink (Chrome,
      Edge, Safari); Firefox uses scrollbar-* properties on `*`. */
   ::-webkit-scrollbar {
@@ -393,16 +395,9 @@
   from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to   { opacity: 1; transform: none; }
 }
-/* fill-mode backwards, NOT both/forwards: a filled animation's final
- * opacity:1 sits in the animation cascade origin, which outranks normal
- * inline styles (MDN Cascade), so it would defeat the inline dim
- * (opacity:0.45) on dimmed windows forever after the enter completes.
- * With backwards, the enter plays, then opacity returns to the inline
- * style. (Task 6 re-review; MDN-cited.) */
 .win-enter { animation: win-enter var(--dur-normal) var(--ease-out-expo) backwards; }
 @media (prefers-reduced-motion: reduce) {
   .win-enter { animation: none; }
-  /* The frame sets its fold and dim transitions inline; only !important outranks an
-     inline style. */
+  /* The frame sets its fold transitions inline; only !important outranks an inline style. */
   [data-window-frame], [data-window-frame] * { transition: none !important; }
 }

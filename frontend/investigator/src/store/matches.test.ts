@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useMatches } from "./matches";
 import { useLeftList } from "./left-list";
+import { usePlayhead } from "./playhead";
 import { useTerminalRows } from "../components/match/terminal-rows";
 
 /** Narrow the union for assertions - field-mode tests read field and value. */
@@ -71,6 +72,30 @@ describe("toggle: the same press closes", () => {
     expect(useMatches.getState().active).toBeNull();
   });
 
+  it("holds one kind of a value apart from another and from all of them", () => {
+    const { toggle } = useMatches.getState();
+    toggle("org_id", "org-1", "signin");
+    expect(fieldActive()?.kind).toBe("signin");
+    toggle("org_id", "org-1", "usage");
+    expect(fieldActive()?.kind).toBe("usage");
+    toggle("org_id", "org-1");
+    expect(fieldActive()).toMatchObject({ field: "org_id", value: "org-1" });
+    expect(fieldActive()?.kind).toBeUndefined();
+    toggle("org_id", "org-1", "usage");
+    toggle("org_id", "org-1", "usage");
+    expect(useMatches.getState().active).toBeNull();
+  });
+
+  it("keeps where the clock stood at each opening", () => {
+    usePlayhead.setState({ playhead: 100 });
+    useMatches.getState().open("mcc", "5411");
+    expect(useMatches.getState().openedAt).toBe(100);
+    usePlayhead.setState({ playhead: 200 });
+    expect(useMatches.getState().openedAt).toBe(100);
+    useMatches.getState().openRule("decision:a");
+    expect(useMatches.getState().openedAt).toBe(200);
+  });
+
   it("toggleRule opens a rule, moves to another, and closes on the open one", () => {
     const rule = () => {
       const a = useMatches.getState().active;
@@ -82,6 +107,31 @@ describe("toggle: the same press closes", () => {
     expect(rule()).toBe("decision:b");
     useMatches.getState().toggleRule("decision:b");
     expect(useMatches.getState().active).toBeNull();
+  });
+});
+
+describe("a tag's records", () => {
+  const ids = () => {
+    const a = useMatches.getState().active;
+    return a?.mode === "tag" ? a.ids : null;
+  };
+  beforeEach(() => useMatches.setState({ active: null }));
+
+  it("toggleTag opens a tag's records, moves to another tag's, and closes on the same ones", () => {
+    useMatches.getState().toggleTag(["d1", "d2"]);
+    expect(ids()).toEqual(["d1", "d2"]);
+    useMatches.getState().toggleTag(["d1", "d3"]);
+    expect(ids()).toEqual(["d1", "d3"]);
+    useMatches.getState().toggleTag(["d1", "d3"]);
+    expect(useMatches.getState().active).toBeNull();
+  });
+
+  it("take the place of an open value, and a value takes theirs", () => {
+    useMatches.getState().open("mcc", "5411");
+    useMatches.getState().openTag(["d1"]);
+    expect(ids()).toEqual(["d1"]);
+    useMatches.getState().open("mcc", "5411");
+    expect(ids()).toBeNull();
   });
 });
 
@@ -98,6 +148,11 @@ describe("opening unfolds the left list", () => {
 
   it("unfolds for a rule", () => {
     useMatches.getState().openRule("decision:x");
+    expect(useLeftList.getState().folded).toBe(false);
+  });
+
+  it("unfolds for a tag", () => {
+    useMatches.getState().openTag(["d1"]);
     expect(useLeftList.getState().folded).toBe(false);
   });
 

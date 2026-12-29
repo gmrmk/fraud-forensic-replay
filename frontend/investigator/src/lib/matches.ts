@@ -48,8 +48,8 @@ export type EntityMatch =
 export interface PivotContext {
   transactions: Transaction[];
   logins: LoginEvent[];
-  /** Present for downstream consumers (PivotPopover / DetailWindow
-   *  rendering); not used by relatedEntities matching - no pivotable
+  /** Present for downstream consumers (the notes' record lookup); not
+   *  used by relatedEntities matching - no pivotable
    *  field maps to the place side per FIELD_SOURCES. */
   places: Place[];
   /** Behavioral kinds - optional so lean single-kind contexts (inspector

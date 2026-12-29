@@ -1,3 +1,4 @@
+import { bringIntoSight } from "../../store/navigation";
 import { usePivotStore, type PopoutView } from "../../store/pivot";
 import { popoutOpened } from "../../lib/window-focus";
 import type { Entity } from "../../lib/entity";
@@ -8,12 +9,13 @@ interface Props {
   view: PopoutView;
 }
 
-/** Inspector section control: opens the section as a window pinned beside the entity's pin.
- *  Absent for a geography-less entity (nothing on the globe to pin to). */
+/** Inspector section control: opens the section as a window beside the entity's place, which the map
+ *  turns to. Absent for a geography-less entity (nothing on the globe to tie it to). */
 export function PopOutButton({ entity, view }: Props) {
   const openPopout = usePivotStore((s) => s.openPopout);
-  if (!entity.coords) return null;
-  const name = `Pop out ${view.label} beside its pin`;
+  const place = entity.coords;
+  if (!place) return null;
+  const name = `Open ${view.label} in a window at its place on the map`;
   return (
     <button
       type="button"
@@ -22,6 +24,7 @@ export function PopOutButton({ entity, view }: Props) {
       {...tip([name])}
       aria-description={undefined}
       onClick={(e) => {
+        bringIntoSight(place);
         const id = openPopout(entity, view);
         if (id) popoutOpened(id, e.currentTarget);
       }}

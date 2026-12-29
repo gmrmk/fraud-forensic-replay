@@ -1,9 +1,8 @@
 // frontend/investigator/src/lib/bar-size.test.ts
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   BAR_SIZE_KEY,
   BAR_SIZES,
-  DEFAULT_BAR_SIZE,
   parseBarSize,
   readBarSize,
   writeBarSize,
@@ -27,9 +26,8 @@ describe("the key and the three values", () => {
     expect(BAR_SIZE_KEY).toBe("ffr.barsize");
   });
 
-  it("the three values are line, middle and open, and the default is middle", () => {
+  it("the three values are line, middle and open", () => {
     expect([...BAR_SIZES]).toEqual(["line", "middle", "open"]);
-    expect(DEFAULT_BAR_SIZE).toBe("middle");
   });
 
   it("the key is written once in this module, as the exported constant", () => {
@@ -96,6 +94,19 @@ describe("readBarSize", () => {
     } finally {
       if (real) Object.defineProperty(window, "localStorage", real);
     }
+  });
+});
+
+describe("a window too low for the open bar, as a phone held sideways", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("gives one line while nothing is saved, and keeps a saved size", () => {
+    const asked = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    expect(readBarSize(memoryStorage())).toBe("line");
+    expect(asked).toHaveBeenCalledWith("(max-height: 599px)");
+    expect(readBarSize(memoryStorage({ [BAR_SIZE_KEY]: "middle" }))).toBe("middle");
   });
 });
 

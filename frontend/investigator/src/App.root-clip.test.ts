@@ -7,8 +7,8 @@ import appSource from "./App.tsx?raw";
 // app up. `overflow-clip` clips the same way but cannot be scrolled at all.
 describe("App shell", () => {
   it("clips its overflow instead of hiding it (never a scroll container)", () => {
-    const shell = appSource.match(/className="([^"]*\bh-screen\b[^"]*\bw-screen\b[^"]*)"/);
-    expect(shell, "the h-screen w-screen root container").not.toBeNull();
+    const shell = appSource.match(/className="([^"]*\bh-dvh\b[^"]*\bw-screen\b[^"]*)"/);
+    expect(shell, "the h-dvh w-screen root container").not.toBeNull();
     const classes = shell![1].split(/\s+/);
     expect(classes).toContain("overflow-clip");
     expect(classes).not.toContain("overflow-hidden");

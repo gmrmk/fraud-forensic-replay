@@ -1,13 +1,12 @@
-// Test C6.3 (theme follow): the dashed tether of a flagged window takes the colour of a story's own kind
-// in the live theme and colour mode, for a record window and for a detail window, so it is the colour
-// the record window's own frame is drawn in. Dark neon keeps the manifest colour; a kind that has a
-// palette slot keeps the colour it has today.
+// Test C6.3 (theme follow): the dashed tether of a window that is tied to its place takes the colour of a
+// story's own kind in the live theme and colour mode, for a record's window and for a section's. Dark neon
+// keeps the manifest colour; a kind that has a palette slot takes that slot's shade for a panel, which the
+// sheet of the live scheme gives.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import type maplibregl from "maplibre-gl";
 import { PivotWindowsLayer } from "./PivotWindowsLayer";
 import { RECORD } from "../notes/test-support";
-import { paletteForKind } from "../../lib/entity-palette";
 import type { Entity } from "../../lib/entity";
 import type { PivotContext } from "../../lib/matches";
 import type { ScenarioNode } from "../../lib/scenarios";
@@ -53,8 +52,8 @@ afterEach(() => {
 const strokes = (c: HTMLElement) => Array.from(c.querySelectorAll("line")).map((l) => l.getAttribute("stroke"));
 const openRecord = () => usePivotStore.getState().openRecord({ kind: "stop", id: "rec-1" }, { lngLat: RECORD.coords, pinned: false });
 // A popout is a detail window anchored to its point on the globe, so it draws a tether.
-const SECTION = { type: "section", sectionId: "sign-in", label: "Sign-in" } as const;
-const openDetail = (entity: Entity) => usePivotStore.getState().openPopout(entity, SECTION, here);
+const SECTION = { sectionId: "sign-in", label: "Sign-in" };
+const openDetail = (entity: Entity) => usePivotStore.getState().openPopout(entity, SECTION);
 
 describe("PivotWindowsLayer: the tether follows the theme and the colour mode", () => {
   it("a record window's tether is the resolver's mark in light neon, and follows a live switch", () => {
@@ -82,12 +81,12 @@ describe("PivotWindowsLayer: the tether follows the theme and the colour mode", 
     expect(strokes(container)).toEqual([storyInk(NODES, "light", "neon").get("stop")?.mark]);
   });
 
-  it("a kind that has a palette slot keeps its colour in every state", () => {
+  it("a kind that has a palette slot takes the slot's shade for a panel in every state", () => {
     openDetail({ ...stopEntity, id: "d-2", kind: "login" });
     for (const [theme, color] of [["light", "neon"], ["dark", "monochrome"], ["light", "deuteranopia"]] as const) {
       useTheme.setState({ theme, color });
       const { container, unmount } = render(<PivotWindowsLayer map={map} context={context} />);
-      expect(strokes(container), `${theme} ${color}`).toEqual([paletteForKind("login").hex]);
+      expect(strokes(container), `${theme} ${color}`).toEqual(["var(--r2-on-panel)"]);
       unmount();
     }
   });

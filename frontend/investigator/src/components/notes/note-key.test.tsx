@@ -191,7 +191,7 @@ describe("Timeline: N opens a draft at the playhead", () => {
       render(<Timeline transactions={[]} genericEntities={[stop]} />);
       (document.activeElement as HTMLElement | null)?.blur();
       fireEvent.keyDown(track(), { key: "n" });
-      expect(anchorOf()).toEqual({ type: "screen", x: 120, y: 80 });
+      expect(anchorOf()).toEqual({ type: "screen", x: window.innerWidth - 640, y: 80 });
     });
 
     it("a note linked to the selected record closes on its first Save and focus returns to the track", async () => {

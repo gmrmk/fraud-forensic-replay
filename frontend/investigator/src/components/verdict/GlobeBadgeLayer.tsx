@@ -12,7 +12,7 @@
  * lower, clear of the circle and its sign, and it comes back up when the circle goes. A press opens
  * what the badge says; a right press opens the menu of the record it speaks of, or the list of them.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import { BadgeMarker } from "./BadgeMarker";
 import { VerdictCapsule } from "./VerdictCapsule";
@@ -125,8 +125,6 @@ export function GlobeBadgeLayer({ map }: { map: maplibregl.Map | null }) {
     return new Map(rows.length === 0 ? [] : piles.map((p) => [p.key, p.family === "decision" ? dropUnder([p.anchor, ...p.members].map((m) => map!.project(m.lngLat)), halfWidth(p), rows, project) : 0]));
   }, [map, piles, rows]);
 
-  const activate = useCallback((pile: Pile, trigger: HTMLElement) => openBadge(pile, trigger, nodes), [nodes]);
-
   if (!map) return null;
   return (
     <>
@@ -141,7 +139,7 @@ export function GlobeBadgeLayer({ map }: { map: maplibregl.Map | null }) {
             anchor={decision ? "top" : "bottom-left"}
             offsetY={decision ? TAG_GAP + (drops.get(pile.key) ?? 0) : -2}
             name={badgeName(pile, nodes, stamp)}
-            onActivate={(trigger) => activate(pile, trigger)}
+            onActivate={() => openBadge(pile)}
             onMenu={(e, trigger) => {
               const records = recordsOf(pile, all, nodes);
               if (records.length > 0) openTagMenuFrom(e, records, "plate", trigger);

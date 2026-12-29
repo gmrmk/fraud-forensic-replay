@@ -15,7 +15,9 @@
  *   by                  the field the rows are grouped by (a field name; the hook checks the manifest)
  *   solo                the soloed row's value, 1 to 128 characters, no control character
  *   match, value        the open Matches: the attribute (a field name) and its value (as `solo`); both or neither
+ *   kind                the one kind those Matches list (a plain name); all kinds without it
  *   rule                the decision whose Matches are open (an id); `match` wins over it
+ *   tag                 one key for each record that an open tag lists (an id); `match` and `rule` win over it
  *   path                the picked path's id, 1 to 160 characters, no control character
  *   side                the side of the left list: story, paths or yours
  *   walk                the count of the strip the arrows walk: events, decisions or stops
@@ -41,8 +43,9 @@ export interface ShareLink extends DeepLinkParams {
   /** The value of one row, soloed. It carries no field: it is read under the grouping in force. */
   solo?: string;
   /** The open Matches of an attribute. The hook checks it against the loaded rows. */
-  match?: { field: string; value: string };
+  match?: { field: string; value: string; kind?: string };
   rule?: string;
+  tag?: string[];
   path?: string;
   side?: Side;
   walk?: Walk;
@@ -65,6 +68,9 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
 function isSoloValue(value: string): boolean {
   return value.length > 0 && value.length <= SOLO_VALUE_MOST && !CONTROL_CHARACTER.test(value);
 }
+
+/** The most records of a tag an address names. */
+const TAG_MOST = 50;
 
 /** A path's id holds a record's value, so it takes any character but a control one. */
 const isPathId = (id: string): boolean => id.length > 0 && id.length <= 160 && !CONTROL_CHARACTER.test(id);
@@ -116,9 +122,12 @@ export function parseShareLink(search: string): ShareLink {
   if (solo !== null && isSoloValue(solo)) out.solo = solo;
   const field = q.get("match");
   const value = q.get("value");
+  const kind = q.get("kind");
   const rule = q.get("rule");
-  if (field !== null && value !== null && isFieldName(field) && isSoloValue(value)) out.match = { field, value };
+  const tag = q.getAll("tag").filter((id) => RECORD_ID.test(id)).slice(0, TAG_MOST);
+  if (field !== null && value !== null && isFieldName(field) && isSoloValue(value)) out.match = { field, value, ...(isFieldName(kind) && { kind }) };
   else if (rule !== null && RECORD_ID.test(rule)) out.rule = rule;
+  else if (tag.length > 0) out.tag = tag;
   const path = q.get("path");
   if (path !== null && isPathId(path)) out.path = path;
   const side = q.get("side");
@@ -159,8 +168,9 @@ export interface ShareState {
   by?: string | null;
   /** The soloed row's value. */
   solo?: string | null;
-  match?: { field: string; value: string } | null;
+  match?: { field: string; value: string; kind?: string } | null;
   rule?: string | null;
+  tag?: readonly string[] | null;
   path?: string | null;
   side?: Side | null;
   walk?: Walk | null;
@@ -203,8 +213,10 @@ export function buildShareLink(state: ShareState): string {
   if (state.match) {
     add("match", state.match.field);
     add("value", state.match.value);
+    if (state.match.kind) add("kind", state.match.kind);
   }
   if (state.rule) add("rule", state.rule);
+  for (const id of (state.tag ?? []).slice(0, TAG_MOST)) add("tag", id);
   if (state.path) add("path", state.path);
   if (state.side) add("side", state.side);
   if (state.walk) add("walk", state.walk);

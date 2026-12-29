@@ -1,6 +1,9 @@
 import { useMemo, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { kindOnPanelVar, paletteForKind } from "../lib/entity-palette";
+import { useStoryInk } from "../store/kind-ink";
 import { useTheme } from "../store/theme";
+import { KIND_SLOT } from "../theme/entity-mapping";
 import { legibleOnPanel } from "../theme/legibility";
 import { resolvePalette } from "../theme/resolve";
 import { Eyebrow, FocusButton } from "./ui";
@@ -227,4 +230,13 @@ export function useOnMenu(): (declared: string) => string {
     return (declared: string): string =>
       /^#[0-9a-f]{6}$/i.test(declared) ? legibleOnPanel(declared, surface, 3) : declared;
   }, [theme, color]);
+}
+
+/** A kind's colour on a panel, as its dots on the Timeline have it: a built-in kind in its slot's shade for a
+ *  panel, a story's own kind in its colour, stepped until it reads there. */
+// eslint-disable-next-line react-refresh/only-export-components -- as the hook above
+export function useKindOnPanel(): (kind: string) => string {
+  const onMenu = useOnMenu();
+  const ink = useStoryInk();
+  return (kind) => (kind in KIND_SLOT ? `var(${kindOnPanelVar(kind)})` : onMenu(ink.get(kind)?.mark ?? paletteForKind(kind).hex));
 }

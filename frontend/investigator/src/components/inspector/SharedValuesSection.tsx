@@ -2,8 +2,8 @@
 // The last section of a manifest record's Inspector body: one row for each kind that holds other records
 // with the same value in a field the record's kind declares pivotable, and one row for each decision that
 // names the record as an event. A row says which kind, which field, and how many of those records the
-// playhead has reached out of all of them; a press on a value row opens Matches for that field and value,
-// and a press on a decision row opens the decision. Which rows exist comes from lib/shared-values.ts;
+// playhead has reached out of all of them; a press on a value row opens Matches for that field and value in
+// that kind, and a press on a decision row shows the decision. Which rows exist comes from lib/shared-values.ts;
 // this file reads the stores and draws them, and names no field and no kind of a pack.
 //
 // The section folds through InspectorSection: folded, it keeps its first row's text (kind, field, count).
@@ -19,6 +19,7 @@ import { useOnMenu } from "../LayerRow";
 import type { Entity } from "../../lib/entity";
 import type { PivotContext } from "../../lib/matches";
 import { drawCounts } from "../../lib/marks/draw";
+import { echoSelection } from "../../lib/selection-echo";
 import { sharedRows, type SharedRow } from "../../lib/shared-values";
 import {
   SHARED_VALUES,
@@ -30,7 +31,6 @@ import { useTimeForm } from "../../hooks/useMoment";
 import { useStoryInk } from "../../store/kind-ink";
 import { useDrawInputs } from "../../store/marks";
 import { useMatches } from "../../store/matches";
-import { useNavigation } from "../../store/navigation";
 import { usePivotData } from "../../store/pivot-data";
 import { useSchema } from "../../store/schema";
 
@@ -49,7 +49,6 @@ export function SharedValuesSection({ entity }: { entity: Entity }) {
   const drawInputs = useDrawInputs();
   const toggle = useMatches((s) => s.toggle);
   const active = useMatches((s) => s.active);
-  const navigate = useNavigation((s) => s.navigate);
   const form = useTimeForm();
   const onMenu = useOnMenu();
   const ink = useStoryInk();
@@ -63,18 +62,17 @@ export function SharedValuesSection({ entity }: { entity: Entity }) {
 
   if (rows.length === 0) return null;
 
-  // A press on a decision selects it, pauses the playhead and flies the camera (navigate), as every other
-  // record link does. Inside the Inspector the scroll then returns to the top and focus goes to the panel,
-  // since the pressed row leaves with the record it was in; both are read first, while the row is still
-  // in them.
+  // A press on a decision shows it and leaves the clock and the map, as a press on a value row does. Inside the
+  // Inspector the scroll then returns to the top and focus goes to the panel, since the pressed row leaves
+  // with the record it was in; both are read first, while the row is still in them.
   const press = (event: MouseEvent<HTMLButtonElement>, row: SharedRow) => {
     if (row.open.type === "matches") {
-      toggle(row.open.field, row.open.value);
+      toggle(row.open.field, row.open.value, row.kind);
       return;
     }
     const panel = event.currentTarget.closest<HTMLElement>('aside[aria-label="Inspector"]');
     const scroller = event.currentTarget.closest<HTMLElement>("[data-inspector-scroll]");
-    navigate(row.open.match);
+    echoSelection(row.open.match);
     if (!panel) return;
     if (scroller) scroller.scrollTop = 0;
     panel.focus();
@@ -110,7 +108,7 @@ export function SharedValuesSection({ entity }: { entity: Entity }) {
               aria-label={sharedRowName(row.kindLabel, row.fieldLabel, reached, total)}
               aria-pressed={
                 row.open.type === "matches"
-                  ? active?.mode === "field" && active.field === row.open.field && active.value === row.open.value
+                  ? active?.mode === "field" && active.field === row.open.field && active.value === row.open.value && active.kind === row.kind
                   : undefined
               }
               {...tip(lines)}

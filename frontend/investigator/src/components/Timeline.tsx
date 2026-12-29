@@ -29,9 +29,8 @@ import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { TimelineShell, type DayDensityCell, type RailSlot } from "./timeline/TimelineShell";
 import { CaseTimelineLayer } from "./timeline/CaseTimelineLayer";
 import { NotesLayer } from "./notes/NotesLayer";
-import { linkFromSelected, lookupFromContext } from "./notes/record-lookup";
-import { placeNoteWindow } from "./notes/open-note";
-import { noteOpenedFrom } from "../lib/window-focus";
+import { lookupFromContext } from "./notes/record-lookup";
+import { addNote, placeNoteWindow } from "./notes/open-note";
 import { NOTE_WINDOW_DIMS } from "../lib/window-dims";
 import { chromeToWindowNow } from "../store/text-size";
 import { MagnitudeLane } from "./timeline/MagnitudeLane";
@@ -69,7 +68,6 @@ import { useMoment } from "../hooks/useMoment";
 import { useSelection } from "../store/selection";
 import { useSolo } from "../store/solo";
 import { useNotesStore } from "../store/notes";
-import { usePivotStore } from "../store/pivot";
 import { tip } from "./ui/Tip";
 import type { Entity } from "../lib/entity";
 import type { ScenarioAnnotation } from "../lib/scenarios";
@@ -142,9 +140,6 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
   // only while the notes store holds a scenario, so a page that has not loaded notes names no key.
   const noteScenario = useNotesStore((s) => s.scenario);
   const onNote = useCallback(() => {
-    const scenario = useNotesStore.getState().scenario;
-    if (scenario === null) return;
-    const link = linkFromSelected(useSelection.getState().selected);
     const { playhead, windowMin, windowMax } = usePlayhead.getState();
     // The window opens above the whole playbar (the bottom stack that holds this Timeline, whose top is
     // the top of the Timeline's root's parent) at the playhead's place along the track, so it never covers
@@ -168,8 +163,7 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
       // place up onto the bar. With no room the window takes y 8, which ends over the bar when the screen allows.
       if (barTop - 8 - chromeToWindowNow(NOTE_WINDOW_DIMS.height) < 8) at = { x: at.x, y: 8 };
     }
-    const id = usePivotStore.getState().openNote({ seed: { scenario, time: Math.round(playhead), link } }, at);
-    noteOpenedFrom(id, el);
+    addNote(at, el);
   }, []);
   // The marks' lookup (a link's record and its place) from the data this bar holds, and how many
   // event lanes the track draws, which decides where the square sits.

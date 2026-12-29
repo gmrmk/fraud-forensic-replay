@@ -24,6 +24,7 @@ import { useNotesStore, type NotesBacking } from "../../store/notes";
 import { useNavigation } from "../../store/navigation";
 import { usePivotStore, type NoteWindowState, type RecordWindowState } from "../../store/pivot";
 import { usePlayhead } from "../../store/playhead";
+import { useSelection } from "../../store/selection";
 import type { Note } from "../../lib/notes/types";
 import type { PivotContext } from "../../lib/matches";
 import { popoutOpened } from "../../lib/window-focus";
@@ -268,13 +269,10 @@ describe("a note written in the card", () => {
     expect(backing.calls.filter((c) => c === "create")).toHaveLength(1);
   });
 
-  it.each([
-    ["a glance", () => usePivotStore.getState().openGlance({ kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } }, { x: 5, y: 5 })],
-    ["another record's card", () => void usePivotStore.getState().openRecord({ kind: "stop", id: "rec-2" }, { lngLat: null, pinned: false })],
-  ])("W4: %s stores the words once and the card then goes", async (_, open) => {
+  it("W4: another record's card stores the words once and the card then goes", async () => {
     await writing("Keep these.");
     const id = card()!.id;
-    await act(async () => open());
+    await act(async () => void usePivotStore.getState().openRecord({ kind: "stop", id: "rec-2" }, { lngLat: null, pinned: false }));
     await tick();
     expect(stored()).toHaveLength(1);
     expect(windows().some((w) => w.id === id)).toBe(false);
@@ -283,9 +281,10 @@ describe("a note written in the card", () => {
 
   it("W4: a refused save keeps the card, unfolded, with the sentence and the question; Discard lets it go", async () => {
     await writing("Keep these.");
+    const { id } = card()!;
     set(down);
-    await act(async () => usePivotStore.getState().toggleCollapsed(card()!.id));
-    await act(async () => usePivotStore.getState().openGlance({ kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } }, { x: 5, y: 5 }));
+    await act(async () => usePivotStore.getState().toggleCollapsed(id));
+    await act(async () => void usePivotStore.getState().openRecord({ kind: "stop", id: "rec-2" }, { lngLat: null, pinned: false }));
     await tick();
     expect(card()).toMatchObject({ collapsed: false, leaving: true });
     expect(field().textContent).toBe("Keep these.");
@@ -294,14 +293,14 @@ describe("a note written in the card", () => {
     expect(screen.queryByRole("button", { name: "Save note" })).toBeNull();
     const ask = screen.getByRole("group", { name: CLOSE.ask });
     await press(within(ask).getByRole("button", { name: CLOSE.discard }));
-    expect(card()).toBeUndefined();
+    expect(windows().some((w) => w.id === id)).toBe(false);
     expect(stored()).toHaveLength(0);
   });
 
   it.each(["Cancel", "a press in the card"])("W4: %s keeps a card whose save was refused", async (how) => {
     await writing("Keep these.");
     set(down);
-    await act(async () => usePivotStore.getState().openGlance({ kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } }, { x: 5, y: 5 }));
+    await act(async () => void usePivotStore.getState().openRecord({ kind: "stop", id: "rec-2" }, { lngLat: null, pinned: false }));
     await tick();
     const ask = screen.getByRole("group", { name: CLOSE.ask });
     // A press on the question's own buttons does not count as a press on the card.
@@ -820,6 +819,20 @@ describe("the card's foot", () => {
   });
 });
 
+describe("the card's foot while the Inspector shows the same record", () => {
+  const shows = (selected: typeof RECORD | null) => act(() => useSelection.setState({ selected: selected && { kind: "entity", entity: selected } }));
+  afterEach(() => shows(null));
+
+  it("has no All fields, and is no line of its own in a record of no path", async () => {
+    render(layer());
+    await act(async () => void openRecordWindow(REC, lookup));
+    shows(RECORD);
+    expect(document.querySelector("[data-card-foot]")).toBeNull();
+    shows({ ...RECORD, id: "rec-2" });
+    expect(screen.getByRole("button", { name: "All fields" })).toBeTruthy();
+  });
+});
+
 describe("the card's head", () => {
   it("is the record's long name, the amount and its shop", async () => {
     const tx = { id: "tx-1", amount: 1240, merchant_name: "Corner Mall", timestamp: new Date(NOTE_TIME).toISOString(), is_fraud: false, merchant_lat: 29.76, merchant_lng: -95.37, mcc: "5311", merchant_country: "US", auth_response_code: "00" };
@@ -827,7 +840,7 @@ describe("the card's head", () => {
     render(<PivotWindowsLayer map={MAP} context={context} />);
     await act(async () => void openRecordWindow({ kind: "auth", id: "tx-1" }, lookupFromContext(context)));
     await tick();
-    expect(document.querySelector("[data-window-header] > .uppercase")?.textContent).toBe("$1,240.00 at Corner Mall");
-    expect(document.querySelector("[data-card] [data-card-first]")?.textContent).toContain(", ");
+    expect(document.querySelector("[data-window-name]")?.textContent).toBe("$1,240.00 at Corner Mall");
+    expect(document.querySelector("[data-window-sub]")?.textContent).toContain(", ");
   });
 });

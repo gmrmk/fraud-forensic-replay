@@ -33,6 +33,7 @@
  * per-phase deck.gl layer-id.
  */
 import { create } from "zustand";
+import { usePivotStore } from "./pivot";
 import { usePlayhead } from "./playhead";
 import { echoSelection } from "../lib/selection-echo";
 import type { EntityMatch } from "../lib/matches";
@@ -155,3 +156,9 @@ export const useNavigation = create<NavigationState>((set) => ({
   clearPulse: () => set({ pulseEntityId: null }),
   // pulseToken intentionally preserved on clearPulse
 }));
+
+/** Turn the map until a place is in sight, for a window that opens beside it: behind the globe the
+ *  window would hide with the place. A place in sight moves nothing. */
+export function bringIntoSight(lngLat: { lng: number; lat: number }): void {
+  if (usePivotStore.getState().pinRoom?.(lngLat).seen === false) useNavigation.getState().panTo(lngLat);
+}

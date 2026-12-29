@@ -26,7 +26,7 @@
  * The switches of Layers (`off`, `on`) apply once, when the manifest is known: it decides which kind
  * names mean something.
  *
- * The open Matches (`match` with `value`, or `rule`) and the picked path (`path`) apply once the case
+ * The open Matches (`match` with `value` and perhaps `kind`, or `rule`) and the picked path (`path`) apply once the case
  * holds them; a saved path of another browser is never held, so its key goes with the next write. The
  * side (`side`) and the count (`walk`) apply at once, and again after either of those has landed,
  * because opening them moves both.
@@ -36,7 +36,8 @@ import { echoSelection } from "../lib/selection-echo";
 import { indexRows, type BootFocusRows } from "../lib/boot-focus";
 import { usePathSession } from "../components/paths/path-session";
 import { groupPaths, lineOn, switchLine, type DataPath } from "../lib/data-paths";
-import { relatedEntities, type MatchableField } from "../lib/matches";
+import type { MatchableField } from "../lib/matches";
+import { fieldMatchSet } from "../lib/match-set";
 import { selectionId } from "../lib/case-events";
 import { hasCameraOverride } from "../lib/globe/deepLink";
 import { isNoteId } from "../lib/notes/schema";
@@ -155,7 +156,7 @@ function writeAddress(state: ShareState): void {
 }
 
 /** The keys the full write puts after the shape of the map. */
-const AFTER_MAP = new Set(["by", "solo", "match", "value", "rule", "path", "side", "walk"]);
+const AFTER_MAP = new Set(["by", "solo", "match", "value", "kind", "rule", "tag", "path", "side", "walk"]);
 
 /** Writes the shape alone into the address as it stands. Every other key keeps its text and its
  *  place. A `map` key already there is replaced where it is; a new one goes where the full write
@@ -282,23 +283,26 @@ export function useShareLink({ rows, map, link = openingLink }: Options): void {
   // The side and the count need no data.
   useEffect(() => showView(link), [link]);
 
-  // The Matches, once the case holds a row of the value, or the rule's decision. As with the solo a
-  // refusal is not latched.
+  // The Matches, once the case holds a row of the value, the rule's decision or a record of the tag. As with
+  // the solo a refusal is not latched.
   const decisions = useDecisionData((s) => s.all);
   const matched = useRef(false);
   useEffect(() => {
-    const { match, rule } = link;
-    if (matched.current || (!match && rule === undefined)) return;
+    const { match, rule, tag } = link;
+    if (matched.current || (!match && rule === undefined && !tag)) return;
     const held = match
-      ? relatedEntities(match.field as MatchableField, match.value, { ...rows, places: [] }).length > 0
-      : decisions.some((d) => d.id === rule);
+      ? fieldMatchSet(match.field as MatchableField, match.value, { ...rows, places: [] }, null, match.kind).rows.length > 0
+      : rule !== undefined
+        ? decisions.some((d) => d.id === rule)
+        : tag!.some((id) => indexRows(rows).has(id));
     if (!held) return;
     matched.current = true;
     const open = useMatches.getState();
     // A person who opened Matches before the data came keeps them.
     if (open.active) return;
-    if (match) open.open(match.field as MatchableField, match.value);
-    else open.openRule(rule!);
+    if (match) open.open(match.field as MatchableField, match.value, match.kind);
+    else if (rule !== undefined) open.openRule(rule);
+    else open.openTag(tag!);
     showView(link);
   }, [rows, decisions, link]);
 
@@ -373,8 +377,9 @@ export function useShareLink({ rows, map, link = openingLink }: Options): void {
         map: useMapMode.getState().shape,
         by,
         solo: solo && grouping !== null && solo.field === grouping ? solo.value : null,
-        match: open?.mode === "field" ? { field: open.field, value: open.value } : null,
+        match: open?.mode === "field" ? { field: open.field, value: open.value, kind: open.kind } : null,
         rule: open?.mode === "rule" ? open.decisionId : null,
+        tag: open?.mode === "tag" ? open.ids : null,
         path,
         side: sideToWrite(useLeftList.getState().side, path),
         walk: walk === ownList(under) ? null : walk,

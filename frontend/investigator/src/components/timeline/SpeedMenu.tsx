@@ -75,8 +75,8 @@ export function SpeedMenu({ onSelect }: SpeedMenuProps) {
     group.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus();
   }, [playbackRate]);
 
-  // Apply a rate through the unified pathway: 0 → pause+zero; else setRate then
-  // play() (play handles boundary replay). No-op for the already-active rate.
+  // Apply a rate through the unified pathway: 0 → pause+zero; else setRate. A case that is paused stays
+  // paused, unless it was the speed 0 that stopped it. No-op for the already-active rate.
   const apply = useCallback(
     (rate: number) => {
       if (rate === playbackRate) return;
@@ -85,7 +85,7 @@ export function SpeedMenu({ onSelect }: SpeedMenuProps) {
         return;
       }
       setRate(rate);
-      play();
+      if (playbackRate === 0) play();
     },
     [playbackRate, setRate, play, pauseAndZeroRate],
   );

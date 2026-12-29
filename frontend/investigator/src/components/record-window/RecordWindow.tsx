@@ -1,9 +1,8 @@
 // frontend/investigator/src/components/record-window/RecordWindow.tsx
-// The record's own window: the existing window frame (square, at most 300 px wide, with the foot cue)
-// holding, top to bottom, the record's name, the three buttons PASS, FAIL and WAITING, the Fail
+// The record's own window: the window frame, headed by the record's name with its kind and time under it,
+// holding, top to bottom, the three buttons PASS, FAIL and WAITING, the Fail
 // category row while the mark is FAIL, the record's notes with Write a note, a status line for a
-// refused press, and a foot with the record's place in a path and All fields. The frame's pin button is the record's pin. Its title and dog-ear take the
-// colour of the record's kind.
+// refused press, and a foot with the record's place in a path and All fields. The frame's pin is the record's pin.
 //
 // The window reads the record's node and notes from the stores and writes only through the marks
 // store's own door (`pressDisposition`, `togglePin`). It holds one piece of state of its own: whether a
@@ -19,31 +18,27 @@ import { showAllFields } from "../../lib/all-fields";
 import { isDataPathId } from "../../lib/data-paths";
 import { goToStop } from "../../lib/go-to-stop";
 import { passOpener } from "../../lib/window-focus";
-import { longNameOf, type RecordLookup } from "../notes/record-lookup";
+import { linkFromSelected, longNameOf, type RecordLookup } from "../notes/record-lookup";
 import { ALL_FIELDS, MISSING, PIN, STOP, WINDOW_TITLE } from "../../lib/tooltip-words/record-window";
 import { recordKey, type CustomPath, type RecordRef, type SetDisposition } from "../../lib/marks/types";
 import { useRecordNode, useMarksStore, openRecordWindow } from "../../store/marks";
 import { usePivotStore, type RecordWindowState } from "../../store/pivot";
 import { useSchema } from "../../store/schema";
-import { useTheme } from "../../store/theme";
+import { useSelection } from "../../store/selection";
 import { useMoment } from "../../hooks/useMoment";
 import { CategoryList } from "./CategoryList";
 import { DispositionButtons } from "./DispositionButtons";
 import { RecordNotes } from "./RecordNotes";
-import { PIN_CONTRAST, kindLabelOf, recordAccent, recordColourKind, statusWord, windowInk } from "./record-window";
-import { windowKindColours } from "../../lib/window-ink";
-import { useStoryInk } from "../../store/kind-ink";
+import { kindLabelOf, statusWord } from "./record-window";
 
 interface Props {
   window: RecordWindowState;
   lookup: RecordLookup;
   /** The projected spot of a tethered window, given by the layer. */
   screenPos?: { x: number; y: number };
-  /** The record is ahead of the playhead: the frame dims. */
+  /** The record is ahead of the playhead: the words dim. */
   dimmed?: boolean;
   onDragTo?: (x: number, y: number) => void;
-  /** Unused: a record window has no flag control. Given by the layer with the other props. */
-  onToggleFlag?: () => void;
 }
 
 const FOOT_BUTTON =
@@ -62,15 +57,20 @@ const takeFocus = (el: HTMLButtonElement | null, arrowKey: string): void => {
 
 /** The card's foot: where the record stands in a path, with an arrow to each side, and All fields. The
  *  path is the walked one (picked, else the one the list shows) when it holds the record, else the first saved
- *  one that does. */
+ *  one that does. All fields is left out while the Inspector shows this record already. */
 function CardFoot({ window: w, lookup }: { window: RecordWindowState; lookup: RecordLookup }) {
   const walked = useWalkPath();
   const paths = useMarksStore((s) => s.paths);
   const info = lookup(w.record);
   const key = recordKey(w.record);
+  const inInspector = useSelection((s) => {
+    const shown = linkFromSelected(s.selected);
+    return shown !== null && recordKey(shown) === key;
+  });
+  const fields = inInspector ? null : info;
   const holds = (p: CustomPath) => p.stops.some((s) => recordKey(s) === key);
   const path = walked && holds(walked) ? walked : paths.find(holds);
-  if (!path && !info) return null;
+  if (!path && !fields) return null;
   const stops = path?.stops ?? [];
   const here = stops.findIndex((s) => recordKey(s) === key);
 
@@ -133,8 +133,8 @@ function CardFoot({ window: w, lookup }: { window: RecordWindowState; lookup: Re
           {arrow(1)}
         </>
       ) : null}
-      {info ? (
-        <button type="button" {...tip([ALL_FIELDS.tip])} onClick={() => showAllFields(info.match)} className={`${FOOT_BUTTON} ml-auto px-1.5`}>
+      {fields ? (
+        <button type="button" {...tip([ALL_FIELDS.tip])} onClick={() => showAllFields(fields.match)} className={`${FOOT_BUTTON} -mr-1.5 ml-auto px-1.5`}>
           {ALL_FIELDS.name}
         </button>
       ) : null}
@@ -149,9 +149,6 @@ export function RecordWindow({ window: w, lookup, screenPos, dimmed, onDragTo }:
   const node = useRecordNode(record);
   const pressDisposition = useMarksStore((s) => s.pressDisposition);
   const togglePin = useMarksStore((s) => s.togglePin);
-  const theme = useTheme((s) => s.theme);
-  const color = useTheme((s) => s.color);
-  const ink = useStoryInk();
   const clock = useMoment();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -160,15 +157,11 @@ export function RecordWindow({ window: w, lookup, screenPos, dimmed, onDragTo }:
   if (screenPos && (had?.x !== screenPos.x || had.y !== screenPos.y)) setHad(screenPos);
 
   // The pin shown is the node's: the record's pin is the one truth, and the window's own `pinned`
-  // (kept equal by the layer) is a copy that only decides which windows a glance may replace.
+  // (kept equal by the layer) is a copy that only decides which windows the next one may replace.
   const pinned = node?.pinned ?? false;
   const pos = screenPos ?? had ?? (w.anchor.type === "screen" ? { x: w.anchor.x, y: w.anchor.y } : { x: 0, y: 0 });
-  const kc = windowKindColours(recordColourKind(info, record), theme, color, ink, recordAccent(info, record));
-  const accent = kc.line;
-  // The record's long name stands large in the header, its kind and time under it; the id is in the
-  // header's tooltip.
+  // The record's long name heads the window; the id is in the heading's tooltip.
   const kind = kindLabelOf(record.kind, nodes);
-  const first = !info ? MISSING : info.time === null ? kind : `${kind}, ${clock(info.time)}`;
 
   async function press(d: SetDisposition): Promise<void> {
     setBusy(true);
@@ -182,30 +175,21 @@ export function RecordWindow({ window: w, lookup, screenPos, dimmed, onDragTo }:
     <WindowFrame
       id={w.id}
       title={WINDOW_TITLE(record.id)}
-      heading={info ? longNameOf(info.match) : undefined}
+      heading={info ? longNameOf(info.match) : WINDOW_TITLE(record.id)}
+      sub={!info ? MISSING : info.time === null ? kind : `${kind}, ${clock(info.time)}`}
       anchorScreen={pos}
       z={w.z}
-      accent={accent}
-      titleColor={kc.title}
-      pinColor={windowInk(accent, theme, color, PIN_CONTRAST)}
-      pinned={pinned}
+      pin={{ on: pinned, ...(pinned ? PIN.pinned : PIN.unpinned), onPress: () => void togglePin(record) }}
       collapsed={w.collapsed}
-      flagged={w.anchor.type === "node"}
-      canFlag={false}
       dimmed={dimmed}
       onDragTo={onDragTo}
-      onTogglePin={() => void togglePin(record)}
-      pinWords={pinned ? PIN.pinned : PIN.unpinned}
-      wide
-      square
       footCue
     >
-      <div data-card className="flex w-[274px] max-w-full flex-col gap-2 pt-1.5 font-mono text-[10px] text-text">
-        <div data-card-first className="break-words leading-[14px]">{first}</div>
+      <div data-card className="flex w-[274px] max-w-full flex-col gap-2 font-mono text-[10px] text-text">
         <DispositionButtons value={node?.disposition ?? "none"} busy={busy} onPress={(d) => void press(d)} />
         {node?.disposition === "fail" ? <CategoryList record={record} value={node.category} /> : null}
         <RecordNotes record={record} lookup={lookup} card={w.id} />
-        <div role="status" aria-live="polite" className="min-h-[13px] text-[9px] leading-[13px] text-muted">
+        <div role="status" aria-live="polite" className="text-[9px] leading-[13px] text-muted empty:-mt-2">
           {message}
         </div>
         <CardFoot window={w} lookup={lookup} />

@@ -14,8 +14,9 @@ import { useNavigation } from "../../store/navigation";
 import { useNotesStore } from "../../store/notes";
 import { usePivotStore } from "../../store/pivot";
 import { usePlayhead } from "../../store/playhead";
+import { useSelection } from "../../store/selection";
 import { chromeToWindowNow } from "../../store/text-size";
-import type { RecordInfo, RecordLookup } from "./record-lookup";
+import { linkFromSelected, type RecordInfo, type RecordLookup } from "./record-lookup";
 
 /** A door's box in window pixels (a DOMRect satisfies it). */
 export interface Box {
@@ -82,6 +83,16 @@ export function writeAbout(record: RecordRef, lookup: RecordLookup, { at, opener
   noteOpenedFrom(card, opener);
   const time = noteTimeFor(lookup(record), usePlayhead.getState().playhead);
   usePivotStore.getState().openNote({ seed: { scenario, time, link: record } }, undefined, card);
+}
+
+/** A new note in a window of its own: at the playhead's time, and about the selected record when there is one (a
+ *  selected note is no record). `at` is the window's first place; `opener` takes the focus back. */
+export function addNote(at: { x: number; y: number } | undefined, opener: HTMLElement | null): void {
+  const scenario = useNotesStore.getState().scenario;
+  if (scenario === null) return;
+  const link = linkFromSelected(useSelection.getState().selected);
+  const id = usePivotStore.getState().openNote({ seed: { scenario, time: Math.round(usePlayhead.getState().playhead), link } }, at);
+  noteOpenedFrom(id, opener);
 }
 
 export function openSavedNote(note: Note, lookup: RecordLookup | null, at?: { x: number; y: number }): void {

@@ -39,9 +39,13 @@ export function span(fromMs: number, stepMs: number, form: TimeForm = "12h"): st
 
 const MONEY = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
 
 /** "2,710.90": money with a comma and two decimals, for a text that holds its own dollar sign. */
 export const money = (value: number): string => MONEY.format(value);
+
+/** "43,060" or "6.4": a number of the data as it is, with a comma from a thousand on. */
+export const count = (value: number): string => COUNT.format(value);
 
 /** "$2,710.90": dollars, always with cents. */
 export const usd = (value: number): string => `$${money(value)}`;

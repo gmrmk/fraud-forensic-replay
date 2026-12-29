@@ -44,7 +44,7 @@ export function badgeSources(
   const out: BadgeSource[] = [];
   for (const d of reached) if (d.entity.coords) out.push(decisionSource(d, d.entity.coords, litIds.has(d.id)));
   for (const { decision, record } of links) {
-    if (record.coords) out.push(decisionSource(decision, record.coords, true, `l:${decision.id}:${record.id}`));
+    if (record.coords) out.push({ ...decisionSource(decision, record.coords, true, `l:${decision.id}:${record.id}`), linked: true });
   }
   // ponytail: events resolve among the manifest-node entities only, so a rule whose landing trigger
   // is a built-in kind (a card transaction or login) draws no flag; resolve through every kind to lift it.
@@ -73,8 +73,5 @@ export function badgeName(pile: Pile, nodes: readonly ScenarioNode[], stamp: (va
   const node = nodeOf(m.entity, nodes);
   const target = node?.decision ? String(m.entity.fields[node.decision.target] ?? "") : m.entity.displayMetadata.primaryLabel;
   const raw = node?.timestamp ? String(m.entity.fields[node.timestamp] ?? "") : "";
-  return `${m.word} decision for ${target}, decided ${stamp(raw)}. Open notes.`;
+  return `${m.word} decision for ${target}, decided ${stamp(raw)}. Open in Inspector.`;
 }
-
-export const pileLabel = (pile: Pile): string =>
-  pile.family === "decision" ? `${pile.members.length} decisions here` : `${pile.members.length} queued events here`;

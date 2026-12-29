@@ -25,7 +25,7 @@ interface Props {
   offsetY: number;
   /** The button's accessible name. */
   name: string;
-  onActivate: (trigger: HTMLElement) => void;
+  onActivate: () => void;
   /** A right press, or the menu key. */
   onMenu: (e: MouseEvent, trigger: HTMLElement) => void;
   children: ReactNode;
@@ -45,7 +45,7 @@ export function BadgeMarker({ map, lng, lat, anchor, offsetY, name, onActivate, 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       e.stopPropagation();
-      latest.current.onActivate(el);
+      latest.current.onActivate();
     };
     const onContext = (e: MouseEvent) => latest.current.onMenu(e, el);
     el.addEventListener("click", onClick);

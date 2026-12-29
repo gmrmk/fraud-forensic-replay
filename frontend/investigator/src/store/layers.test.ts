@@ -144,6 +144,18 @@ describe("useLayers barSize", () => {
     expect(fresh.useLayers.getState().barSize).toBe("middle");
   });
 
+  it("follows a phone that is turned until a size is saved", async () => {
+    const window_ = { matches: false, turned: () => {}, addEventListener: (_: string, f: () => void) => { window_.turned = f; } };
+    vi.spyOn(window, "matchMedia").mockReturnValue(window_ as unknown as MediaQueryList);
+    vi.resetModules();
+    const { useLayers: fresh } = await import("./layers");
+    const turn = (low: boolean) => { window_.matches = low; window_.turned(); return fresh.getState().barSize; };
+    expect(turn(true)).toBe("line");
+    expect(turn(false)).toBe("middle");
+    fresh.getState().setBarSize("open");
+    expect(turn(true)).toBe("open");
+  });
+
   it("setBarSize sets the size and writes it", () => {
     useLayers.getState().setBarSize("line");
     expect(useLayers.getState().barSize).toBe("line");

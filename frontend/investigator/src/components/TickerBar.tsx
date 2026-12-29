@@ -51,10 +51,10 @@ import { useShownDecisions } from "../hooks/useShownDecisions";
 import { useCaseLookup } from "../store/marks";
 import { useSelection } from "../store/selection";
 import { accountEventToEntity, selectedToEntity } from "../lib/adapters/ffr-seed";
-import { sentenceValue } from "../lib/plain-case";
+import { plainLine, titleLabel } from "../lib/plain-case";
 import { landingOf } from "../lib/boot-focus";
 import { goToStop } from "../lib/go-to-stop";
-import { currentIndex as matchAt, stepIndex, type MatchRow } from "../lib/match-set";
+import { currentIndex as matchAt, singular, stepIndex, type MatchRow } from "../lib/match-set";
 import { recordKey } from "../lib/marks/types";
 import { stepsWords } from "../lib/tooltip-words/steps";
 import { buildTickerStream, type TickerItem } from "../lib/ticker-stream";
@@ -76,22 +76,12 @@ interface Props {
   items: TickerItem[];
 }
 
-/** The strip's line in words: a stored code loses its underscores ("challenge_passed" is "Challenge
- *  passed"). An id holds a digit after its underscore and stays. */
-const plain = (text: string): string =>
-  text
-    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (code) => code.replaceAll("_", " "))
-    .split(", ")
-    .map(sentenceValue)
-    .join(", ");
-
 /** What the line says of an item. A change to the account takes the words the Inspector and the adapter
  *  use, and its second part goes when the first already says it ("Email changed"). */
 function lineWords(item: TickerItem): { primary: string; secondary: string } {
-  const primary = plain(
-    item.kind === "account_event" ? accountEventToEntity(item.raw as never).displayMetadata.primaryLabel : item.primary,
-  );
-  const secondary = plain(item.secondary);
+  const primary =
+    item.kind === "account_event" ? plainLine(accountEventToEntity(item.raw as never).displayMetadata.primaryLabel) : item.primary;
+  const { secondary } = item;
   return { primary, secondary: primary.toLowerCase().includes(secondary.toLowerCase()) ? "" : secondary };
 }
 
@@ -130,7 +120,10 @@ export function TickerBar({ items }: Props) {
   const nodes = useSchema((s) => s.nodes);
   const decisionLabel = nodes.find((n) => n.decision)?.label ?? "";
   const open = useMatches((s) => s.active);
-  const matches = useMatchSet();
+  const openedAt = useMatches((s) => s.openedAt);
+  const openSet = useMatchSet();
+  // A tag's list shows its records and is not walked, so the strip keeps its own counts.
+  const matches = open?.mode === "tag" ? null : openSet;
   const walked = useWalkPath();
   const path = open ? null : walked;
   const pickedPath = usePickedPath();
@@ -183,15 +176,7 @@ export function TickerBar({ items }: Props) {
   const chosen = path?.stops.findIndex((r, i) => link !== null && recordKey(r) === recordKey(link) && stops[i]?.time === playhead) ?? -1;
   const stopIndex = chosen >= 0 ? chosen : stops.findLastIndex((_, i) => happened(i));
 
-  /** The next stop that way which is in the data and has a time. */
-  function stepStop(by: -1 | 1) {
-    for (let i = stopIndex + by; i >= 0 && i < stops.length; i += by) {
-      const info = stops[i];
-      if (info && info.time !== null) return goToStop(info);
-    }
-  }
-
-  const matchIndex = matches ? matchAt(matches, link && recordKey(link), playhead) : -1;
+  const matchIndex = matches ? matchAt(matches, link && recordKey(link), playhead, openedAt) : -1;
 
   /** A record of the case turns the globe to it at the zoom it has. A row of another card is not in the
    *  case, so it opens as a press on its row in the list does. */
@@ -199,11 +184,6 @@ export function TickerBar({ items }: Props) {
     const info = lookup(row.record);
     if (info) goToStop(info);
     else navigate(row.match);
-  }
-
-  function stepMatch(turn: -1 | 1) {
-    const to = matches ? stepIndex(matches, matchIndex, turn) : null;
-    if (to !== null) goToRow(matches!.rows[to]);
   }
 
   /** A record's own event line, built from the record itself. */
@@ -264,17 +244,6 @@ export function TickerBar({ items }: Props) {
     }
   }
 
-  function stepBy(delta: number) {
-    const newIdx = currentIndex + delta;
-    // Before the first event there is none to step back to.
-    if (newIdx >= 0 && newIdx < sorted.length) {
-      // Spec § 3: arrow buttons step the playhead. navigate() seeks the
-      // playhead to the entity timestamp itself (refactor 2026-05-28),
-      // so every snap-to-node surface gets temporal sync for free.
-      navigateItem(sorted[newIdx].item);
-    }
-  }
-
   /** The last decision made at or before `ms`, or -1: of two at one moment the later, which the line shows. */
   function lastDecisionBy(ms: number) {
     let idx = -1;
@@ -296,33 +265,52 @@ export function TickerBar({ items }: Props) {
     usePlayhead.getState().setPlayhead(d.at);
   }
 
-  function stepNext() {
-    const after = decisions[decisionIndex + 1];
-    if (after) land(lastDecisionBy(after.at), false);
-  }
-
-  function stepPrevious() {
-    const here = decisions[decisionIndex];
-    if (here) land(lastDecisionBy(here.at - 1), false);
+  /** What an arrow does in the list that is walked, or null where that list ends. */
+  function stepOf(to: -1 | 1): (() => void) | null {
+    if (walking === "matches") {
+      const i = stepIndex(matches!, matchIndex, to);
+      return i === null ? null : () => goToRow(matches!.rows[i]);
+    }
+    if (walking === "stops") {
+      // The next stop that way which is in the data and has a time.
+      for (let i = stopIndex + to; i >= 0 && i < stops.length; i += to) {
+        const info = stops[i];
+        if (info && info.time !== null) return () => goToStop(info);
+      }
+      return null;
+    }
+    if (walking === "decisions") {
+      const near = decisions[to < 0 ? decisionIndex : decisionIndex + 1];
+      const i = near ? lastDecisionBy(to < 0 ? near.at - 1 : near.at) : -1;
+      return i < 0 ? null : () => land(i, false);
+    }
+    // Spec § 3: arrow buttons step the playhead. navigate() seeks the
+    // playhead to the entity timestamp itself (refactor 2026-05-28),
+    // so every snap-to-node surface gets temporal sync for free.
+    const next = sorted[currentIndex + to];
+    return next ? () => navigateItem(next.item) : null;
   }
 
   const eventCount = countOf(currentIndex + 1, sorted.length);
+  // The open list's rows are matches, or the events of a rule.
+  const noun = matches?.noun ?? "matches";
 
   const stepper = (to: -1 | 1) => {
     const word = to < 0 ? "Previous" : "Next";
-    const one = walking === "matches" ? "match" : walking.slice(0, -1);
+    const one = singular(walking === "matches" ? noun : walking);
     const Icon = to < 0 ? ChevronLeft : ChevronRight;
+    const step = stepOf(to);
     return (
       <FocusButton
         variant="icon"
         aria-label={`${word} ${one}`}
         {...tip([`${word} ${one}`])}
-        onClick={() =>
-          walking === "events" ? stepBy(to) : walking === "matches" ? stepMatch(to) : walking === "stops" ? stepStop(to) : to < 0 ? stepPrevious() : stepNext()
-        }
-        className={`w-9 text-muted hover:bg-accent/10 hover:text-accent ${to < 0 ? "border-r" : "border-l"} border-panel-border font-mono text-sm`}
+        // Not `disabled`, which would take the focus off a button that is pressed until the list ends.
+        aria-disabled={step === null || undefined}
+        onClick={step ?? undefined}
+        className={`w-9 text-muted ${step ? "hover:bg-accent/10 hover:text-accent" : "cursor-default"} ${to < 0 ? "border-r" : "border-l"} border-panel-border font-mono text-sm`}
       >
-        <Icon size={18} aria-hidden="true" />
+        <Icon size={18} aria-hidden="true" className={step ? undefined : "opacity-40"} />
       </FocusButton>
     );
   };
@@ -358,7 +346,7 @@ export function TickerBar({ items }: Props) {
           {clock(current.ms)}
         </span>
       )}
-      <span className="font-mono text-[11px] text-text flex-shrink-0">
+      <span className="font-mono text-[11px] text-text min-w-0 truncate">
         <MoneyText text={words.primary} row={current.item.raw} />
       </span>
       <span className="font-mono text-[9px] text-muted tracking-widest flex-1 min-w-0 truncate">
@@ -371,7 +359,14 @@ export function TickerBar({ items }: Props) {
     decisions.length > 0 || path || matches ? (
       <div role="group" aria-label="What the arrows step through" className="flex flex-shrink-0">
         {matches ? (
-          <Count id="count-matches" label="Match" count={countOf(matchIndex + 1, matches.rows.length)} lit={walking === "matches"} words={stepsWords("matches")} onPick={() => pick("events")} />
+          <Count
+            id="count-matches"
+            label={titleLabel(singular(noun))}
+            count={countOf(matchIndex + 1, matches.rows.length)}
+            lit={walking === "matches"}
+            words={stepsWords(noun)}
+            onPick={() => pick("events")}
+          />
         ) : (
           <Count id="count-events" label="Event" count={eventCount} lit={walking === "events"} words={stepsWords("events")} onPick={() => pick("events")} />
         )}

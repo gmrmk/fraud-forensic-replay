@@ -14,10 +14,11 @@ import { useMatches } from "../store/matches";
 import { useMatchSet } from "../store/match-set";
 import { useDecisionData } from "../store/decision-data";
 import { usePlayhead } from "../store/playhead";
+import { useSchema } from "../store/schema";
 import { useSelection } from "../store/selection";
-import { currentIndex } from "../lib/match-set";
+import { currentIndex, singular } from "../lib/match-set";
 import { recordKey } from "../lib/marks/types";
-import { plainCase } from "../lib/plain-case";
+import { plainCase, titleLabel } from "../lib/plain-case";
 import { attributeWords } from "./match/MatchHead";
 import { linkFromSelected } from "./notes/record-lookup";
 
@@ -39,15 +40,16 @@ const counted = (n: number, noun: string) => `${n.toLocaleString("en-US")} ${nou
 function useHead(set: ReturnType<typeof useMatchSet>): string | null {
   const active = useMatches((s) => s.active);
   const decisions = useDecisionData((s) => s.all);
+  const nodeFor = useSchema((s) => s.nodeFor);
   if (!set || !active) return null;
-  let name: string;
+  let name = "";
   if (active.mode === "rule") name = plainCase(decisions.find((d) => d.id === active.decisionId)?.verdict ?? "");
-  else {
+  else if (active.mode === "field") {
     const words = attributeWords(active.field, active.value, set);
-    name = `${words.label} ${words.value}`;
+    name = [`${words.label} ${words.value}`, active.kind && (nodeFor(active.kind)?.label ?? active.kind)].filter(Boolean).join(", ");
   }
   const n = set.rows.length;
-  return [name, counted(n, n === 1 ? "match" : "matches"), ...set.holders.map((h) => counted(h.n, h.noun))].join(", ");
+  return [name, counted(n, n === 1 ? singular(set.noun) : set.noun), ...set.holders.map((h) => counted(h.n, h.noun))].filter(Boolean).join(", ");
 }
 
 export function SrAnnouncer() {
@@ -56,8 +58,10 @@ export function SrAnnouncer() {
   const head = useHead(set);
   const link = linkFromSelected(useSelection((s) => s.selected));
   const playhead = usePlayhead((s) => (s.isPlaying || s.isScrubbing ? null : s.playhead));
-  // The current row's place; null while the case moves, when no place is said.
-  const at = set && playhead !== null ? currentIndex(set, link && recordKey(link), playhead) : null;
+  // The current row's place; null while the case moves, when no place is said, and in a tag's list, which nothing walks.
+  const tag = useMatches((s) => s.active?.mode === "tag");
+  const openedAt = useMatches((s) => s.openedAt);
+  const at = set && !tag && playhead !== null ? currentIndex(set, link && recordKey(link), playhead, openedAt) : null;
   const said = useRef({ head, at });
 
   useEffect(() => {
@@ -65,7 +69,7 @@ export function SrAnnouncer() {
     said.current = { head, at: at ?? before.at };
     const node = ref.current!;
     if (head !== before.head) node.textContent = head ?? "Matches closed";
-    else if (set && at !== null && at >= 0 && at !== before.at) node.textContent = `Match ${at + 1} of ${set.rows.length}`;
+    else if (set && at !== null && at >= 0 && at !== before.at) node.textContent = `${titleLabel(singular(set.noun))} ${at + 1} of ${set.rows.length}`;
   }, [head, at, set]);
 
   return <div ref={ref} role="status" aria-live="polite" aria-atomic="true" style={SR_ONLY} />;

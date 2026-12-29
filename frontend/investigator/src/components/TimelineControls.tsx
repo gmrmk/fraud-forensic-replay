@@ -46,8 +46,8 @@ export function TimelineControls({ showClock = false }: TimelineControlsProps) {
   const pauseAndZeroRate = usePlayhead((s) => s.pauseAndZeroRate);
 
   // Step the rate through the discrete set (shared steppedRate), applied via the
-  // same pathway as the chip picker: 0 -> pause+zero; else setRate then play
-  // (play() handles the boundary replay). No-op when the step doesn't move.
+  // same pathway as the chip picker: 0 -> pause+zero; else setRate. A case that is paused
+  // stays paused, unless it was the speed 0 that stopped it. No-op when the step doesn't move.
   const step = (dir: 1 | -1) => {
     const r = steppedRate(playbackRate, dir);
     if (r === playbackRate) return;
@@ -55,7 +55,7 @@ export function TimelineControls({ showClock = false }: TimelineControlsProps) {
       pauseAndZeroRate();
     } else {
       setRate(r);
-      play();
+      if (playbackRate === 0) play();
     }
   };
 

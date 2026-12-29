@@ -2,7 +2,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useTerminalRows } from "../components/match/terminal-rows";
+import { manifestRowToEntity } from "../lib/adapters/manifest-row";
 import type { Decision } from "../lib/decisions";
+import { verdictNode } from "../lib/verdict-fixtures";
 import type { Transaction } from "../types";
 import { useDecisionData } from "./decision-data";
 import { useMatchSet } from "./match-set";
@@ -81,5 +83,17 @@ describe("useMatchSet", () => {
     expect(keys(result.current)).toEqual(["auth:t2"]);
     act(() => useMatches.getState().openRule("d-gone"));
     expect(result.current).toBeNull();
+  });
+
+  it("holds a tag's decisions, and is built anew when the story's kinds arrive", () => {
+    useSchema.setState({ nodes: [] });
+    usePivotData.setState({ entities: [manifestRowToEntity(verdictNode, { id: "d1", state: "PASS", worked: "t1", when: "2026-05-26T11:00:00Z" })] });
+    const { result } = renderHook(() => useMatchSet());
+    act(() => useMatches.getState().openTag(["d1"]));
+    expect(result.current).toMatchObject({ noun: "events" });
+    act(() => useSchema.setState({ nodes: [verdictNode] }));
+    expect(result.current).toMatchObject({ noun: "decisions" });
+    expect(keys(result.current)).toEqual(["verdict_export:d1"]);
+    expect(result.current?.keys.has("auth:t1")).toBe(true);
   });
 });

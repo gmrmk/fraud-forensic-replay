@@ -3,9 +3,9 @@
   "label": "Account, Houston ATO",
   "db": "data/priya-ato.db",
   "home": {
-    "lat": 31.0,
-    "lng": -95.0,
-    "zoom": 4
+    "lat": 45.0,
+    "lng": -54.0,
+    "zoom": 2
   },
   "focal": {
     "card_id": "gen-card-priya",

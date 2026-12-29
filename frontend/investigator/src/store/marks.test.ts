@@ -672,7 +672,7 @@ describe("openRecordWindow", () => {
   it("an unpinned or unmarked record opens unpinned; the notes store's story counts when the marks store has none", () => {
     useNotesStore.setState({ scenario: SCENARIO });
     expect(openRecordWindow(R1, () => placed())).not.toBeNull();
-    expect(usePivotStore.getState().windows[0].pinned).toBe(false);
+    expect(usePivotStore.getState().windows[0]).toMatchObject({ kind: "record", pinned: false });
   });
 
   it("for a record not in the data (lookup null) it opens a screen window at `at`", () => {
@@ -683,10 +683,10 @@ describe("openRecordWindow", () => {
     expect(w.anchor).toEqual({ type: "screen", x: 200, y: 150 });
   });
 
-  it("a record with no place opens on the screen at the default spot", () => {
+  it("a record with no place opens on the screen, beside the Inspector", () => {
     useMarksStore.setState({ scenario: SCENARIO });
     openRecordWindow(R1, () => infoOf({ lngLat: null }));
-    expect(usePivotStore.getState().windows[0].anchor).toEqual({ type: "screen", x: 120, y: 80 });
+    expect(usePivotStore.getState().windows[0].anchor).toEqual({ type: "screen", x: window.innerWidth - 640, y: 80 });
   });
 });
 

@@ -1,12 +1,10 @@
 /**
  * The record window's small helpers (PLAN-window R1.4): the kind's label, the disposition glyphs,
- * the status line of a refused press, the window's accent and the Inspector's lookup.
+ * the status line of a refused press and the Inspector's lookup.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { GLYPH_OF, inspectorLookup, kindLabelOf, recordAccent, statusWord } from "./record-window";
-import { paletteForKind } from "../../lib/entity-palette";
+import { GLYPH_OF, inspectorLookup, kindLabelOf, statusWord } from "./record-window";
 import type { Entity } from "../../lib/entity";
-import { infoOf } from "../../lib/notes/test-fixtures";
 import type { ScenarioNode } from "../../lib/scenarios";
 import { STATUS } from "../../lib/tooltip-words/record-window";
 import { usePivotData } from "../../store/pivot-data";
@@ -46,12 +44,6 @@ describe("record window helpers", () => {
 
   it("GLYPH_OF maps pass, fail and wait to check, cross and hourglass", () => {
     expect(GLYPH_OF).toEqual({ pass: "check", fail: "cross", wait: "hourglass" });
-  });
-
-  it("recordAccent is the palette of the drawn kind, and of the record's own kind when there is no info", () => {
-    const withInfo = infoOf({ draw: { kind: "auth", id: "rec-1", timestamp: 0, fields: {} } });
-    expect(recordAccent(withInfo, { kind: "fraud", id: "rec-1" })).toBe(paletteForKind("auth").hex);
-    expect(recordAccent(null, { kind: "login", id: "lg-1" })).toBe(paletteForKind("login").hex);
   });
 
   it("inspectorLookup finds an entity record from the pivot data", () => {

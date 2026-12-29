@@ -1,8 +1,8 @@
 /**
- * Bridge from EntityMatch (pivot-store / navigation-store concept) to
- * useSelection's kind-specific select actions. Shared by usePivotStore
- * (DetailWindow open path) and useNavigation (TARGET-click path) to
- * keep the echo semantics identical across both call sites.
+ * Bridge from EntityMatch (a navigation concept) to useSelection's
+ * kind-specific select actions: the record is shown in the Inspector, and
+ * the clock and the map stay. useNavigation calls it too, as the last part
+ * of going to a record.
  */
 import { useSelection } from "../store/selection";
 import type { EntityMatch } from "./matches";

@@ -1,6 +1,7 @@
 /**
  * The rows of the Inspector's Shared values section, as pure functions: for a record, one row for each
- * kind that holds other records with the same value in a field the record's kind declares pivotable, and
+ * kind that holds other records with the same value in a field the record's kind declares pivotable (the
+ * record is counted with those of its own kind, as the list that the row opens counts it), and
  * one row for each decision that names the record as one of its events. This file says which rows and how
  * many records each holds; the component (components/inspector/SharedValuesSection.tsx) draws them. It
  * names no field and no kind of any pack: the fields come from the record's node (`pivotable`) and from
@@ -10,7 +11,6 @@
  * component counts them with the one function (`drawCounts`, lib/marks/draw): the figure follows the
  * Layers switches and the playhead, and this file holds no clock of its own.
  */
-import { selectedToEntity } from "./adapters/ffr-seed";
 import type { Entity } from "./entity";
 import { drawRecordOf, type DrawRecord } from "./marks/draw";
 import { labelForField, displayLabel } from "./manifest-fields";
@@ -33,14 +33,9 @@ export interface SharedRow {
   open: { type: "matches"; field: MatchableField; value: string } | { type: "record"; match: EntityMatch };
 }
 
-/** The kind a match belongs to: a manifest entity's own kind, else the seed kind of the match. A flagged
- *  and an ordinary authorisation are two kinds here, each with the label its manifest node gives (the
- *  Layers menu and the record links print them the same way). */
-function kindOfMatch(m: EntityMatch): string {
-  return m.kind === "entity" ? m.entity.kind : m.kind;
-}
-
-/** The rows of `record`, pivot rows first and then one row for each decision that names it.
+/** The rows of `record`, pivot rows first and then one row for each decision that names it. A flagged and
+ *  an ordinary authorisation are two kinds here, each with the label its manifest node gives (the Layers
+ *  menu and the record links print them the same way).
  *  LIMIT: only string values match, as the Matches press passes the value as a string and compares it
  *  strictly (relatedEntities), so a field holding a list or a number gives no row. */
 export function sharedRows(record: Entity, nodes: readonly ScenarioNode[], context: PivotContext): SharedRow[] {
@@ -57,14 +52,11 @@ export function sharedRows(record: Entity, nodes: readonly ScenarioNode[], conte
     if (typeof value !== "string" || value === "") continue;
     const groups = new Map<string, DrawRecord[]>();
     for (const match of relatedEntities(field, value, context)) {
-      const entity = selectedToEntity(match);
-      const kind = kindOfMatch(match);
-      if (kind === record.kind && entity.id === record.id) continue;
-      const members = groups.get(kind) ?? [];
-      members.push(drawRecordOf(match));
-      groups.set(kind, members);
+      const member = drawRecordOf(match);
+      groups.set(member.kind, [...(groups.get(member.kind) ?? []), member]);
     }
-    const kinds = [...groups.keys()].sort((a, b) => order(a) - order(b) || (a < b ? -1 : a > b ? 1 : 0));
+    const others = [...groups.keys()].filter((kind) => groups.get(kind)!.some((m) => kind !== record.kind || m.id !== record.id));
+    const kinds = others.sort((a, b) => order(a) - order(b) || (a < b ? -1 : a > b ? 1 : 0));
     for (const kind of kinds) {
       const node = nodes.find((n) => n.kind === kind);
       rows.push({

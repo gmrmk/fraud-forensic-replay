@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RecordWindow } from "./RecordWindow";
-import { TITLE_CONTRAST, recordAccent, windowInk } from "./record-window";
-import { COLOR_MODES, THEMES } from "../../theme/axes";
 import { lookupFromContext, type RecordLookup } from "../notes/record-lookup";
 import { CONTEXT, NOTE_TIME, SCENARIO } from "../notes/test-support";
 import { bodyOf, makeNote } from "../../lib/notes/test-fixtures";
@@ -16,7 +14,6 @@ import { useMarksStore } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
 import { usePivotStore, type RecordWindowState } from "../../store/pivot";
 import { useSchema } from "../../store/schema";
-import { useTheme } from "../../store/theme";
 
 const REC = { kind: "stop", id: "rec-1" };
 const GONE = { kind: "stop", id: "rec-404" };
@@ -59,50 +56,17 @@ describe("RecordWindow: the frame and its first line", () => {
     expect(WINDOW_TITLE("rec-1")).toBe("rec-1, Your mark");
   });
 
-  it("is the 300 px wide, square frame: no element has the 14 px corner", () => {
+  it("is the frame of every window, as wide as its estimate says, with a cue at its foot", () => {
     const { container } = show();
     expect(RECORD_WINDOW_DIMS.width).toBe(300);
-    // Class names are read off each element: the bracket form is not safe in a selector string.
-    const classes = Array.from(container.querySelectorAll("*")).map((el) => el.getAttribute("class") ?? "");
-    expect(classes.some((c) => c.includes("max-w-[300px]"))).toBe(true);
-    expect(classes.some((c) => c.includes("rounded-[14px]"))).toBe(false);
+    // The class is read through classList: the bracket form is not safe in a selector string.
+    expect(container.querySelector(".chrome-zoom")!.classList.contains("max-w-[300px]")).toBe(true);
     expect(container.querySelector("[data-foot-cue]")).not.toBeNull();
   });
 
-  it("draws the title and the lit pin in the kind's colour fitted to the header, in light and in dark", async () => {
-    const saved = { theme: useTheme.getState().theme, color: useTheme.getState().color };
-    useSchema.setState({ nodes: [{ ...STOP_NODE, palette: "#f5a623" }] });
-    // WCAG contrast of an `rgb(r, g, b)` colour on an 8-bit surface, with the formula written out.
-    const lum = (c: number[]) => {
-      const [r, g, b] = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const on = (css: string, surface: number[]) => {
-      // The style reads back as rgb(r, g, b) or as the #rrggbb that was set.
-      const parts = css.startsWith("#") ? [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16)) : (css.match(/\d+/g) ?? []).map(Number);
-      const [hi, lo] = [lum(parts), lum(surface)].sort((a, b) => b - a);
-      return (hi + 0.05) / (lo + 0.05);
-    };
-    for (const [theme, header] of [["light", [255, 255, 255]], ["dark", [38, 39, 42]]] as const) {
-      useTheme.setState({ theme, color: "neon" });
-      usePivotStore.setState({ windows: [], nextZ: 20 });
-      const view = show();
-      // The second pass finds the record still pinned from the first.
-      const unpinned = screen.queryByRole("button", { name: PIN.unpinned.name });
-      if (unpinned) fireEvent.click(unpinned);
-      const pin = await screen.findByRole("button", { name: PIN.pinned.name });
-      const title = screen.getByText("Corner Store");
-      expect(on(title.style.color, [...header])).toBeGreaterThanOrEqual(4.5);
-      expect(on(pin.style.color, [...header])).toBeGreaterThanOrEqual(3);
-      view.unmount();
-      await useMarksStore.getState().load(SCENARIO);
-    }
-    useTheme.setState(saved);
-  });
-
-  it("the first line reads the kind's label and the record's time", () => {
+  it("the line under its name reads the kind's label and the record's time", () => {
     const { container } = show();
-    expect(container.querySelector("[data-card-first]")!.textContent).toBe(`Stop, ${moment(NOTE_TIME)}`);
+    expect(container.querySelector("[data-window-sub]")!.textContent).toBe(`Stop, ${moment(NOTE_TIME)}`);
   });
 
   it("a kind the story's manifest does not hold prints the kind itself", () => {
@@ -114,7 +78,7 @@ describe("RecordWindow: the frame and its first line", () => {
   it("the header draws the record's name; its id is the dialog's name and the header's tooltip, and nowhere on the card", () => {
     show();
     const dialog = screen.getByRole("dialog", { name: WINDOW_TITLE("rec-1") });
-    const head = dialog.querySelector("[data-window-header] > .uppercase")!;
+    const head = dialog.querySelector("[data-window-name]")!;
     expect(head.textContent).toBe("Corner Store");
     expect(head.getAttribute("data-tip")).toBe(WINDOW_TITLE("rec-1"));
     expect(dialog.textContent).not.toContain("rec-1");
@@ -136,7 +100,7 @@ describe("RecordWindow: the frame and its first line", () => {
 
   it("the dim the layer passes reaches the frame", () => {
     show(REC, { dimmed: true });
-    expect(screen.getByRole("dialog").style.opacity).toBe("0.45");
+    expect(screen.getByRole("dialog").hasAttribute("data-later")).toBe(true);
   });
 
   it("a screen window sits where the layer or its anchor says", () => {
@@ -178,15 +142,16 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
     expect(screen.getByRole("button", { name: "Pass" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("the frame's pin is the record's pin: it stores the pin, pins the window, draws the dog-ear and turns to Unpin", async () => {
+  it("the frame's pin is the record's pin: it stores the pin, pins the window, is filled and turns to Unpin", async () => {
     const { container } = show();
-    expect(container.querySelector("span.absolute.top-0.right-0")).toBeNull();
+    const drawn = () => container.querySelector("[data-window-corner] svg")!.getAttribute("fill");
+    expect(drawn()).toBe("none");
     fireEvent.click(screen.getByRole("button", { name: PIN.unpinned.name }));
     await waitFor(() => expect(nodeOf()?.pinned).toBe(true));
-    expect(usePivotStore.getState().windows.find((w) => w.kind === "record")?.pinned).toBe(true);
+    expect(usePivotStore.getState().windows[0]).toMatchObject({ kind: "record", pinned: true });
     const unpin = await screen.findByRole("button", { name: PIN.pinned.name });
     expect(unpin).toHaveAttribute("data-tip", PIN.pinned.tip);
-    expect(container.querySelector("span.absolute.top-0.right-0")).not.toBeNull();
+    expect(drawn()).toBe("currentColor");
     fireEvent.click(unpin);
     await waitFor(() => expect(nodeOf()?.pinned).toBe(false));
     expect(screen.getByRole("button", { name: PIN.unpinned.name })).toHaveAttribute("data-tip", PIN.unpinned.tip);
@@ -282,60 +247,3 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
   });
 });
 
-// The frame's line and the title of a story's own kind are the
-// resolver's mark and text ink for the live theme and colour mode, in one mount; a kind that has a
-// palette slot keeps the line and the title fit it had. The manifest is the real one.
-describe("RecordWindow: a story's own kind follows the theme and the colour mode", () => {
-  const manifests = Object.values(
-    import.meta.glob<string>("../../../../../backend/scenarios/*.scenario.json", { query: "?raw", import: "default", eager: true }),
-  ).map((raw) => JSON.parse(raw) as { id: string; nodes: ScenarioNode[] });
-  const platform = manifests.find((m) => m.id === "platform-access")?.nodes ?? [];
-  const saved = { theme: useTheme.getState().theme, color: useTheme.getState().color };
-  afterEach(() => useTheme.setState(saved));
-
-  // A style value reads back as the #rrggbb that was set or as rgb(r, g, b).
-  const hexOf = (css: string): string => {
-    if (css.startsWith("#")) return css.toLowerCase();
-    const m = css.match(/\d+/g);
-    if (!m || m.length < 3) return css;
-    return `#${m.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
-  };
-  const frame = () => screen.getByRole("dialog");
-  const titleOf = (id: string) => screen.getByText(WINDOW_TITLE(id));
-
-  it("a platform-access key_event takes the drawn mark and text, and follows a live switch", () => {
-    useSchema.setState({ nodes: platform });
-    useTheme.setState({ theme: "light", color: "neon" });
-    show({ kind: "key_event", id: "ke-1" });
-    expect(hexOf(frame().style.outlineColor)).toBe("#8e4aff");
-    expect(hexOf(titleOf("ke-1").style.color)).toBe("#7521ff");
-    act(() => useTheme.setState({ theme: "light", color: "monochrome" }));
-    expect(hexOf(frame().style.outlineColor)).toBe("#434343");
-    expect(hexOf(titleOf("ke-1").style.color)).toBe("#434343");
-    act(() => useTheme.setState({ theme: "dark", color: "neon" }));
-    expect(hexOf(frame().style.outlineColor)).toBe("#c4a1ff");
-    expect(hexOf(titleOf("ke-1").style.color)).toBe("#c4a1ff");
-  });
-
-  it.each(["auth", "login", "place", "account_event", "transfer"])(
-    "PIN: a %s record keeps the line and the title fit of its kind in every theme and mode",
-    (kind) => {
-      useSchema.setState({ nodes: platform });
-      for (const theme of THEMES) {
-        for (const color of COLOR_MODES) {
-          useTheme.setState({ theme, color });
-          usePivotStore.setState({ windows: [], nextZ: 20 });
-          const view = show({ kind, id: `slot-${kind}` });
-          // The store keeps the record's own kind (a fraud transaction is stored as auth).
-          const record = (usePivotStore.getState().windows[0] as RecordWindowState).record;
-          const accent = recordAccent(null, record);
-          expect(hexOf(frame().style.outlineColor), `${theme} ${color}`).toBe(accent.toLowerCase());
-          expect(hexOf(titleOf(record.id).style.color), `${theme} ${color}`).toBe(
-            windowInk(accent, theme, color, TITLE_CONTRAST).toLowerCase(),
-          );
-          view.unmount();
-        }
-      }
-    },
-  );
-});

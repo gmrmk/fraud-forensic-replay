@@ -531,7 +531,7 @@ export default function App() {
   }, [decisions, decisionsLoaded, schemaNodes, entitiesByKind, caseRows, minTime, maxTime, scenarioHome]);
 
   return (
-    <div className="h-screen w-screen relative bg-ground overflow-clip font-display">
+    <div className="h-dvh w-screen relative bg-ground overflow-clip font-display">
       {/* Dead-tab guard: self-hides until a backend restart or a dead HMR
           socket makes this tab's world stale. Must outlive every view. */}
       <StalenessBanner />
@@ -619,7 +619,7 @@ export default function App() {
           surface ONLY as Inspector RISK INDICATORS pills -> the rule-mode breakout. */}
 
       {/* Evidence Workspace: the left list, where an open Matches stands too, and the floating
-          glance/pinned/flagged windows. */}
+          windows. */}
       <NarrativeLog lookup={noteLookup} />
       <PivotWindowsLayer map={mapInstance} context={matchContext} />
       <NoteGlobeLayer map={mapInstance} lookup={noteLookup} />

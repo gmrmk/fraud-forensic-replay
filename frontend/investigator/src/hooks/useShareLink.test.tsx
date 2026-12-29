@@ -691,11 +691,29 @@ describe("the open Matches, the path, the side and the count of the strip", () =
     expect(useMatches.getState().active).toMatchObject({ value: "1111" });
   });
 
+  it("opens one kind of a value where the case holds it, and nothing where it does not", () => {
+    render(<Probe link={{ match: { field: "mcc", value: "5812", kind: "login" } }} rows={seeded} />);
+    expect(useMatches.getState().active).toBeNull();
+    render(<Probe link={{ match: { field: "mcc", value: "5812", kind: "auth" } }} rows={seeded} />);
+    expect(useMatches.getState().active).toEqual({ mode: "field", field: "mcc", value: "5812", kind: "auth" });
+  });
+
   it("opens the linked rule once the story has its decision", () => {
     render(<Probe link={{ rule: decision.id }} rows={seeded} />);
     expect(useMatches.getState().active).toBeNull();
     act(() => useDecisionData.setState({ all: [decision] }));
     expect(useMatches.getState().active).toEqual({ mode: "rule", decisionId: decision.id });
+  });
+
+  it("opens the linked tag once one of its records has loaded, and only once", () => {
+    const link: ShareLink = { tag: ["tx-1", "gone"] };
+    const view = render(<Probe link={link} rows={NONE} />);
+    expect(useMatches.getState().active).toBeNull();
+    view.rerender(<Probe link={link} rows={seeded} />);
+    expect(useMatches.getState().active).toEqual({ mode: "tag", ids: ["tx-1", "gone"] });
+    act(() => useMatches.getState().close());
+    view.rerender(<Probe link={link} rows={{ ...seeded }} />);
+    expect(useMatches.getState().active).toBeNull();
   });
 
   it("picks the linked path of the data and switches its line on, that line alone", () => {
@@ -744,9 +762,13 @@ describe("the open Matches, the path, the side and the count of the strip", () =
     settle();
     expect(written()).toMatchObject({ rule: decision.id });
     expect(written().match).toBeUndefined();
+    act(() => useMatches.getState().openTag(["tx-1", "tx-2"]));
+    settle();
+    expect(written()).toMatchObject({ tag: ["tx-1", "tx-2"] });
+    expect(written().rule).toBeUndefined();
     act(() => useMatches.getState().close());
     settle();
-    expect(written().rule).toBeUndefined();
+    expect(written().tag).toBeUndefined();
   });
 
   it("writes the picked path, and the side only where it is not what a first visit shows", () => {

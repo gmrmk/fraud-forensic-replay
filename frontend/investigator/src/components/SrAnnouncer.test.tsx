@@ -38,6 +38,12 @@ describe("SrAnnouncer", () => {
     expect(said()).toBe("Matches closed");
   });
 
+  it("names the kind where the matches are of one kind", () => {
+    render(<SrAnnouncer />);
+    act(() => useMatches.getState().open("mcc", "5812", "auth"));
+    expect(said()).toMatch(/^MCC 5812, \w+, 3 matches$/);
+  });
+
   it("says the new place at a step", () => {
     render(<SrAnnouncer />);
     act(() => useMatches.getState().open("mcc", "5812"));
@@ -59,6 +65,16 @@ describe("SrAnnouncer", () => {
     useDecisionData.setState({ all: [{ id: "decision:r:1", verdict: "REVIEW", triggerEntityIds: ["tx-1"] } as unknown as Decision] });
     render(<SrAnnouncer />);
     act(() => useMatches.getState().openRule("decision:r:1"));
-    expect(said()).toBe("Review, 1 match");
+    expect(said()).toBe("Review, 1 event");
+  });
+
+  it("counts a tag's records, and says no place, because no step walks them", () => {
+    render(<SrAnnouncer />);
+    act(() => useMatches.getState().openTag(["tx-1", "tx-2"]));
+    expect(said()).toBe("2 events");
+    moveTo(2);
+    expect(said()).toBe("2 events");
+    act(() => useMatches.getState().close());
+    expect(said()).toBe("Matches closed");
   });
 });

@@ -12,10 +12,22 @@ describe("pileItems", () => {
     expect(piles[0].segments).toEqual([{ word: "ATO", tone: "fail", count: 2 }]);
   });
 
-  it("collapses the same decision met twice in one pile (its own capsule and a linked badge)", () => {
-    const [p] = pileItems([item("own", 0, 0, "ATO", "fail", "decision", "d1"), { ...item("linked", 3, 3, "ATO", "fail", "decision", "d1"), lit: true }], { x: 44, y: 16 });
+  it("collapses the same decision met twice in one pile (linked to two records that stand together)", () => {
+    const linked = (id: string, x: number, lit: boolean) => ({ ...item(id, x, 3, "ATO", "fail", "decision", "d1"), lit, linked: true });
+    const [p] = pileItems([linked("l1", 0, false), linked("l2", 3, true)], { x: 44, y: 16 });
     expect(p.members).toHaveLength(1);
     expect(p.lit).toBe(true);
+  });
+
+  it("counts a place's own decisions alone: a linked one that lands there is left out, whichever was decided first", () => {
+    const linked = { ...item("l", 2, 2, "ATO", "fail", "decision", "d9", -5), linked: true };
+    const piles = pileItems([linked, item("a", 0, 0), item("b", 4, 0, "PASSED", "pass")], { x: 44, y: 16 });
+    expect(piles.map((p) => p.members.map((m) => m.id))).toEqual([["a", "b"]]);
+  });
+
+  it("piles the linked decisions of a place that has none of its own", () => {
+    const linked = (id: string, x: number) => ({ ...item(id, x, 0), linked: true });
+    expect(pileItems([linked("l1", 0), linked("l2", 5)], { x: 44, y: 16 }).map((p) => p.segments)).toEqual([[{ word: "ATO", tone: "fail", count: 2 }]]);
   });
 
   it("orders segments fail, wait, then pass, and never piles decisions with queue flags", () => {

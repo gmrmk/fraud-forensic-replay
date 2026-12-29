@@ -11,6 +11,7 @@ import type { Decision } from "../../lib/decisions";
 import type { Entity } from "../../lib/entity";
 import type { ScenarioNode } from "../../lib/scenarios";
 import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
+import { verdictNode } from "../../lib/verdict-fixtures";
 import { useClockForm } from "../../store/clock-form";
 import { useDecisionData } from "../../store/decision-data";
 import { useMatches } from "../../store/matches";
@@ -131,7 +132,7 @@ describe("MatchList", () => {
     render(<MatchList />);
     open("pos_entry_mode", "chip_fallback_swipe");
     const newest = rows()[0].textContent ?? "";
-    for (const part of ["Heskford Lekki", "$580.40", "942", "stip", "Sorrelwick Switch"]) expect(newest).toContain(part);
+    for (const part of ["Heskford Lekki", "$580.40", "942", "STIP", "Sorrelwick Switch"]) expect(newest).toContain(part);
     expect(list().textContent).not.toMatch(/NRN8800STB|ZAM-2871174|column|Place/);
   });
 
@@ -229,6 +230,17 @@ describe("MatchList", () => {
     expect(rows().map((r) => r.hasAttribute("data-later"))).toEqual([true, false, false]);
   });
 
+  it("opens on the record in the Inspector, and follows the clock once it moves", () => {
+    load({ transactions: THREE });
+    at("2026-06-01T00:00:00Z");
+    useSelection.getState().selectTransaction(THREE[1]);
+    render(<MatchList />);
+    open("pos_entry_mode", "chip_fallback_swipe");
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, "true", null]);
+    act(() => at("2026-06-02T00:00:00Z"));
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual(["true", null, null]);
+  });
+
   it("shades no row while the clock stands before the first match", () => {
     load({ transactions: THREE });
     at("2026-05-01T00:00:00-05:00");
@@ -280,6 +292,17 @@ describe("MatchList: the head", () => {
     open("pos_entry_mode", "chip_fallback_swipe");
     expect(head().textContent).toContain("4 matches");
     expect(head().textContent).toContain("2 cards");
+  });
+
+  it("lists one kind of a value and names it beside the count", () => {
+    load({ transactions: THREE });
+    render(<MatchList />);
+    act(() => useMatches.getState().open("pos_entry_mode", "chip_fallback_swipe", "fraud"));
+    expect(rows()).toHaveLength(2);
+    expect(document.querySelector("[data-match-counts]")!.textContent).toBe("2 matchesFraud1 card");
+    open("pos_entry_mode", "chip_fallback_swipe");
+    expect(rows()).toHaveLength(3);
+    expect(document.querySelector("[data-match-counts]")!.textContent).toBe("3 matches1 card");
   });
 
   it("names a seed field as the Inspector does and never by its code", () => {
@@ -528,6 +551,69 @@ describe("MatchList: a rule", () => {
   });
 });
 
+describe("MatchList: a tag's records", () => {
+  const decided = (id: string, day: number, worked: string, state = "FAIL", finding = "FRAUD") =>
+    manifestRowToEntity(verdictNode, { id, state, finding, subject: "Host a1", acct: "a1", worked, y: 29.7, x: -95.4, when: `2026-05-${day}T09:00:00-05:00` });
+  const lineOf = (r: HTMLElement) => ["place", "state"].map((k) => r.querySelector(`[data-${k}]`)!.textContent);
+  beforeEach(() => {
+    useSchema.setState({ nodes: [...NODES, verdictNode] });
+    load({ transactions: THREE, entities: [decided("d1", 27, "t-mid"), decided("d2", 28, "t-new"), decided("d3", 11, "t-old", "PASS", "PASSED")] });
+  });
+  const openTag = (...ids: string[]) => act(() => useMatches.getState().openTag(ids));
+
+  it("counts them under one head with what they share, each under its day by what it was made on, in the colour of its answer", () => {
+    render(<MatchList />);
+    openTag("d1", "d2", "d3");
+    expect(list()).toHaveAttribute("aria-label", "3 decisions");
+    expect([...head().firstElementChild!.children].map((e) => e.textContent)).toEqual(["3 Decisions", "Host a1"]);
+    expect(rows().map(lineOf)).toEqual([["$580.40 at Heskford Lekki", "Fraud"], ["$580.40 at Garrmere Mall", "Fraud"], ["$580.40 at Cobstead Grocers", "Passed"]]);
+    expect(rows().map((r) => r.querySelector<HTMLElement>("[data-state]")!.style.color)).toEqual(["var(--alarm-on-panel)", "var(--alarm-on-panel)", "var(--verdict-pass-on-panel)"]);
+    expect([...list().querySelectorAll("[data-day]")].map((d) => d.textContent)).toEqual(["Thursday, May 28", "Wednesday, May 27", "Monday, May 11"]);
+    expect(list().querySelector("[data-detail]")).toBeNull();
+  });
+
+  it("a press on a row shows it in the Inspector and marks it; the clock, the map and the list stay", () => {
+    const before = usePlayhead.getState().playhead;
+    render(<MatchList />);
+    openTag("d1", "d2");
+    expect(rows().filter((r) => r.hasAttribute("aria-current"))).toEqual([]);
+    fireEvent.click(rows()[1]);
+    expect(useSelection.getState().selected).toMatchObject({ kind: "entity", entity: { id: "d1" } });
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, "true"]);
+    expect(usePlayhead.getState().playhead).toBe(before);
+    expect(useNavigation.getState().pulseEntityId).toBeNull();
+    expect(useMatches.getState().active).toMatchObject({ mode: "tag" });
+  });
+
+  it("the sign at a row's end goes to its place and time", () => {
+    render(<MatchList />);
+    openTag("d1", "d2");
+    fireEvent.click(rows()[1].querySelector('[data-go] button')!);
+    expect(useNavigation.getState().pulseEntityId).toBe("d1");
+    expect(usePlayhead.getState().playhead).toBe(Date.parse("2026-05-27T09:00:00-05:00"));
+  });
+
+  it("closes by its cross, which names the list, and begins afresh for another tag", () => {
+    render(<MatchList />);
+    openTag("d1", "d2");
+    const first = list();
+    openTag("d2", "d3");
+    expect(list()).not.toBe(first);
+    fireEvent.click(screen.getByRole("button", { name: "Close the list" }));
+    expect(useMatches.getState().active).toBeNull();
+  });
+
+  it("lists the events that wait at one place under the name of the rule that queued them", () => {
+    const queues = (id: string) => ({ ...RULE, id: `q-${id}`, rule: { ...RULE.rule, label: "Shared device" }, triggerEntityIds: [id] });
+    useDecisionData.setState({ all: [queues("k-1"), queues("k-2")] });
+    load({ entities: [own("k-1", 0, "key viewed, key-1"), own("k-2", 5, "key viewed, key-2")] });
+    render(<MatchList />);
+    openTag("k-1", "k-2");
+    expect([...head().firstElementChild!.children].map((e) => e.textContent)).toEqual(["2 Events", "Shared device"]);
+    expect(rows().map((r) => lineOf(r)[0])).toEqual(["key viewed, key-2", "key viewed, key-1"]);
+  });
+});
+
 describe("MatchList: what a row leaves to the head", () => {
   it("does not say the open value again on its second line, in a story's own kind and in a bank's", () => {
     load({ entities: [own("k-1", 0, "$10.00, Lindqvale", "key-A8, AS64498 Cloud region"), own("k-2", 1, "$8.00, Hartvale", "AS64498 Cloud region")] });
@@ -538,7 +624,9 @@ describe("MatchList: what a row leaves to the head", () => {
     load({ transactions: THREE });
     render(<MatchList />);
     open("acquirer", "Sorrelwick Switch");
-    expect(rows()[0].querySelector("[data-detail]")!.textContent).toBe("942stip");
+    expect(rows()[0].querySelector("[data-detail]")!.textContent).toBe("942STIP");
+    open("auth_source", "stip");
+    expect(rows()[0].querySelector("[data-detail]")!.textContent).toBe("942Sorrelwick Switch");
   });
 
   it("names a card as the Inspector does, by its last four digits", () => {

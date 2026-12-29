@@ -10,10 +10,12 @@ import { usePathSession } from "./paths/path-session";
 import { useTerminalRows } from "./match/terminal-rows";
 import { manifestRowToEntity } from "../lib/adapters/manifest-row";
 import { makePath } from "../lib/notes/test-fixtures";
+import type { Decision } from "../lib/decisions";
 import type { ScenarioNode } from "../lib/scenarios";
 import { buildTickerStream } from "../lib/ticker-stream";
 import { verdictNode } from "../lib/verdict-fixtures";
 import { useDataPaths } from "../store/data-paths";
+import { useDecisionData } from "../store/decision-data";
 import { useLayers } from "../store/layers";
 import { useMarksStore } from "../store/marks";
 import { useMatches } from "../store/matches";
@@ -111,8 +113,9 @@ describe("the Match count", () => {
     expect(counts()).toEqual(["count-matches"]);
     expect(screen.getByTestId("count-matches").getAttribute("data-tip")).toMatch(/^Matches\n.*through the matches/);
     expect(strip(container).textContent?.match(/ of /g)).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Previous match" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next match" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous match" })).not.toHaveAttribute("aria-disabled");
+    // The clock stands on the last of the three.
+    expect(screen.getByRole("button", { name: "Next match" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("is what the arrows walk as soon as Matches opens, also after Decision was lit", () => {
@@ -122,6 +125,17 @@ describe("the Match count", () => {
     open();
     expect(screen.getByTestId("count-matches")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Next match" })).toBeInTheDocument();
+  });
+
+  it("stands at the record in the Inspector when Matches opens, and the arrows go on from it", () => {
+    render(<TickerBar items={ITEMS} />);
+    act(() => useSelection.getState().selectTransaction(TXS[2]));
+    open();
+    expect(matches()).toMatch(/2 of 3$/);
+    expect(line()).toContain("Shop t3");
+    next();
+    expect(useSelection.getState().selected).toMatchObject({ tx: { id: "t4" } });
+    expect(matches()).toMatch(/3 of 3$/);
   });
 
   it("takes the arrows back from Decision at a press", () => {
@@ -141,6 +155,29 @@ describe("the Match count", () => {
     expect(screen.queryByTestId("count-stops")).toBeNull();
     close();
     expect(screen.getByTestId("count-stops")).toBeInTheDocument();
+  });
+});
+
+describe("the strip while a rule or a tag is open", () => {
+  it("counts a rule's events as events, and the arrows walk them", () => {
+    useDecisionData.setState({ all: [{ id: "d-1", triggerEntityIds: ["t2", "t5"] } as unknown as Decision] });
+    render(<TickerBar items={ITEMS} />);
+    act(() => useMatches.getState().openRule("d-1"));
+    expect(matches()).toBe("Event 2 of 2");
+    expect(screen.queryByTestId("count-events")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Previous event" }));
+    expect(nav().pulseEntityId).toBe("t2");
+    expect(matches()).toBe("Event 1 of 2");
+  });
+
+  it("keeps its own counts, its line and its arrows over a tag's list", () => {
+    decide();
+    render(<TickerBar items={ITEMS} />);
+    const before = [counts(), line(), flat("count-events")];
+    act(() => useMatches.getState().openTag(["d1", "t1"]));
+    expect([counts(), line(), flat("count-events")]).toEqual(before);
+    previous();
+    expect(nav().pulseEntityId).toBe("t4");
   });
 });
 

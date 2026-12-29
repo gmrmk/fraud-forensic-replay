@@ -19,8 +19,7 @@ import { useRef, useState, type ChangeEvent, type MouseEvent, type ReactElement 
 import { TopMenu } from "../TopMenu";
 import { YourMarks } from "../record-window/YourMarks";
 import { MENU_ROW } from "../record-window/your-marks";
-import { openSavedNote, placeNoteWindow, windowPlaceNear } from "../notes/open-note";
-import { noteOpenedFrom } from "../../lib/window-focus";
+import { addNote, openSavedNote, placeNoteWindow, windowPlaceNear } from "../notes/open-note";
 import { kindLabelOf } from "../marks/mark-views";
 import { linkFromSelected, type RecordLookup } from "../notes/record-lookup";
 import { tip } from "../ui/Tip";
@@ -83,14 +82,11 @@ function NotesMenuBody({ lookup }: { lookup: RecordLookup }): ReactElement {
   // top-row trigger: the dialog closes when focus moves into the new window's editor, so the button
   // pressed here would be gone when the window gives focus back.
   function add(e: MouseEvent<HTMLButtonElement>): void {
-    const s = useNotesStore.getState().scenario;
-    if (s === null) return;
     const button = e.currentTarget;
-    const at = linkFromSelected(useSelection.getState().selected);
-    const id = usePivotStore
-      .getState()
-      .openNote({ seed: { scenario: s, time: Math.round(usePlayhead.getState().playhead), link: at } }, placeNoteWindow(button.getBoundingClientRect(), "below"));
-    noteOpenedFrom(id, button.closest('[role="dialog"]')?.parentElement?.querySelector<HTMLElement>('[aria-haspopup="dialog"]') ?? null);
+    addNote(
+      placeNoteWindow(button.getBoundingClientRect(), "below"),
+      button.closest('[role="dialog"]')?.parentElement?.querySelector<HTMLElement>('[aria-haspopup="dialog"]') ?? null,
+    );
   }
 
   function deps() {

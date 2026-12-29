@@ -28,6 +28,16 @@ describe("TargetButton", () => {
     expect(screen.getByLabelText("Go to this event on the map")).toBeInTheDocument();
   });
 
+  it("is not drawn for a record without a place, which a press could not go to", () => {
+    const fields = { id: "pd-03" };
+    const entity: EntityMatch = {
+      kind: "entity",
+      entity: { id: "pd-03", kind: "volume", timestamp: 1, coords: null, fields, displayMetadata: { primaryLabel: "Day 3", secondaryLabel: "", paletteKind: "volume", pivotableFields: [] } },
+    };
+    const { container } = render(<TargetButton entity={entity} variant="chrome" />);
+    expect(container.firstChild).toBeNull();
+  });
+
   it("says what it does in the app's own hover text, so the browser puts no second one over a row's", () => {
     render(<TargetButton entity={entity} variant="row" />);
     const button = screen.getByLabelText("Go to this event on the map");

@@ -21,9 +21,9 @@
  * - A kind present in byKind that no node declares is skipped.
  * - A null/missing row field resolves to "" inside its template slot.
  */
-import { saidField } from "./plain-case";
+import { plainLine, saidField } from "./plain-case";
 import type { ScenarioNode } from "./scenarios";
-import { money } from "./time-words";
+import { count, money } from "./time-words";
 
 export interface TickerItem {
   id: string;
@@ -41,16 +41,14 @@ export interface TickerItem {
 const PLACEHOLDER_PATTERN = /\$\{(\w+)\}/g;
 
 /** Field keys whose finite-number values render with two decimals
- *  (890.5 -> "890.50"). Pattern is by FIELD NAME, not by kind - a new
+ *  (890.5 -> "890.50"); every other number keeps its own. Pattern is by FIELD NAME, not by kind - a new
  *  schema's `spend_total` pads free. The currency symbol is the
  *  template's job ("$${amount}"), never prepended here. */
 const MONEY_FIELD_PATTERN = /amount|spend|price|value/i;
 
 function resolveField(field: string, raw: Record<string, unknown>): string {
   const v = raw[field];
-  if (MONEY_FIELD_PATTERN.test(field) && typeof v === "number" && Number.isFinite(v)) {
-    return money(v);
-  }
+  if (typeof v === "number" && Number.isFinite(v)) return MONEY_FIELD_PATTERN.test(field) ? money(v) : count(v);
   return String(v ?? "");
 }
 
@@ -68,11 +66,11 @@ export function resolveTemplate(
     .replace(/^(?:, )+/, "");
 }
 
-/** A row's two lines, by its node's templates. */
+/** A row's two lines, by its node's templates, with a stored code in words. */
 export function linesOf(node: ScenarioNode, raw: Record<string, unknown>): { primary: string; secondary: string } {
   const d = node.decision;
   const row = d ? Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, saidField(key, value, d)])) : raw;
-  return { primary: resolveTemplate(node.primary, row), secondary: resolveTemplate(node.secondary, row) };
+  return { primary: plainLine(resolveTemplate(node.primary, row)), secondary: plainLine(resolveTemplate(node.secondary, row)) };
 }
 
 /**

@@ -143,20 +143,38 @@ describe("GlobeBadgeLayer", () => {
     for (const m of live.markers) expect(m.el.className).not.toContain("rounded-full");
   });
 
-  it("a capsule click opens its notes popout at its spot and never reaches the map", () => {
+  it("a press on a tag of one decision shows it in the Inspector, opens no window, moves no clock and never reaches the map", () => {
     render(<GlobeBadgeLayer map={fm.map} />);
     const mapClick = vi.fn();
     fm.container.addEventListener("click", mapClick);
-    fireEvent.click(screen.getByRole("button", { name: /ATO decision for Host a1/ }));
-    expect(usePivotStore.getState().windows[0]).toMatchObject({ kind: "detail", view: { type: "notes" }, anchor: { lngLat: { lng: -93.2, lat: 36.6 } } });
+    const { playhead } = usePlayhead.getState();
+    fireEvent.click(screen.getByRole("button", { name: /ATO decision for Host a1.*Open in Inspector\.$/ }));
+    expect(useSelection.getState().selected).toEqual({ kind: "entity", entity: d1 });
+    expect(usePlayhead.getState().playhead).toBe(playhead);
+    expect(useMatches.getState().active).toBeNull();
+    expect(usePivotStore.getState().windows).toEqual([]);
     expect(mapClick).not.toHaveBeenCalled();
   });
 
-  it("a pile click opens the pile popout listing its members", () => {
+  it("a press on a tag of several lists them on the left, opens no window, and the same press closes the list", () => {
     render(<GlobeBadgeLayer map={fm.map} />);
     at("09:00");
-    fireEvent.click(screen.getByRole("button", { name: /2 rule-x at this place/ }));
-    expect(usePivotStore.getState().windows[0]).toMatchObject({ view: { type: "pile", label: "2 queued events here", memberIds: ["r1", "r2"] } });
+    const press = () => fireEvent.click(screen.getByRole("button", { name: /^2 rule-x at this place\. Open the list\.$/ }));
+    press();
+    expect(useMatches.getState().active).toEqual({ mode: "tag", ids: ["r1", "r2"] });
+    expect(usePivotStore.getState().windows).toEqual([]);
+    press();
+    expect(useMatches.getState().active).toBeNull();
+  });
+
+  it("a tag counts the decisions of its own place alone, whatever is selected", () => {
+    usePivotData.setState({ entities: [...entities, dec("d5", "PASS", "PASSED", "a5", T("09:00"), AMS.y, AMS.x)] });
+    render(<GlobeBadgeLayer map={fm.map} />);
+    const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")).sort();
+    const before = names();
+    // Two decisions are linked to this record, which stands at the place of a third.
+    act(() => useSelection.setState({ selected: { kind: "entity", entity: r1 } }));
+    expect(names()).toEqual(before);
   });
 
   it("selecting a record lights the decisions linked through its values and dims the rest", () => {

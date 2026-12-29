@@ -153,7 +153,7 @@ export function ManifestFieldsSection({ entity }: Props) {
           key={s.id}
           title={s.label}
           foldSummary={foldLine(sectionEntries(entity.fields, node, s.fields.slice(0, 1), stamp)[0])}
-          trailing={<PopOutButton entity={entity} view={{ type: "section", sectionId: s.id, label: s.label }} />}
+          trailing={<PopOutButton entity={entity} view={{ sectionId: s.id, label: s.label }} />}
         >
           <SectionRows entity={entity} node={node} fields={s.fields} />
         </InspectorSection>

@@ -1,12 +1,14 @@
 /**
- * An open Matches, standing in the left list in the place of its sides: the matches of one value, or the events a
- * rule read, newest first. The set comes from useMatchSet, so the list, the strip and the globe hold the same rows.
+ * An open Matches, standing in the left list in the place of its sides: the matches of one value, the events a rule
+ * read, or the records a tag on the globe counts, newest first. The set comes from useMatchSet, so the list, the
+ * strip and the globe hold the same rows.
  */
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { currentIndex, MATCH_PAGE, widen, windowRound, windowWith, type MatchSet, type RowWindow } from "../../lib/match-set";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { currentIndex, MATCH_PAGE, singular, widen, windowRound, windowWith, type MatchSet, type RowNoun, type RowWindow } from "../../lib/match-set";
 import { paletteForKind } from "../../lib/entity-palette";
 import { canonicalKind, recordKey } from "../../lib/marks/types";
-import { plainCase, sentenceValue, withoutPart } from "../../lib/plain-case";
+import { echoSelection } from "../../lib/selection-echo";
+import { plainCase, sentenceValue, titleLabel, withoutPart } from "../../lib/plain-case";
 import { toneOf } from "../../lib/verdicts";
 import { useDecisionData } from "../../store/decision-data";
 import { useStoryInk } from "../../store/kind-ink";
@@ -25,8 +27,9 @@ import { entityOf, idOf, kindOf, rowsOf, type EventRow } from "../narrative-row"
 import { linkFromSelected } from "../notes/record-lookup";
 import { tip } from "../ui/Tip";
 import { TONE_STYLE } from "../verdict/tone-style";
-import { AttributeTitle, MatchHead, attributeWords } from "./MatchHead";
+import { AttributeTitle, MatchHead, TagTitle, attributeWords } from "./MatchHead";
 import { RuleHead } from "./RuleHead";
+import { tagWords } from "./tag-words";
 import { useTerminalRows, type TerminalRowsStatus } from "./terminal-rows";
 
 /** A match's row, with the record key the set knows it by. */
@@ -45,7 +48,7 @@ const ALL_CARDS: Record<TerminalRowsStatus, string> = {
 function detailOf(e: MatchEvent, showCard: boolean, open: string): string[] {
   const parts =
     e.kind === "auth" || e.kind === "fraud"
-      ? [showCard ? cardWords(e.t, "card ") : "", e.t.risk_score > 0 ? String(e.t.risk_score) : "", e.t.auth_source, e.t.acquirer]
+      ? [showCard ? cardWords(e.t, "card ") : "", e.t.risk_score > 0 ? String(e.t.risk_score) : "", sentenceValue(e.t.auth_source ?? ""), e.t.acquirer]
       : e.kind === "login"
         ? [sentenceValue(e.l.outcome)]
         : e.kind === "entity"
@@ -65,12 +68,12 @@ function reveal(box: HTMLElement | null, row: HTMLElement | null | undefined): v
 
 const rowsIn = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('[role="button"][tabindex]')];
 
-function MoreButton({ n, side, onPress }: { n: number; side: "later" | "earlier"; onPress: (button: HTMLButtonElement) => void }) {
+function MoreButton({ n, side, noun, onPress }: { n: number; side: "later" | "earlier"; noun: RowNoun; onPress: (button: HTMLButtonElement) => void }) {
   return (
     <button
       type="button"
       onClick={(e) => onPress(e.currentTarget)}
-      {...tip([`Show ${side} matches`])}
+      {...tip([`Show ${side} ${noun}`])}
       className="block w-full py-1.5 font-mono text-[10px] text-[color:var(--r1-on-panel)] hover:bg-accent/5 focus-visible:![outline-offset:-2px]"
     >
       Show {n.toLocaleString("en-US")} {side}
@@ -85,15 +88,20 @@ function OpenList({ active, set }: { active: ActiveMatch; set: MatchSet }) {
   const terminal = useTerminalRows((s) => (active.mode === "field" && active.field === "terminal_id" ? s.status[active.value] : undefined));
   const navigate = useNavigation((s) => s.navigate);
   const nodeFor = useSchema((s) => s.nodeFor);
+  const nodes = useSchema((s) => s.nodes);
+  const openedAt = useMatches((s) => s.openedAt);
+  const rules = useDecisionData((s) => s.all);
   const selectedKey = useSelection((s) => {
     const link = linkFromSelected(s.selected);
     return link === null ? null : recordKey({ kind: canonicalKind(link.kind), id: link.id });
   });
   // Numbers that change only when the clock passes a row, so the list is not drawn again at every frame of play.
-  const at = usePlayhead((s) => currentIndex(set, selectedKey, s.playhead));
+  // The row of a tag's list that is marked is the one the Inspector shows, whatever the clock says.
+  const at = usePlayhead((s) => (active.mode === "tag" ? set.rows.findIndex((r) => r.key === selectedKey) : currentIndex(set, selectedKey, s.playhead, openedAt)));
   const passed = usePlayhead((s) => set.rows.findLastIndex((r) => r.time <= s.playhead));
   const hour = usePlayhead((s) => Math.floor(s.playhead / HOUR) * HOUR);
-  const attribute = attributeWords(active.mode === "field" ? active.field : "", active.mode === "field" ? active.value : "", set);
+  const attribute = active.mode === "field" ? attributeWords(active.field, active.value, set) : null;
+  const tag = useMemo(() => (active.mode === "tag" ? tagWords(set, nodes, rules, data) : null), [active.mode, set, nodes, rules, data]);
 
   // The stretch of a long set that is drawn: round the current row at first, then grown by the buttons and by steps.
   const count = set.rows.length;
@@ -115,7 +123,7 @@ function OpenList({ active, set }: { active: ActiveMatch; set: MatchSet }) {
   /** The row that takes the focus when the button pressed for it goes. */
   const next = useRef<number | null>(null);
 
-  // A value opens on its current row, in the middle. A rule opens on its own words, at the top.
+  // A value opens on its current row, in the middle. A rule opens on its own words, at the top, and so does a tag.
   useLayoutEffect(() => {
     const s = box.current;
     const row = marked();
@@ -146,7 +154,7 @@ function OpenList({ active, set }: { active: ActiveMatch; set: MatchSet }) {
     setHeld({ set, w: wider });
   };
 
-  const onRow = (e: EventRow) => navigate(entityOf(e));
+  const onRow = (e: EventRow) => (tag ? echoSelection : navigate)(entityOf(e));
   const onMenu = (ev: MouseEvent<HTMLElement>, e: EventRow) => openTagMenuFrom(ev, [{ kind: canonicalKind(kindOf(e)), id: idOf(e) }], "row");
   // A decision's answer is the first word of its name, so it has no second line, and its colour is that answer's.
   const decided = (e: EventRow) => (e.kind === "entity" ? nodeFor(e.entity.kind)?.decision : undefined);
@@ -155,9 +163,9 @@ function OpenList({ active, set }: { active: ActiveMatch; set: MatchSet }) {
     const d = decided(e);
     return d ? TONE_STYLE[toneOf(e.entity.fields[d.status])].text : (ink.get(e.entity.kind)?.mark ?? paletteForKind(e.entity.kind).hex);
   };
-  const open = active.mode === "field" ? active.value : "";
-  // A rule's events are its own few, each under its day: they say no more than their name, state and amount.
-  const detail = (e: MatchEvent) => (active.mode === "rule" || decided(e) ? [] : detailOf(e, showCard, open));
+  const open = active.mode === "field" ? sentenceValue(active.value) : "";
+  // The rows of a rule or a tag are its own few, each under its day: they say no more than their name, state and amount.
+  const detail = (e: MatchEvent) => (attribute === null || decided(e) ? [] : detailOf(e, showCard, open));
   const rowProps = (e: MatchEvent) => ({
     "data-match-key": e.key,
     "data-later": later.has(e.key) || undefined,
@@ -174,22 +182,25 @@ function OpenList({ active, set }: { active: ActiveMatch; set: MatchSet }) {
     reveal(box.current, rows[to]);
   };
 
-  const name =
-    active.mode === "rule" ? plainCase(decision?.verdict ?? "") : `${attribute.label} ${attribute.value}`;
+  const counted = `${count.toLocaleString("en-US")} ${count === 1 ? singular(set.noun) : set.noun}`;
+  const name = attribute ? `${attribute.label} ${attribute.value}` : tag ? counted : plainCase(decision?.verdict ?? "");
 
   return (
     <div role="region" aria-label={name} data-match-list={active.mode} className="flex min-h-0 flex-col">
-      <MatchHead name={name}>
+      <MatchHead name={tag ? "the list" : name}>
         {decision ? (
           <div data-rule-name>
             <DecisionPill decision={decision} />
           </div>
+        ) : tag ? (
+          <TagTitle title={titleLabel(counted)} shared={tag.shared} />
         ) : (
           <AttributeTitle
-            label={attribute.label}
-            value={attribute.value}
+            label={attribute!.label}
+            value={attribute!.value}
             counts={[
-              `${count.toLocaleString("en-US")} ${count === 1 ? "match" : "matches"}`,
+              counted,
+              ...(active.mode === "field" && active.kind ? [nodeFor(active.kind)?.label ?? active.kind] : []),
               ...set.holders.map((h) => `${h.n.toLocaleString("en-US")} ${h.noun}`),
               // A terminal that has not been asked for yet is being asked for.
               ...(active.mode === "field" && active.field === "terminal_id" ? [ALL_CARDS[terminal ?? "loading"]] : []),
@@ -209,19 +220,19 @@ function OpenList({ active, set }: { active: ActiveMatch; set: MatchSet }) {
         className="foot-cue relative min-h-0 overflow-y-auto [overflow-anchor:none]"
       >
         {decision ? <RuleHead decision={decision} context={{ ...data, places: [] }} /> : null}
-        {w.to < count && <MoreButton n={Math.min(MATCH_PAGE, count - w.to)} side="later" onPress={(b) => more("later", b)} />}
+        {w.to < count && <MoreButton n={Math.min(MATCH_PAGE, count - w.to)} side="later" noun={set.noun} onPress={(b) => more("later", b)} />}
         <NarrativeColumns
           rows={events}
-          // Far from every event of a rule, so that each of its days has a heading.
-          playhead={active.mode === "rule" ? 0 : hour}
+          // Far from every row of a rule or a tag, so that each of their days has a heading.
+          playhead={attribute === null ? 0 : hour}
           selectedId={current ? idOf(current) : null}
           onRow={onRow}
           onMenu={onMenu}
-          rowGoes
+          rowGoes={tag === null}
           inkOf={inkOf}
-          matches={{ props: rowProps, detail }}
+          matches={{ props: rowProps, detail, says: (e) => tag?.rows.get(e.key) }}
         />
-        {w.from > 0 && <MoreButton n={Math.min(MATCH_PAGE, w.from)} side="earlier" onPress={(b) => more("earlier", b)} />}
+        {w.from > 0 && <MoreButton n={Math.min(MATCH_PAGE, w.from)} side="earlier" noun={set.noun} onPress={(b) => more("earlier", b)} />}
       </div>
     </div>
   );
@@ -232,6 +243,6 @@ export const MatchList = memo(function MatchList() {
   const set = useMatchSet();
   if (!active || !set) return null;
   // Each opening begins afresh: its own stretch of rows and its own Tab stop.
-  const key = active.mode === "rule" ? active.decisionId : `${active.field}=${active.value}`;
+  const key = active.mode === "rule" ? active.decisionId : active.mode === "tag" ? active.ids.join() : `${active.field}=${active.value}=${active.kind}`;
   return <OpenList key={key} active={active} set={set} />;
 });

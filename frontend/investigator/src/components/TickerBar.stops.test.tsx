@@ -167,6 +167,8 @@ describe("with the stops lit", () => {
     previous();
     expect(clock()).toBe(MS("08:00"));
     expect(nav().pulseToken).toBe(5);
+    expect(screen.getByRole("button", { name: "Previous stop" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Next stop" })).not.toHaveAttribute("aria-disabled");
     for (let n = 2; n <= 6; n++) {
       next();
       landed(`t${n}`, hours[n - 1], `Shop t${n}`);

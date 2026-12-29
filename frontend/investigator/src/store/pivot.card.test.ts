@@ -9,7 +9,6 @@ import { usePivotStore, type NoteWindowState, type RecordWindowState, type Works
 const SEED = { scenario: "card-fraud", time: 1763556003600, link: { kind: "stop", id: "rec-1" } };
 const SAVED = "note-0123456789abcdef0123456789abcdef";
 const OTHER = "note-1123456789abcdef0123456789abcdef";
-const PLACE = { kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } } as const;
 
 const st = () => usePivotStore.getState();
 const win = (id: string): WorkspaceWindow | undefined => st().windows.find((w) => w.id === id);
@@ -55,7 +54,7 @@ describe("openNote in a card", () => {
 
   it("a framed window opens at the first place while a card holds a note", () => {
     st().openNote({ seed: SEED }, undefined, openCard());
-    expect(note(st().openNote({ noteId: OTHER })).anchor).toMatchObject({ x: 120, y: 80 });
+    expect(note(st().openNote({ noteId: OTHER })).anchor).toMatchObject({ x: window.innerWidth - 640, y: 80 });
   });
 
   it("asks a note with changes to store itself, and opens the wished one when it has gone", () => {
@@ -125,20 +124,17 @@ describe("closing and replacing a card", () => {
     expect(st().windows).toHaveLength(0);
   });
 
-  it.each([
-    ["a glance", () => st().openGlance(PLACE, { x: 1, y: 1 })],
-    ["another record's card", () => void openCard("rec-2")],
-  ])("%s keeps a card whose note has changes, and takes a clean one with its note", (_, open) => {
+  it("another record's card keeps a card whose note has changes, and takes a clean one with its note", () => {
     const clean = openCard();
     st().openNote({ seed: SEED }, undefined, clean);
-    open();
+    openCard("rec-2");
     expect(win(clean)).toBeUndefined();
     expect(st().windows.filter((w) => w.kind === "note")).toHaveLength(0);
 
     usePivotStore.setState({ windows: [], nextZ: 20 });
     const c = openCard();
     const n = written(c);
-    open();
+    openCard("rec-2");
     expect(card(c).leaving).toBe(true);
     expect(note(n).closeAsked).toBe(true);
   });
@@ -154,7 +150,7 @@ describe("closing and replacing a card", () => {
   it("leaves a pinned card and its note alone", () => {
     const c = openCard("rec-1", true);
     const n = written(c);
-    st().openGlance(PLACE, { x: 1, y: 1 });
+    openCard("rec-2");
     expect(card(c).leaving).toBeFalsy();
     expect(note(n).closeAsked).toBe(false);
   });
@@ -162,7 +158,7 @@ describe("closing and replacing a card", () => {
   it("asking for a leaving card again keeps it, with its note", () => {
     const c = openCard();
     const n = written(c);
-    st().openGlance(PLACE, { x: 1, y: 1 });
+    openCard("rec-2");
     expect(openCard()).toBe(c);
     expect(card(c).leaving).toBeFalsy();
     expect(note(n).closeAsked).toBe(false);

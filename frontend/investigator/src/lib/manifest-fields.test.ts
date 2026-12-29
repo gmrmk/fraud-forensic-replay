@@ -102,6 +102,22 @@ describe("formatFieldValue", () => {
     expect(formatFieldValue("risk_score", 2)).toBe("2");
     expect(formatFieldValue("count", 42)).toBe("42");
   });
+  it("puts a comma in a number from a thousand on, and keeps a fraction as it is", () => {
+    expect(formatFieldValue("evaluated", 43060)).toBe("43,060");
+    expect(formatFieldValue("share", 0.1)).toBe("0.1");
+  });
+  it("says a distance held in kilometres in miles, as a path does", () => {
+    expect([labelForField("km_from_previous"), formatFieldValue("km_from_previous", 15987)]).toEqual(["Miles From Previous", "9,934"]);
+    expect(formatFieldValue("km_from_previous", null)).toBe("-");
+  });
+  it("writes the unit a key ends in after the number and not in the name", () => {
+    const said = (key: string, value: number) => [labelForField(key), formatFieldValue(key, value)];
+    expect(said("lifetime_h", 720)).toEqual(["Lifetime", "720 h"]);
+    expect(said("window_min", 15)).toEqual(["Window", "15 min"]);
+    expect(said("after_offer_s", 38)).toEqual(["After Offer", "38 s"]);
+    expect(said("output_tokens_k", 1634)).toEqual(["Output Tokens", "1,634K"]);
+    expect(said("input_tokens_m", 68.5)).toEqual(["Input Tokens", "68.5M"]);
+  });
 });
 
 describe("labelForField", () => {
@@ -234,7 +250,7 @@ describe("sections", () => {
     const shipment: ScenarioNode = { kind: "shipment", label: "Shipment", palette: "#ffb347", source: "sql" };
     const [e] = sectionEntries({ fee_amount: 1184 }, shipment, ["fee_amount"]);
     expect(e.fieldClass).toBe("currency");
-    expect(e.value).toBe("1184.00");
+    expect(e.value).toBe("1,184.00");
   });
 
   it("the remaining-fields list omits keys a section claims", () => {

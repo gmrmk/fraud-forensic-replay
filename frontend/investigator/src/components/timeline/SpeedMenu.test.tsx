@@ -128,16 +128,16 @@ describe("SpeedMenu - render contract", () => {
 });
 
 describe("SpeedMenu - click behavior", () => {
-  it("click 4× sets rate to 4 and starts playback", () => {
+  it("click 4× sets rate to 4, and a paused case stays paused", () => {
     usePlayhead.setState({ playbackRate: 1, isPlaying: false });
     render(<SpeedMenu />);
     fireEvent.click(screen.getByRole("radio", { name: /4× forward/i }));
     expect(usePlayhead.getState().playbackRate).toBe(4);
-    expect(usePlayhead.getState().isPlaying).toBe(true);
+    expect(usePlayhead.getState().isPlaying).toBe(false);
   });
 
-  it("click −1× sets rate to −1 and starts playback", () => {
-    usePlayhead.setState({ playbackRate: 1, isPlaying: false });
+  it("click −1× sets rate to −1, and a case that plays turns round", () => {
+    usePlayhead.setState({ playbackRate: 1, isPlaying: true });
     render(<SpeedMenu />);
     fireEvent.click(screen.getByRole("radio", { name: /1× backwards/i }));
     expect(usePlayhead.getState().playbackRate).toBe(-1);

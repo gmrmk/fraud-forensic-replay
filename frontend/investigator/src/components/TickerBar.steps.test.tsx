@@ -20,6 +20,7 @@ import { usePlayhead } from "../store/playhead";
 import { useSchema } from "../store/schema";
 import { useSelection } from "../store/selection";
 import { useSolo } from "../store/solo";
+import { useStripCount } from "../store/strip-count";
 import type { Transaction } from "../types";
 
 const authNode: ScenarioNode = {
@@ -58,6 +59,8 @@ const note = (c: HTMLElement) =>
   [...c.querySelectorAll("[data-note]")].find((e) => !e.closest("[aria-hidden]"))?.textContent ?? null;
 const region = (c: HTMLElement) => c.querySelector("[aria-live='polite']") as HTMLElement;
 const clock = () => usePlayhead.getState().playhead;
+/** Which arrows have nothing that way: they look and say so. */
+const ended = () => [/^Previous /, /^Next /].map((name) => screen.getByRole("button", { name }).getAttribute("aria-disabled") === "true");
 const nav = () => useNavigation.getState();
 const strip = (c: HTMLElement) => c.querySelector(".ticker") as HTMLElement;
 
@@ -69,6 +72,7 @@ beforeEach(() => {
   useSelection.setState({ selected: null });
   useLayers.setState({ hiddenKinds: [], hiddenValues: {} });
   useSolo.setState({ solo: null });
+  useStripCount.setState({ list: "events", under: null });
 });
 
 describe("TickerBar with the events lit", () => {
@@ -95,6 +99,26 @@ describe("TickerBar with the events lit", () => {
     fireEvent.click(screen.getByTestId("count-events"));
     expect(container.querySelector("[data-verdict-capsule]")).toBeNull();
     expect(screen.getByTestId("ticker-event")).toBeInTheDocument();
+  });
+});
+
+describe("an arrow with nothing that way", () => {
+  it("says so and looks so, over the events and over the decisions", () => {
+    render(<TickerBar items={ITEMS} />);
+    expect(ended()).toEqual([false, false]);
+    at("08:00");
+    expect(ended()).toEqual([true, false]);
+    at("12:00");
+    expect(ended()).toEqual([false, true]);
+    expect(screen.getByRole("button", { name: "Next event" }).querySelector("svg")!.classList.contains("opacity-40")).toBe(true);
+    light();
+    expect(ended()).toEqual([false, false]);
+    at("08:30");
+    expect(ended()).toEqual([true, false]);
+    at("09:00");
+    expect(ended()).toEqual([true, false]);
+    at("13:00");
+    expect(ended()).toEqual([false, true]);
   });
 });
 

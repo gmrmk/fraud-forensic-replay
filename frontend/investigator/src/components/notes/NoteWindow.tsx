@@ -1,5 +1,5 @@
 /**
- * The note window: the existing WindowFrame (draggable, foldable, pinnable, closed by its x only),
+ * The note window: the existing WindowFrame (draggable, foldable, closed by its x only),
  * and inside it, top to bottom: six colour swatches; the category list and "Add a category";
  * the PASS or FAIL group; the format buttons; the text (the card data hint is its tooltip); the link
  * line; Save and Delete; the status line. Every sentence is from tooltip-words/notes.ts.
@@ -69,8 +69,6 @@ interface Props {
   context?: PivotContext;
   screenPos?: { x: number; y: number };
   dimmed?: boolean;
-  /** Unused: a note window is never flagged to a node. Given by the layer with the others. */
-  onToggleFlag?: () => void;
   onDragTo?: (x: number, y: number) => void;
 }
 
@@ -734,7 +732,7 @@ export function NoteWindow({ window: w, context, screenPos, dimmed, onDragTo }: 
     </>
   );
   const statusLine = (
-    <div role="status" aria-live="polite" data-note-status className="min-h-[13px] text-[9px] leading-[13px] text-muted">
+    <div role="status" aria-live="polite" data-note-status className="text-[9px] leading-[13px] text-muted empty:-mt-1.5">
       {statusText}
     </div>
   );
@@ -778,18 +776,15 @@ export function NoteWindow({ window: w, context, screenPos, dimmed, onDragTo }: 
     <WindowFrame
       id={w.id}
       title={noteWindowName(time)}
+      heading="Note"
+      sub={time}
       anchorScreen={pos}
       z={w.z}
-      accent={accent}
-      pinned={w.pinned}
       collapsed={w.collapsed}
-      flagged={false}
-      canFlag={false}
       dimmed={dimmed}
       onDragTo={onDragTo}
-      wide
     >
-      <div ref={root} className="flex w-[274px] max-w-full flex-col gap-2 pt-1.5 font-mono text-[10px] text-text">
+      <div ref={root} className="flex w-[274px] max-w-full flex-col gap-2 font-mono text-[10px] text-text">
         {swatches}
 
         <div className="flex items-center gap-1.5">

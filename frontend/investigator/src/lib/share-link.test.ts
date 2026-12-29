@@ -217,6 +217,14 @@ describe("the open Matches, the path, the side and the count in the link (untrus
     expect(parseShareLink(`?${buildShareLink({ rule: "decision:impossible-travel:tx-1:tx-2" })}`)).toStrictEqual({ rule: "decision:impossible-travel:tx-1:tx-2" });
   });
 
+  it("writes the one kind of a match after its value, and reads a plain name back", () => {
+    const qs = buildShareLink({ match: { field: "org_id", value: "org-1", kind: "console_signin" }, side: "yours" });
+    expect(qs).toBe("match=org_id&value=org-1&kind=console_signin&side=yours");
+    expect(parseShareLink(`?${qs}`)).toStrictEqual({ match: { field: "org_id", value: "org-1", kind: "console_signin" }, side: "yours" });
+    expect(parseShareLink("?match=org_id&value=org-1&kind=%3Cb%3E")).toStrictEqual({ match: { field: "org_id", value: "org-1" } });
+    expect(parseShareLink("?kind=signin")).toStrictEqual({});
+  });
+
   it("reads a match only with both halves, and it wins over a rule", () => {
     expect(parseShareLink("?match=mcc")).toStrictEqual({});
     expect(parseShareLink("?value=5812")).toStrictEqual({});
@@ -224,6 +232,22 @@ describe("the open Matches, the path, the side and the count in the link (untrus
     expect(parseShareLink(`?match=mcc&value=${"v".repeat(129)}`)).toStrictEqual({});
     expect(parseShareLink("?match=mcc&value=a%00b&rule=decision:r:1")).toStrictEqual({ rule: "decision:r:1" });
     expect(parseShareLink("?rule=decision:r:1&match=mcc&value=5812")).toStrictEqual({ match: { field: "mcc", value: "5812" } });
+  });
+
+  it("writes each record of an open tag as its own key after the rule's place, and reads them back", () => {
+    const qs = buildShareLink({ solo: "acme", tag: ["dec-1", "decision:x:2"], path: "path-1" });
+    expect(qs).toBe("solo=acme&tag=dec-1&tag=decision%3Ax%3A2&path=path-1");
+    expect(parseShareLink(`?${qs}`)).toStrictEqual({ solo: "acme", tag: ["dec-1", "decision:x:2"], path: "path-1" });
+  });
+
+  it("drops a tag's broken ids and what is over 50, and a match or a rule wins over a tag", () => {
+    expect(parseShareLink("?tag=%3Cb%3E&tag=dec-1&tag=")).toStrictEqual({ tag: ["dec-1"] });
+    expect(parseShareLink("?tag=%3Cb%3E")).toStrictEqual({});
+    const many = Array.from({ length: 60 }, (_, i) => `d-${i}`);
+    expect(parseShareLink(`?${many.map((id) => `tag=${id}`).join("&")}`).tag).toEqual(many.slice(0, 50));
+    expect(buildShareLink({ tag: many }).split("&")).toHaveLength(50);
+    expect(parseShareLink("?tag=dec-1&match=mcc&value=5812")).toStrictEqual({ match: { field: "mcc", value: "5812" } });
+    expect(parseShareLink("?tag=dec-1&rule=decision:r:1")).toStrictEqual({ rule: "decision:r:1" });
   });
 
   it("drops a rule, a path, a side and a count that are not ones", () => {

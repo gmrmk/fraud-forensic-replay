@@ -4,7 +4,7 @@
 // exist for a record (lib/shared-values.test.ts) or the section's place in the body
 // (ManifestFieldsSection.test.tsx), and it takes no picture: how the rows look is the frames' to say.
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SharedValuesSection } from "./SharedValuesSection";
 import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
 import type { Entity } from "../../lib/entity";
@@ -65,10 +65,6 @@ beforeEach(() => {
   useClockForm.setState({ h24: false });
   usePlayhead.setState({ playhead: at(12), minTime: at(8), maxTime: at(20) });
 });
-const realNavigate = useNavigation.getState().navigate;
-afterEach(() => {
-  useNavigation.setState({ navigate: realNavigate });
-});
 
 describe("SharedValuesSection", () => {
   it("draws nothing for a record that shares no value", () => {
@@ -87,10 +83,10 @@ describe("SharedValuesSection", () => {
 
   it("prints a row's kind, its field's label and the count as 'r / n'", () => {
     render(<SharedValuesSection entity={N4} />);
-    const row = screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) });
+    const row = screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) });
     expect(row).toHaveTextContent("Network seen");
     expect(row).toHaveTextContent("Principal ID");
-    expect(row).toHaveTextContent("1 / 2");
+    expect(row).toHaveTextContent("2 / 3");
   });
 
   it("names each row for its text and holds the tooltip lines in data-tip", () => {
@@ -104,28 +100,28 @@ describe("SharedValuesSection", () => {
     expect(decision.getAttribute("data-tip")).toContain(`Time ${moment(at(14))}`);
   });
 
-  it("opens Matches for the field and the value when a pivot row is pressed", () => {
+  it("opens the list of its own kind, another row takes its place, and the same press closes", () => {
     render(<SharedValuesSection entity={N4} />);
-    fireEvent.click(screen.getByRole("button", { name: sharedRowName("Request", "Network ID", 1, 2) }));
-    expect(useMatches.getState().active).toMatchObject({ mode: "field", field: "network_id", value: "net-1" });
-    const row = screen.getByRole("button", { name: sharedRowName("Request", "Network ID", 1, 2) });
-    expect(row.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(row);
+    const pressed = () => rowButtons().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.getAttribute("aria-label"));
+    fireEvent.click(screen.getByRole("button", { name: sharedRowName("Request", "Principal ID", 1, 2) }));
+    expect(useMatches.getState().active).toEqual({ mode: "field", field: "principal_id", value: "pr-1", kind: "request_sample" });
+    expect(pressed()).toEqual([sharedRowName("Request", "Principal ID", 1, 2)]);
+    fireEvent.click(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) }));
+    expect(useMatches.getState().active).toEqual({ mode: "field", field: "principal_id", value: "pr-1", kind: "network_seen" });
+    expect(pressed()).toEqual([sharedRowName("Network seen", "Principal ID", 2, 3)]);
+    fireEvent.click(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) }));
     expect(useMatches.getState().active).toBeNull();
   });
 
-  it("selects the decision when a decision row is pressed", () => {
-    const navigate = vi.fn();
-    useNavigation.setState({ navigate });
+  it("shows the decision when a decision row is pressed, and leaves the clock and the map", () => {
     render(<SharedValuesSection entity={N4} />);
     fireEvent.click(screen.getByRole("button", { name: sharedRowName("Decision", "Event Ids", 0, 1) }));
-    expect(navigate).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith({ kind: "entity", entity: DECISION });
+    expect(useSelection.getState().selected).toEqual({ kind: "entity", entity: DECISION });
+    expect(usePlayhead.getState().playhead).toBe(at(12));
+    expect(useNavigation.getState()).toMatchObject({ panTarget: null, zoomTarget: null });
   });
 
   it("returns the Inspector's scroll to the top and takes focus when a decision row is pressed inside the panel", () => {
-    const navigate = vi.fn();
-    useNavigation.setState({ navigate });
     const { container } = render(
       <aside aria-label="Inspector" tabIndex={-1}>
         <div data-inspector-scroll>
@@ -142,22 +138,22 @@ describe("SharedValuesSection", () => {
 
   it("counts the records the playhead has reached, and the figure follows the playhead", () => {
     render(<SharedValuesSection entity={N4} />);
-    // nw-0005 (11:00) is before the playhead (12:00); nw-0006 (15:00) is after it.
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) })).toBeInTheDocument();
+    // The record itself (10:00) and nw-0005 (11:00) are before the playhead (12:00); nw-0006 (15:00) is after it.
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) })).toBeInTheDocument();
     act(() => usePlayhead.setState({ playhead: at(16) }));
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 2) })).toHaveTextContent("2 / 2");
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 3, 3) })).toHaveTextContent("3 / 3");
   });
 
   it("counts every record before the playhead's bounds have loaded", () => {
     usePlayhead.setState({ playhead: at(9), minTime: 0, maxTime: 0 });
     render(<SharedValuesSection entity={N4} />);
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 2) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 3, 3) })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: sharedRowName("Decision", "Event Ids", 1, 1) })).toBeInTheDocument();
   });
 
   it("draws the kind's icon in the node's colour, and none when the node gives none", () => {
     render(<SharedValuesSection entity={N4} />);
-    const withColour = screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) });
+    const withColour = screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) });
     const kindIcon = withColour.firstElementChild as SVGElement;
     expect(kindIcon.classList.contains("lucide-scan-eye")).toBe(true);
     expect(kindIcon.style.color).not.toBe("");
@@ -192,8 +188,8 @@ describe("SharedValuesSection", () => {
       }
       expect(row.getAttribute("aria-label")).not.toBeNull();
     }
-    const row = screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) });
-    expect(row.getAttribute("data-tip")).toBe(sharedRowWords("Network seen", "Principal ID", "pr-1", 1, 2).join("\n"));
+    const row = screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) });
+    expect(row.getAttribute("data-tip")).toBe(sharedRowWords("Network seen", "Principal ID", "pr-1", 2, 3).join("\n"));
   });
 
   it("prints the time in the clock's form in a decision row's tooltip", () => {
@@ -225,21 +221,21 @@ describe("SharedValuesSection under the Layers switches", () => {
   it("reads 0 of the total for a row whose records are all of a switched-off kind", () => {
     useLayers.setState({ hiddenKinds: ["network_seen"] });
     render(<SharedValuesSection entity={N4} />);
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 0, 2) })).toHaveTextContent("0 / 2");
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 0, 3) })).toHaveTextContent("0 / 3");
     // The other kinds' rows keep their figures.
     expect(screen.getByRole("button", { name: sharedRowName("Request", "Principal ID", 1, 2) })).toBeInTheDocument();
   });
 
   it("lowers only the records of a switched-off value, and gives them back when it is on again", () => {
-    // nw-0005 (net-2, 11:00, reached) and nw-0006 (net-3, 15:00, ahead of the playhead at 12:00).
+    // The record (net-1, 10:00), nw-0005 (net-2, 11:00) and nw-0006 (net-3, 15:00, ahead of the playhead at 12:00).
     useSchema.setState({ nodes: NODES.map((n) => (n.kind === "network_seen" ? { ...n, filter: { field: "network_id", label: "Network" } } : n)) });
     useLayers.setState({ hiddenValues: { network_seen: ["net-2"] } });
     render(<SharedValuesSection entity={N4} />);
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 0, 2) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 3) })).toBeInTheDocument();
     act(() => usePlayhead.setState({ playhead: at(16) }));
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) })).toBeInTheDocument();
     act(() => useLayers.setState({ hiddenValues: {} }));
-    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 2) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: sharedRowName("Network seen", "Principal ID", 3, 3) })).toBeInTheDocument();
   });
 
   it("keeps the folded line's figure on the switches too", () => {
@@ -260,7 +256,7 @@ describe("SharedValuesSection fold", () => {
     fireEvent.click(screen.getByRole("button", { name: sectionFoldName("Shared Values", true) }));
     const line = screen.getByText(FIRST);
     expect(line.getAttribute("data-tip")).toBe(FIRST);
-    expect(screen.queryByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) })).toBeNull();
+    expect(screen.queryByRole("button", { name: sharedRowName("Network seen", "Principal ID", 2, 3) })).toBeNull();
     expect(screen.getByRole("button", { name: sectionFoldName("Shared Values", false) })).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -273,17 +269,17 @@ describe("SharedValuesSection fold", () => {
   });
 
   it("keeps the folded line's figure on the playhead", () => {
-    // A record whose first row is a timed kind: pr-2 has no principal record, so its first row is the one
-    // other Network seen record that shares it (10:00 is the record, 15:00 is the member).
+    // A record whose first row is a timed kind: pr-2 has no principal record, so its first row is Network seen,
+    // which holds the record (10:00) and the one other that shares it (15:00).
     const own = make("network_seen", { id: "nw-20", timestamp: T(10), principal_id: "pr-2", network_id: "net-90" });
     const member = make("network_seen", { id: "nw-21", timestamp: T(15), principal_id: "pr-2", network_id: "net-91" });
     load([own, member]);
     usePlayhead.setState({ playhead: at(12), minTime: at(8), maxTime: at(20) });
     render(<SharedValuesSection entity={own} />);
     fireEvent.click(screen.getByRole("button", { name: "Fold the Shared Values section" }));
-    expect(screen.getByText("Network seen Principal ID 0 / 1")).toBeInTheDocument();
+    expect(screen.getByText("Network seen Principal ID 1 / 2")).toBeInTheDocument();
     act(() => usePlayhead.setState({ playhead: at(16) }));
-    expect(screen.getByText("Network seen Principal ID 1 / 1")).toBeInTheDocument();
-    expect(screen.queryByText("Network seen Principal ID 0 / 1")).toBeNull();
+    expect(screen.getByText("Network seen Principal ID 2 / 2")).toBeInTheDocument();
+    expect(screen.queryByText("Network seen Principal ID 1 / 2")).toBeNull();
   });
 });

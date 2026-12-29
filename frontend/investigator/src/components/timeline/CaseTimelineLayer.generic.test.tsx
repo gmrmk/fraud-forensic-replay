@@ -141,7 +141,7 @@ describe("Timeline track nodes: words", () => {
     const { container } = render(<Timeline transactions={[]} genericEntities={[signInEntity]} />);
     const dot = dotOf(container);
     expect(dot.getAttribute("data-tip")).toBe(
-      ["Console sign-in", "seat-7", "password", moment(signInEntity.timestamp)].join("\n"),
+      ["Console sign-in", "seat-7", "Password", moment(signInEntity.timestamp)].join("\n"),
     );
     // The tooltip layer names a node among those lying on it by this brief.
     expect(dot.getAttribute("data-tip-node")).toBe(`seat-7, ${moment(signInEntity.timestamp)}`);
@@ -183,7 +183,7 @@ describe("Timeline track nodes: words", () => {
       const { container } = render(<Timeline transactions={[]} genericEntities={[signInEntity]} />);
       const dot = dotOf(container);
       expect(dot.getAttribute("data-tip")).toBe(
-        ["Console sign-in", "seat-7", "password", moment(signInEntity.timestamp, "24h")].join("\n"),
+        ["Console sign-in", "seat-7", "Password", moment(signInEntity.timestamp, "24h")].join("\n"),
       );
       expect(dot.getAttribute("data-tip-node")).toBe(`seat-7, ${moment(signInEntity.timestamp, "24h")}`);
     });

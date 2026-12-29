@@ -4,8 +4,8 @@
  * DOM elements are not session data, and nothing else reads this.
  *
  * ponytail: entries are released only by the window's close control (returnFocus) or, for the
- * focus request, by mount or an occluded skip. A popout removed another way (unpinned, then
- * evicted by the next glance) keeps one opener reference until reload; a note window
+ * focus request, by mount or an occluded skip. A window removed another way (a record's window
+ * that is not pinned, when the next record's opens) keeps one opener reference until reload; a note window
  * closed by its x while clean keeps its `noteOpeners` entry the same way. Upgrade path:
  * prune ids that leave usePivotStore's windows from a store subscription.
  */

@@ -29,10 +29,10 @@ interface Props {
   others: readonly number[];
 }
 
-/** Whether the open Matches is this value's: what each press that opens it shows as pressed. */
+/** Whether the open Matches is this value's, of every kind: what each press that opens it shows as pressed. */
 // eslint-disable-next-line react-refresh/only-export-components -- the state of a press sits with the count that first showed it
 export const useMatchPressed = (field: MatchableField, value: string): boolean =>
-  useMatches((s) => s.active?.mode === "field" && s.active.field === field && s.active.value === value);
+  useMatches((s) => s.active?.mode === "field" && s.active.field === field && s.active.value === value && s.active.kind === undefined);
 
 /** The last line of a press's hover: what the next press does. */
 // eslint-disable-next-line react-refresh/only-export-components -- the same

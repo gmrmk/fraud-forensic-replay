@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { NarrativeLog } from "./NarrativeLog";
 import { useLayers } from "../store/layers";
 import { usePlayhead } from "../store/playhead";
@@ -20,6 +20,7 @@ import { useMatches } from "../store/matches";
 import { usePathSession } from "./paths/path-session";
 import { PATH_WORDS } from "../lib/tooltip-words/paths";
 import { useMarksStore } from "../store/marks";
+import { useNotesStore } from "../store/notes";
 import { MARK_LIMITS, type CustomPath } from "../lib/marks/types";
 
 vi.mock("../lib/matches", async (importOriginal) => {
@@ -105,7 +106,7 @@ describe("NarrativeLog rail", () => {
   });
 
   // Every fixture swipe has mcc 5411, so that count is of every event and is not red.
-  const COUNT = /Preview matches for mcc=5411/;
+  const COUNT = /Open matches for mcc=5411/;
   const point = () => fireEvent.mouseEnter(screen.getByText(/M-t8/).closest('[role="button"]') as HTMLElement);
 
   it("every row shows its counts, and the pointer adds none", () => {
@@ -130,6 +131,54 @@ describe("NarrativeLog rail", () => {
 
 // The Layers switches (C3 c, C5 b): the rows follow the one function, so a switched-off kind leaves the
 // rail.
+describe("NarrativeLog: a count of a row", () => {
+  const countOf = (row: RegExp, field: string) =>
+    within(screen.getByText(row).closest<HTMLElement>('[role="button"]')!).getByLabelText(new RegExp(`^Open matches for ${field}=`));
+
+  it("opens the Matches of its value, no window, and selects no row", () => {
+    render(<NarrativeLog lookup={() => null} />);
+    fireEvent.click(countOf(/M-t6/, "mcc"));
+    expect(useMatches.getState().active).toEqual({ mode: "field", field: "mcc", value: "5411" });
+    expect(usePivotStore.getState().windows).toEqual([]);
+    expect(useSelection.getState().selected).toBeNull();
+  });
+
+  it("says how many rows its Matches lists, with the story's own records that hold the value", () => {
+    const own = {
+      id: "k1", kind: "ticket", timestamp: T0, coords: null, fields: { mcc: "5411" },
+      displayMetadata: { primaryLabel: "k1", secondaryLabel: "", pivotableFields: ["mcc"] },
+    };
+    usePivotData.setState({ entities: [own as never] });
+    render(<NarrativeLog lookup={() => null} />);
+    expect(countOf(/M-t6/, "mcc")).toHaveTextContent("×11");
+    fireEvent.click(countOf(/M-t6/, "mcc"));
+    expect(screen.getByText("11 matches")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-match-key]")).toHaveLength(11);
+  });
+
+  it("takes the focus back when its Matches closes, and the list stands where it stood", () => {
+    const { container } = render(<NarrativeLog lookup={() => null} />);
+    const list = () => container.querySelector<HTMLElement>("[data-narrative-columns]")!;
+    list().scrollTop = 40;
+    countOf(/M-t3/, "merchant_country").focus();
+    fireEvent.click(countOf(/M-t3/, "merchant_country"));
+    expect(document.activeElement).toBe(container.querySelector("[data-match-list] [data-close]"));
+    fireEvent.click(document.activeElement!);
+    expect(list().scrollTop).toBe(40);
+    expect(document.activeElement).toBe(countOf(/M-t3/, "merchant_country"));
+  });
+
+  it("leaves the list at its top when the clock has moved to other rows since", () => {
+    const { container } = render(<NarrativeLog lookup={() => null} />);
+    const list = () => container.querySelector<HTMLElement>("[data-narrative-columns]")!;
+    list().scrollTop = 40;
+    fireEvent.click(countOf(/M-t3/, "mcc"));
+    act(() => usePlayhead.setState({ playhead: T0 + 5 * 60_000 }));
+    act(() => useMatches.getState().close());
+    expect(list().scrollTop).toBe(0);
+  });
+});
+
 describe("NarrativeLog: the Layers switches", () => {
   const SIGN_INS = [{ id: "l1", timestamp: new Date(T0 + 2 * 60_000).toISOString(), device_fp: "dev-visible", session_id: "S1", account_id: "a1", ip_lat: 1, ip_lng: 2, outcome: "success" }];
 
@@ -357,6 +406,19 @@ describe("NarrativeLog: the sides of the list", () => {
     expect(screen.getByText(/M-t8/)).toBeInTheDocument();
   });
 
+  it("offers a first note while Yours is empty: at the clock's time, about the selected record", () => {
+    useNotesStore.setState({ scenario: "card-fraud", notes: [] });
+    useSelection.setState({ selected: { kind: "auth", tx: tx("t3", new Date(T0).toISOString()) } });
+    render(<NarrativeLog lookup={() => null} />);
+    press("Yours");
+    press("Add a note at the playhead.");
+    expect(usePivotStore.getState().windows).toMatchObject([
+      { kind: "note", noteId: null, seed: { scenario: "card-fraud", time: T0 + 8 * 60_000, link: { kind: "auth", id: "t3" } } },
+    ]);
+    act(() => useNotesStore.setState({ scenario: null }));
+    expect(screen.getByRole("button", { name: "Add a note at the playhead." })).toBeDisabled();
+  });
+
   it("starts a draft at New path, and says why it cannot while one is open", () => {
     render(<NarrativeLog lookup={() => null} />);
     press("Paths");
@@ -514,6 +576,16 @@ describe("NarrativeLog: the sides of the list", () => {
     act(() => other.focus());
     act(() => useMatches.getState().close());
     expect(document.activeElement).toBe(other);
+  });
+
+  it("a press on the globe that closes it moves no focus, where nothing had it", () => {
+    render(<NarrativeLog lookup={() => null} />);
+    act(() => useMatches.getState().openTag(["d1", "d2"]));
+    act(() => useMatches.getState().open("mcc", "5411"));
+    fireEvent.click(document.querySelector("[data-match-key]")!);
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => useMatches.getState().close());
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

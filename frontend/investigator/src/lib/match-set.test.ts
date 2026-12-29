@@ -5,7 +5,9 @@ import {
   fieldMatchSet,
   matchNounsOf,
   ruleMatchSet,
+  singular,
   stepIndex,
+  tagMatchSet,
   widen,
   windowRound,
   windowWith,
@@ -15,6 +17,7 @@ import type { PivotContext } from "./matches";
 import type { Entity } from "./entity";
 import type { Decision } from "./decisions";
 import type { AccountEvent, LoginEvent, Transaction } from "../types";
+import { verdictNode } from "./verdict-fixtures";
 
 const NOON = Date.parse("2026-03-04T12:00:00Z");
 
@@ -152,6 +155,15 @@ describe("fieldMatchSet", () => {
     expect(row.time).toBe(NOON);
   });
 
+  it("holds the records of one kind alone where one is asked for", () => {
+    const rows = [entity("a", NOON, { net: "n" }), { ...entity("b", NOON + 1, { net: "n" }), kind: "usage" }];
+    expect(fieldMatchSet("net", "n", context(rows), null, "usage").rows.map((r) => r.record.id)).toEqual(["b"]);
+    expect(fieldMatchSet("net", "n", context(rows), null).rows).toHaveLength(2);
+    // A flagged transaction and an ordinary one are two kinds.
+    const txs = [{ id: "t-1", mcc: "1", is_fraud: 1, timestamp: "" }, { id: "t-2", mcc: "1", is_fraud: 0, timestamp: "" }] as Transaction[];
+    expect(fieldMatchSet("mcc", "1", context([], txs), null, "fraud").rows.map((r) => r.record.id)).toEqual(["t-1"]);
+  });
+
   it("is empty for a value no record holds", () => {
     const set = fieldMatchSet("net", "none", context(net101), nouns);
     expect([set.rows, set.keys.size, set.holders]).toEqual([[], 0, []]);
@@ -191,6 +203,36 @@ describe("ruleMatchSet", () => {
   });
 });
 
+describe("tagMatchSet", () => {
+  const decision = (id: string, at: number, worked: string[]) =>
+    entity(id, at, { state: "FAIL", finding: "ATO", subject: "Host a1", worked }, verdictNode.kind);
+  const event = (id: string, at: number) => entity(id, at, {});
+
+  it("lists a tag's decisions oldest first, and keeps what they were made on lit with them", () => {
+    const rows = [decision("d2", NOON + 5, ["e2"]), decision("d1", NOON, ["e1", "gone"]), event("e1", NOON - 9), event("e2", NOON - 8), event("e3", NOON - 7)];
+    const set = tagMatchSet(["d2", "d1"], context(rows), [verdictNode]);
+    expect(set.rows.map((r) => r.key)).toEqual(["verdict_export:d1", "verdict_export:d2"]);
+    expect(set.noun).toBe("decisions");
+    expect([...set.keys].sort()).toEqual(["signin:e1", "signin:e2", "verdict_export:d1", "verdict_export:d2"]);
+  });
+
+  it("lists the events that wait at a tag's place, without an id that no record has", () => {
+    const set = tagMatchSet(["e2", "gone", "e1"], context([event("e2", NOON), event("e1", NOON - 1)]), [verdictNode]);
+    expect(set.rows.map((r) => r.record.id)).toEqual(["e1", "e2"]);
+    expect(set.noun).toBe("events");
+    expect([...set.keys]).toEqual(["signin:e1", "signin:e2"]);
+  });
+});
+
+describe("what the rows are called", () => {
+  it("matches for a value, events for a rule, and each has its word for one", () => {
+    const rows = context([entity("a", NOON, { net: "n" })]);
+    expect(fieldMatchSet("net", "n", rows, null).noun).toBe("matches");
+    expect(ruleMatchSet({ triggerEntityIds: ["a"] } as Decision, rows).noun).toBe("events");
+    expect((["matches", "events", "decisions", "stops"] as const).map(singular)).toEqual(["match", "event", "decision", "stop"]);
+  });
+});
+
 describe("currentIndex and stepIndex", () => {
   const set = fieldMatchSet("net", "n", context(threeAtOnce), null);
 
@@ -207,6 +249,13 @@ describe("currentIndex and stepIndex", () => {
   it("takes the selected record only while the clock stands on its time", () => {
     expect(currentIndex(set, "signin:a", NOON)).toBe(1);
     expect(currentIndex(set, "signin:a", NOON + 10)).toBe(4);
+  });
+
+  it("takes the selected record while the clock stands where the set was opened, and the clock's own once it moves", () => {
+    expect(currentIndex(set, "signin:a", NOON + 10, NOON + 10)).toBe(1);
+    expect(currentIndex(set, "signin:a", NOON + 5, NOON + 10)).toBe(3);
+    expect(currentIndex(set, "signin:gone", NOON + 10, NOON + 10)).toBe(4);
+    expect(currentIndex(set, null, NOON + 10, NOON + 10)).toBe(4);
   });
 
   it("walks three rows at one time forward and back without a skip", () => {

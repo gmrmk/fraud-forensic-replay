@@ -67,7 +67,7 @@ describe("useSolo", () => {
     // a deep copy of the data entries (functions dropped): an in-place write to `active` would not hide in a shared reference
     const dataOf = (s: object) => structuredClone(Object.fromEntries(Object.entries(s).filter(([, v]) => typeof v !== "function")));
     const copyBefore = dataOf(stateBefore);
-    expect(copyBefore).toEqual({ active: { mode: "field", field: "card_id", value: "c1" } });
+    expect(copyBefore.active).toEqual({ mode: "field", field: "card_id", value: "c1" });
     const steps: [string, () => void][] = [
       ["toggle on", () => useSolo.getState().toggle("grp", "Acme")],
       ["toggle to another value", () => useSolo.getState().toggle("grp", "Borne")],

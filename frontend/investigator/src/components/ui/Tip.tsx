@@ -186,6 +186,17 @@ export function TipLayer() {
     let dismissed: Element | null = null;
     let pointerOn: Element | null = null;
     let focusOn: Element | null = null;
+    // Where the last press was, until the pointer moves from there, and what it was on. A press can bring something
+    // else under a pointer that stands still, and that asks for no words.
+    let rest: { x: number; y: number } | null = null;
+    let pressed: Element | null = null;
+    // The last thing the person did was a press, not a key. A script that gives the focus back then asks for no
+    // words either, though the browser may call that focus visible.
+    let byPress = false;
+    // Words that change while they are shown are read again: "Play" becomes "Pause".
+    const words = new MutationObserver(() => {
+      if (shown) show(shown);
+    });
     const releaseDismissed = () => {
       if (dismissed && (!dismissed.isConnected || (pointerOn !== dismissed && focusOn !== dismissed))) {
         dismissed = null;
@@ -222,12 +233,15 @@ export function TipLayer() {
       current = null;
       shown = null;
       focused = null;
+      words.disconnect();
       if (useTip.getState().box) useTip.setState({ box: null });
     };
     const show = (el: Element) => {
       const text = el.getAttribute("data-tip");
       if (!text) return;
       shown = el;
+      words.disconnect();
+      words.observe(el, { attributes: true, attributeFilter: ["data-tip"] });
       const r = el.getBoundingClientRect();
       const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
       // A node that lies on other nodes: the tooltip says how many are there and names each, or
@@ -276,9 +290,11 @@ export function TipLayer() {
       if (el.contains(document.activeElement)) focused = el;
     };
 
-    const over = (e: Event) => {
+    const stands = (e: PointerEvent) => rest !== null && e.clientX === rest.x && e.clientY === rest.y;
+
+    const over = (e: PointerEvent) => {
       // A touch has no hover: on a phone the words are reached by focus.
-      if ((e as PointerEvent).pointerType === "touch") return;
+      if (e.pointerType === "touch" || stands(e)) return;
       const target = e.target instanceof Element ? e.target : null;
       // The pointer reached the tooltip itself: it stays.
       if (target?.closest("[data-tip-layer]")) {
@@ -329,6 +345,7 @@ export function TipLayer() {
       releaseDismissed();
       if (!el || !(e.target instanceof Element) || !focusIsVisible(e.target)) return;
       if (el === dismissed) return;
+      if (byPress && !e.target.matches("input, textarea, [contenteditable]")) return;
       clearShow();
       clearHide();
       current = el;
@@ -354,6 +371,7 @@ export function TipLayer() {
     // open hears it too and closes by its own handler. A tooltip still waiting on its delay is not
     // open, so Escape leaves it to come.
     const key = (e: KeyboardEvent) => {
+      byPress = false;
       if (e.key !== "Escape") return;
       const open = useTip.getState();
       if (!open.box) return;
@@ -361,12 +379,25 @@ export function TipLayer() {
       else mapDismissed = true;
       hide();
     };
+    const press = (e: PointerEvent) => {
+      hide();
+      byPress = true;
+      rest = { x: e.clientX, y: e.clientY };
+      pressed = e.target instanceof Element ? e.target.closest("[data-tip]") : null;
+    };
+    // The pointer moves again after a press: what has come under it meanwhile is hovered from now on.
+    const move = (e: PointerEvent) => {
+      if (rest === null || stands(e)) return;
+      rest = null;
+      if ((e.target instanceof Element ? e.target.closest("[data-tip]") : null) !== pressed) over(e);
+    };
 
     document.addEventListener("pointerover", over);
     document.addEventListener("pointerout", out);
     document.addEventListener("focusin", focus);
     document.addEventListener("focusout", blur);
-    document.addEventListener("pointerdown", hide);
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("pointermove", move);
     document.addEventListener("wheel", hide, { passive: true });
     document.addEventListener("keydown", key);
     return () => {
@@ -375,12 +406,14 @@ export function TipLayer() {
       if (warmTimer !== null) window.clearTimeout(warmTimer);
       mapDismissed = false;
       showNow = null;
+      words.disconnect();
       document.removeEventListener("pointerover", over);
       document.removeEventListener("pointerout", out);
       document.removeEventListener("focusin", focus);
       document.removeEventListener("focusout", blur);
       document.removeEventListener("keydown", key);
-      document.removeEventListener("pointerdown", hide);
+      document.removeEventListener("pointerdown", press);
+      document.removeEventListener("pointermove", move);
       document.removeEventListener("wheel", hide);
     };
   }, []);

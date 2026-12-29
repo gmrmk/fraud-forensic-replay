@@ -1,10 +1,7 @@
 /* The record's own window with the note that is written in it. Read after quiet.css. */
 
-/* The record's long name, large, on as many lines as it needs, so that no name is cut; its kind and
-   time under it in one muted line. */
-:root[data-color] [data-window-frame]:has([data-card]) [data-window-header] { border-bottom-color: transparent !important; padding-block: 8px 2px; }
-:root[data-color] [data-window-frame]:has([data-card]) [data-window-header] > .uppercase { padding-top: 1px; font-size: 16px; font-weight: 700; line-height: 21px; }
-:root[data-color] [data-window-frame] [data-card] [data-card-first] { margin-top: -6px; color: var(--text-muted); }
+/* The record's long name, large, on as many lines as it needs, so that no name is cut. */
+:root[data-color] [data-window-frame]:has([data-card]) [data-window-name] { font-size: 16px; font-weight: 700; line-height: 21px; }
 
 /* The three marks: one row, equal parts. The held one is filled in its tone, and its word takes the
    panel's colour, which each tone is set to be read against; on the yellow it is dark in both themes. */

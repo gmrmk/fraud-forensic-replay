@@ -16,7 +16,7 @@
 import { parseTemplateFields } from "./scenarios";
 export { parseTemplateFields } from "./scenarios";
 import type { ScenarioNode } from "./scenarios";
-import { stamp as stampWords } from "./time-words";
+import { count, money, stamp as stampWords } from "./time-words";
 import { statusAddsInformation } from "./verdicts";
 import { codeWords, saidField } from "./plain-case";
 
@@ -25,6 +25,15 @@ import { codeWords, saidField } from "./plain-case";
 /** Money-like field names -- value rendered with 2 decimal places.
  *  Pattern mirrors ticker-stream.ts so they stay in sync. */
 const MONEY_FIELD_PATTERN = /amount|spend|price|value/i;
+
+/** A field's key can end in the unit of its number. The app writes the unit after the number and not in the name:
+ *  `lifetime_h` 720 is "Lifetime", "720 h". */
+const UNIT_KEY = /_(h|min|s|k|m)$/;
+const UNIT: Readonly<Record<string, string>> = { h: " h", min: " min", s: " s", k: "K", m: "M" };
+
+/** A distance is held in kilometres and said in miles, as a path says it. */
+const KM_KEY = /^km_/;
+const MILES_PER_KM = 0.621371;
 
 /** The set of field keys that appear in the node's primary or secondary
  *  templates -- surfaced in the ticker bar headline; the manifest-fields
@@ -52,6 +61,7 @@ export function classifyField(fieldKey: string, node: ScenarioNode): FieldClass 
 /** Format a raw field value for display in the inspector.
  *  - null / undefined -> "---"
  *  - currency fields (finite number) -> two decimal places
+ *  - a distance in kilometres -> miles; any other number -> itself, with its unit when the key ends in one
  *  - 0|1 boolean-flag fields (is_*, two_fa_*, has_*) -> "Yes" / "No"
  *  - booleans -> "Yes" / "No"
  *  - ISO datetime strings -> Houston time as `stamp` writes it (the raw value stays on the entry)
@@ -61,13 +71,7 @@ export function classifyField(fieldKey: string, node: ScenarioNode): FieldClass 
 export function formatFieldValue(fieldKey: string, raw: unknown, stamp: (value: string) => string = stampWords): string {
   if (raw == null) return "-";
   if (Array.isArray(raw)) return raw.map((v) => formatFieldValue(fieldKey, v, stamp)).join(", ");
-  if (
-    typeof raw === "number" &&
-    MONEY_FIELD_PATTERN.test(fieldKey) &&
-    Number.isFinite(raw)
-  ) {
-    return raw.toFixed(2);
-  }
+  if (typeof raw === "number" && MONEY_FIELD_PATTERN.test(fieldKey) && Number.isFinite(raw)) return money(raw);
   if (typeof raw === "boolean") return raw ? "Yes" : "No";
   if (typeof raw === "string") return codeWords(stamp(raw));
   if (typeof raw === "number" && (raw === 0 || raw === 1)) {
@@ -76,13 +80,18 @@ export function formatFieldValue(fieldKey: string, raw: unknown, stamp: (value: 
       return raw === 1 ? "Yes" : "No";
     }
   }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return KM_KEY.test(fieldKey) ? count(Math.round(raw * MILES_PER_KM)) : count(raw) + (UNIT[UNIT_KEY.exec(fieldKey)?.[1] ?? ""] ?? "");
+  }
   return String(raw);
 }
 
 /** Human-readable label for a snake_case field key.
- *  "merchant_name" -> "Merchant Name" */
+ *  "merchant_name" -> "Merchant Name", "km_from_previous" -> "Miles From Previous", "lifetime_h" -> "Lifetime" */
 export function labelForField(fieldKey: string): string {
   return fieldKey
+    .replace(KM_KEY, "miles_")
+    .replace(UNIT_KEY, "")
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }

@@ -92,16 +92,8 @@
 :root[data-color] [data-eyes="TIMELINE-ROOT"] .absolute.tracking-widest.-translate-x-1\/2 { white-space: nowrap; }
 
 
-/* The windows: a flat rounded surface with a hairline, the name in the text colour. */
-:root[data-color] [data-window-frame] { outline-color: var(--text-muted) !important; outline-width: 1px; outline-offset: 0; border-radius: 14px; filter: drop-shadow(0 10px 28px rgb(0 0 0 / 0.35)) !important; }
-:root[data-color] [data-window-frame] > .chrome-zoom { border-radius: 14px; }
-:root[data-color] [data-window-frame]:has([data-window-header] button[aria-label="Fold the window"]) > .chrome-zoom { clip-path: inset(0 round 14px) !important; }
-:root[data-color] [data-window-header] { background: none; border-bottom-color: var(--hairline) !important; }
-:root[data-color] [data-window-header] > .uppercase { font-size: 14px; font-weight: 600; color: var(--text) !important; }
-
-/* A long name takes a second line in a window's header. Folded, the window shows the first. */
-:root[data-color] [data-window-header] { height: auto; min-height: 34px; align-items: flex-start; padding-block: 5px; }
-:root[data-color] [data-window-header] > .uppercase { padding-top: 2px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+/* The windows: the ring of a window that holds the focus is thin and follows its edge. */
+:root[data-color] [data-window-frame]:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 0; }
 :root[data-color] :is([data-window-body], .top-row-menu [role="dialog"]) button:is(.border, [style*="1px solid"]) { border-radius: 9px; }
 /* The Notes menu's classes are cut for letters of 9 and 10 px: these need taller lines, and a mark's two lines a taller row. */
 :root[data-color] .top-row-menu [role="dialog"] .leading-\[13px\] { line-height: 17px; }
@@ -146,7 +138,8 @@
 :root[data-color] [data-line] > [data-state] { grid-row: 1; }
 :root[data-color] [data-line] > [data-counts] { grid-area: 2 / 3 / auto / -1; align-self: start; display: flex; gap: 4px; }
 :root[data-color] [data-line] > [data-counts]:empty { display: none; }
-:root[data-color] [data-counts] > button { min-width: 36px; margin: 0; padding: 0; line-height: 19px; text-align: left; background: none !important; }
+/* A count of a row is the Inspector's without its plate, whose box is written on the button itself. */
+:root[data-color] [data-counts] > button { min-width: 36px; margin: 0; border: 0 !important; padding: 0 !important; font-weight: inherit !important; line-height: 19px !important; text-align: left; background: none !important; }
 :root[data-color] [data-counts] > button:hover { text-decoration: underline; }
 :root[data-color] [data-counts] > [data-tone="cyan"] { color: inherit !important; }
 :root[data-color] [data-counts] > [data-tone="red"] { color: var(--alarm-on-panel) !important; }
@@ -183,13 +176,13 @@
 /* An open Matches or rule stands inside the list: its head starts where its rows do, its cross is large enough
    to press, and a rule's name has the size of the list's. */
 :root[data-color] [data-match-head] { padding: 8px 8px 6px 14px; }
-:root[data-color] [data-match-head] [data-close] { display: grid; place-items: center; width: 28px; height: 28px; margin-top: -4px; padding: 0; border-radius: 9px; color: var(--text); font-size: 24px; font-weight: 400; }
+:root[data-color] [data-match-head] [data-close] { display: grid; place-items: center; width: 28px; height: 28px; margin-top: -4px; padding: 0; border-radius: 9px; color: var(--text); }
 :root[data-color] [data-match-head] [data-close]:hover { background: rgb(var(--text-rgb) / 0.1); }
 :root[data-color] [data-rule-name] > * > :first-child { font-size: 15.5px; font-weight: 650; }
 :root[data-color] [data-rule-head] { padding-inline: 14px; }
-/* No button stands at the end of these lines, so they end where the values above them do. */
-:root[data-color] [data-match-list] [data-narrative-columns] { padding-right: 14px; }
-:root[data-color] [data-match-list] [data-narrative-columns] > * { margin-right: -14px; padding-right: 14px; }
+/* No button stands at the end of these lines, so they end where the values above them do. A tag's list has one. */
+:root[data-color] [data-match-list]:not([data-match-list="tag"]) [data-narrative-columns] { padding-right: 14px; }
+:root[data-color] [data-match-list]:not([data-match-list="tag"]) [data-narrative-columns] > * { margin-right: -14px; padding-right: 14px; }
 
 /* The Inspector's head: its kind and its name at the left, its three buttons at the right. */
 :root[data-color] [data-inspector-head] { gap: 2px; padding: 7px 8px 7px 14px; }
@@ -198,7 +191,6 @@
 :root[data-color] [data-inspector-head] button { order: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--text); }
 :root[data-color] [data-inspector-head] button:hover { background: rgb(var(--text-rgb) / 0.1); }
 :root[data-color] [data-inspector-head] button svg { width: 17px; height: 17px; }
-:root[data-color] [data-inspector-head] button[aria-label="Close inspector"] { font-size: 24px; font-weight: 400; line-height: 1; }
 
 /* The strip: the two arrows with the counts between them, then the entry, and the status last. */
 :root[data-color] .ticker { height: auto; min-height: 46px; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--hairline); }

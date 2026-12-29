@@ -7,7 +7,7 @@
  * here.
  */
 import { create } from "zustand";
-import { readBarSize, writeBarSize, type BarSize } from "../lib/bar-size";
+import { lowWindow, readBarSize, writeBarSize, type BarSize } from "../lib/bar-size";
 import type { YoursFacet } from "../lib/marks/types";
 import type { ScenarioNode } from "../lib/scenarios";
 import { parseCollapsedLanes, serializeCollapsedLanes } from "../lib/timeline-lanes";
@@ -51,8 +51,8 @@ export interface LayersState {
   collapsedLanes: string[] | null;
   /** `folded` is the list on screen, which is not the stored one while nothing is stored. */
   toggleLane: (kind: string, folded?: readonly string[]) => void;
-  /** The bar's size: "line", "middle" or "open" (`lib/bar-size.ts`). Read once from storage; a
-   *  first visit is "middle", the open bar with its rows folded. At "middle" the lanes stay open
+  /** The bar's size: "line", "middle" or "open" (`lib/bar-size.ts`). Read from storage; a
+   *  first visit is "middle", the open bar with its rows folded, and "line" in a low window. At "middle" the lanes stay open
    *  and only the rows fold, so the size does not touch `collapsedLanes`. INT-1 and P1 read this
    *  field to choose what the bar draws. Never in the share link. */
   barSize: BarSize;
@@ -137,6 +137,9 @@ export const useLayers = create<LayersState>((set) => ({
   toggleYours: () => set((s) => ({ yoursOn: !s.yoursOn })),
   toggleFacet: (facet) => set((s) => ({ yoursFacets: { ...s.yoursFacets, [facet]: !s.yoursFacets[facet] } })),
 }));
+
+// A phone that is turned: the size that is saved, or the one that fits the window now.
+lowWindow()?.addEventListener("change", () => useLayers.setState({ barSize: readBarSize() }));
 
 type LayerSwitches = Pick<LayersState, "showAuths" | "showLogins" | "showPlaces" | "showTimezone" | "hiddenKinds" | "hiddenValues">;
 

@@ -3,7 +3,7 @@
  * window below the lowest window already in that column at the same pin. A window that would
  * cross into the case bottom stack starts the next column. Columns stay left of the Inspector:
  * when the room right of the pin is used up they mirror to the pin's left. Pure; offsets are the
- * screen-space tether offsets the flagged-window anchor already uses.
+ * screen-space tether offsets of a window that is tied to its place.
  *
  * ponytail: heights are estimates (window-dims.ts), and the free area is measured once, when the
  * window opens. A later camera move carries the tethered stack with its pin, over the Inspector or
@@ -14,7 +14,7 @@ import type { LngLat } from "./node-anchor";
 
 export const POPOUT_DX = 32;
 export const POPOUT_GAP = 8;
-/** The popout max width (WindowFrame `wide`). */
+/** The widest a window gets (WindowFrame). */
 export const POPOUT_WIDTH = 300;
 /** Column pitch: the popout width plus the gap. */
 export const POPOUT_COLUMN = POPOUT_WIDTH + POPOUT_GAP;
