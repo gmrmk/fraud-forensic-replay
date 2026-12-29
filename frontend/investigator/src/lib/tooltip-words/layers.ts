@@ -26,7 +26,7 @@ export function kindSwitchWords(label: string): string[] {
 export const NOT_LOADED = "Not loaded";
 
 export function placesWords(): string[] {
-  return ["Places nearby", "Shows or hides the places within 8 km of Memorial."];
+  return ["Places nearby", "Shows or hides the places within 5 miles of Memorial."];
 }
 
 export function timezoneWords(): string[] {

@@ -143,9 +143,9 @@ describe("LayerPanels", () => {
   it("says what Places holds in its tooltip, not under the row, and names no API", () => {
     useLayers.setState({ showPlaces: true });
     const { container } = renderPanels(CARD_CASE);
-    expect(container.textContent).not.toContain("Within 8 km");
+    expect(container.textContent).not.toContain("Within 5 miles");
     const words = toggle("Places").getAttribute("data-tip") ?? "";
-    expect(words).toContain("within 8 km of Memorial");
+    expect(words).toContain("within 5 miles of Memorial");
     expect(words).not.toContain("API");
   });
 

@@ -390,7 +390,7 @@ export async function crawlShapes(browser, scenarios, kit) {
     await page.locator('button[aria-haspopup="listbox"]').click();
     await page.locator('[role="option"]', { hasText: second.label }).click();
     await page.waitForFunction((sid) => localStorage.getItem('ffr.scenario') === sid, second.id, { timeout: READY_MS });
-    await page.waitForFunction((label) => document.body.innerText.toUpperCase().includes(label), second.label.toUpperCase(), { timeout: READY_MS });
+    await page.waitForFunction((label) => document.body?.innerText.toUpperCase().includes(label), second.label.toUpperCase(), { timeout: READY_MS });
     await ready(page);
     await page.waitForSelector(markOf('flat'), { state: 'attached', timeout: READY_MS }).catch(() => fail(where, 'the story switch did not keep the flat map'));
     report();

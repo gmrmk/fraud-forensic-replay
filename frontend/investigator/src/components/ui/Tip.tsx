@@ -193,9 +193,10 @@ export function TipLayer() {
     // The last thing the person did was a press, not a key. A script that gives the focus back then asks for no
     // words either, though the browser may call that focus visible.
     let byPress = false;
-    // Words that change while they are shown are read again: "Play" becomes "Pause".
+    // Words that change while they are shown are read again: "Play" becomes "Pause". Without words the box goes.
     const words = new MutationObserver(() => {
-      if (shown) show(shown);
+      if (shown?.hasAttribute("data-tip")) show(shown);
+      else hide();
     });
     const releaseDismissed = () => {
       if (dismissed && (!dismissed.isConnected || (pointerOn !== dismissed && focusOn !== dismissed))) {

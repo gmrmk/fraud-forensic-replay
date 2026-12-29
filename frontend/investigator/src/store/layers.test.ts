@@ -144,7 +144,7 @@ describe("useLayers barSize", () => {
     expect(fresh.useLayers.getState().barSize).toBe("middle");
   });
 
-  it("follows a phone that is turned until a size is saved", async () => {
+  it("follows a phone that is turned, and upright it has the saved size again", async () => {
     const window_ = { matches: false, turned: () => {}, addEventListener: (_: string, f: () => void) => { window_.turned = f; } };
     vi.spyOn(window, "matchMedia").mockReturnValue(window_ as unknown as MediaQueryList);
     vi.resetModules();
@@ -153,7 +153,8 @@ describe("useLayers barSize", () => {
     expect(turn(true)).toBe("line");
     expect(turn(false)).toBe("middle");
     fresh.getState().setBarSize("open");
-    expect(turn(true)).toBe("open");
+    expect(turn(true)).toBe("line");
+    expect(turn(false)).toBe("open");
   });
 
   it("setBarSize sets the size and writes it", () => {

@@ -184,6 +184,7 @@ export function NarrativeLog({ lookup }: { lookup: RecordLookup }) {
           panel.current?.querySelector<HTMLElement>('[data-sides] [aria-pressed="true"]')));
       back?.focus({ preventScroll: true });
     }
+    if (!matching) counted.current = -1;
     was.current = matching;
     crossed.current = false;
   }, [opened, matching]);

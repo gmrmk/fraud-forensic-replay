@@ -908,6 +908,17 @@ describe("TipLayer after a press", () => {
     });
     expect(layer()?.textContent).toBe("Thing C");
   });
+
+  it("goes when the control loses its words while they are shown", async () => {
+    vi.useRealTimers();
+    render(<Harness />);
+    act(() => showTipOn(el("a")));
+    await act(async () => {
+      el("a").removeAttribute("data-tip");
+      await Promise.resolve();
+    });
+    expect(layer()).toBeNull();
+  });
 });
 
 describe("the layer's source", () => {

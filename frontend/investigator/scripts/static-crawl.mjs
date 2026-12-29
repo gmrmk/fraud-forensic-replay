@@ -100,11 +100,11 @@ function watch(page, where, { tilesBlocked = false } = {}) {
     if (!external(r.url()) && r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
   });
   return () => {
-    // Each aborted request explains one echo: this site's by its address, a third party's by the count.
-    // Any echo beyond that is a fetch that failed for another reason (a host that is down): a failure.
-    const unmatched = [...ownAborts];
-    const unexplained = echoes.filter((text) => {
-      const i = unmatched.findIndex((url) => text.includes(url));
+    // Each aborted request explains one echo: a third party's by the count, this site's by its address, or by any abort that
+    // is left where a half read file gives a line without one. An echo beyond that failed for another reason: a failure.
+    const unmatched = [...ownAborts], bare = (text) => !text.split('\n')[0].includes('://');
+    const unexplained = echoes.sort((a, b) => bare(a) - bare(b)).filter((text) => {
+      const i = unmatched.findIndex((url) => bare(text) || text.includes(url));
       if (i >= 0) unmatched.splice(i, 1);
       return i < 0;
     });
@@ -215,7 +215,7 @@ async function crawlSwitch(browser, scenarios) {
     await page.locator('[role="option"]', { hasText: second.label }).click();
     await page.waitForFunction((id) => localStorage.getItem('ffr.scenario') === id, second.id, { timeout: READY_MS });
     await page.waitForFunction(
-      (label) => document.body.innerText.toUpperCase().includes(label),
+      (label) => document.body?.innerText.toUpperCase().includes(label), // the new page has no body for a moment
       second.label.toUpperCase(),
       { timeout: READY_MS },
     );

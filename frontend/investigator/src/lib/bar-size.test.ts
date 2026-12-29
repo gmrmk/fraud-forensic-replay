@@ -97,16 +97,20 @@ describe("readBarSize", () => {
   });
 });
 
-describe("a window too low for the open bar, as a phone held sideways", () => {
+describe("a phone held sideways", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("gives one line while nothing is saved, and keeps a saved size", () => {
+  it("starts on one line whatever size is saved, and no other window does", () => {
+    const open = memoryStorage({ [BAR_SIZE_KEY]: "open" });
     const asked = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
     expect(readBarSize(memoryStorage())).toBe("line");
-    expect(asked).toHaveBeenCalledWith("(max-height: 599px)");
-    expect(readBarSize(memoryStorage({ [BAR_SIZE_KEY]: "middle" }))).toBe("middle");
+    expect(readBarSize(open)).toBe("line");
+    expect(asked).toHaveBeenCalledWith("(max-height: 599px) and (pointer: coarse)");
+    asked.mockReturnValue({ matches: false } as MediaQueryList);
+    expect(readBarSize(memoryStorage())).toBe("middle");
+    expect(readBarSize(open)).toBe("open");
   });
 });
 

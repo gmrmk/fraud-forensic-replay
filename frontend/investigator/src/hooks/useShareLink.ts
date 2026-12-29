@@ -290,11 +290,12 @@ export function useShareLink({ rows, map, link = openingLink }: Options): void {
   useEffect(() => {
     const { match, rule, tag } = link;
     if (matched.current || (!match && rule === undefined && !tag)) return;
+    const known = tag && indexRows(rows);
     const held = match
       ? fieldMatchSet(match.field as MatchableField, match.value, { ...rows, places: [] }, null, match.kind).rows.length > 0
       : rule !== undefined
         ? decisions.some((d) => d.id === rule)
-        : tag!.some((id) => indexRows(rows).has(id));
+        : tag!.some((id) => known!.has(id));
     if (!held) return;
     matched.current = true;
     const open = useMatches.getState();

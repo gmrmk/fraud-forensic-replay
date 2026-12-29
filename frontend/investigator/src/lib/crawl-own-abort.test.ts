@@ -120,6 +120,17 @@ describe("the crawl's request watch, run against a fake page", () => {
     expect(run([other, echo(font)]).failures).toHaveLength(1);
   });
 
+  it("takes a line without an address for a file that was half read when the page was left, once for each abort", () => {
+    const bare = logged("TypeError: Failed to fetch");
+    const sprite = `${ORIGIN}/site/basemap/sprites/ofm.png`;
+    expect(run([bare, failed(sprite, "net::ERR_ABORTED")]).failures).toEqual([]);
+    expect(run([bare]).failures).toHaveLength(1);
+    expect(run([bare, bare, failed(sprite, "net::ERR_ABORTED")]).failures).toHaveLength(1);
+    // It takes no abort that a line with an address needs, whichever came first.
+    expect(run([bare, echo(font), failed(font, "net::ERR_ABORTED"), failed(sprite, "net::ERR_ABORTED")]).failures).toEqual([]);
+    expect(run([bare, echo(font), failed(font, "net::ERR_ABORTED")]).failures).toEqual(["section: console error: TypeError: Failed to fetch"]);
+  });
+
   it("counts a third-party abort for a third-party line, whatever this site's own aborts are", () => {
     const tile = "https://tiles.example.test/a/1/2/3.pbf";
     expect(run([failed(tile, "net::ERR_ABORTED"), echo(tile), failed(font, "net::ERR_ABORTED"), echo(font)]).failures).toEqual([]);

@@ -168,6 +168,18 @@ describe("NarrativeLog: a count of a row", () => {
     expect(document.activeElement).toBe(countOf(/M-t3/, "merchant_country"));
   });
 
+  it("gives the focus to no count of an earlier opening, in a browser that gives a pressed button none", () => {
+    render(<NarrativeLog lookup={() => null} />);
+    const cross = () => document.querySelector("[data-match-list] [data-close]")!;
+    fireEvent.click(countOf(/M-t3/, "merchant_country"));
+    fireEvent.click(cross());
+    expect(document.activeElement).toBe(countOf(/M-t3/, "merchant_country"));
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => useMatches.getState().open("mcc", "5411"));
+    fireEvent.click(cross());
+    expect(document.activeElement).toBe(document.querySelector('aside [role="button"][tabindex="0"]'));
+  });
+
   it("leaves the list at its top when the clock has moved to other rows since", () => {
     const { container } = render(<NarrativeLog lookup={() => null} />);
     const list = () => container.querySelector<HTMLElement>("[data-narrative-columns]")!;
