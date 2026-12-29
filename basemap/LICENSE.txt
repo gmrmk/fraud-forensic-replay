@@ -4,7 +4,7 @@ Vendored basemap files: style, sprites and glyph ranges
 Retrieved:   2026-11-14, by scripts/fetch-basemap-assets.mjs (run by hand; the app never runs it)
 Source:      OpenFreeMap, https://openfreemap.org (styles kept at
              https://github.com/hyperknot/openfreemap-styles)
-Licences:    licenses/ in this folder holds three upstream licence files, verbatim.
+Licences:    licenses/ in this folder holds four upstream licence files, verbatim.
              openfreemap-styles-LICENSE.md names the style's licences and links to the
              BSD 3-Clause and CC BY 4.0 texts. osm-liberty-LICENSE.md is the licence file
              of OSM Liberty, the style's upstream, fetched by hand on 2026-11-14 from
@@ -42,6 +42,16 @@ What:        signed-distance-field glyph ranges of Noto Sans as OpenFreeMap serv
              marks, general punctuation. A label that needs another range has it requested
              from the tile host.
 License:     SIL Open Font License 1.1 (see licenses/noto-fonts-OFL.txt)
+
+Right-to-left text
+------------------
+File:        mapbox-gl-rtl-text.js
+What:        the helper with which MapLibre joins and orders Arabic and Hebrew letters: the
+             file dist/mapbox-gl-rtl-text.js of the npm package @mapbox/mapbox-gl-rtl-text
+             0.3.0, unchanged, fetched by hand on 2026-12-28. A map worker loads it when the
+             first such name comes into sight.
+License:     BSD 2-Clause; it holds parts of ICU under the Unicode licence (both texts are in
+             licenses/mapbox-gl-rtl-text.LICENSE.md)
 
 Not stored here
 ---------------
