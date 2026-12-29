@@ -1,5 +1,5 @@
 /**
- * B7: a Decision whose trigger/evidence ids are manifest-declared entities
+ * A Decision whose trigger ids are manifest-declared entities
  * (shipment / refund) resolves, reaches, boot-focuses and navigates like any other.
  */
 import { describe, it, expect } from "vitest";
@@ -27,7 +27,6 @@ const decision: Decision = {
   subjectPathKind: "shipment",
   triggerEntityIds: [t1.id, refund.id],
   inputs: [], thresholds: [], verdict: "HANDOFF CHAIN", decision: "REVIEW",
-  evidence: [{ label: "Refund", value: "$592.00", entityRef: refund.id }],
   severity: 0.95,
 };
 
@@ -66,7 +65,7 @@ describe("DecisionsSection for a selected generic entity", () => {
     useDecisionData.setState({ reached: [decision] });
     useSelection.getState().selectEntity(t1);
     render(<DecisionsSection />);
-    expect(screen.getByRole("button", { name: /HANDOFF CHAIN/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Handoff chain/ })).toBeTruthy();
   });
 
   it("stays hidden when the selected entity is not a trigger", () => {

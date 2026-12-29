@@ -7,11 +7,18 @@ second wire), at research-grounded density (~3 tx/day, ~4% fraud rows).
 This is the second signal that the signature fires: it builds the REAL pack
 through the REAL pipeline and runs the REAL rules.evaluate over it."""
 
+import json
+from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import db
 import rules
+from arcs import detect_arcs
+from generators.concordia.action_format import parse_action
 from generators.concordia.clock import ScenarioClock
+from generators.concordia.identity import IDENTITIES
+from generators.concordia.pack_writer import write_pack
 from generators.concordia.pipeline import build_pack
 from generators.concordia.scenarios import SCENARIOS
 from generators.concordia.sim.scripted import (
@@ -19,6 +26,7 @@ from generators.concordia.sim.scripted import (
     STEP_MINUTES,
     WINDOW_START,
 )
+from generators.concordia.translators import to_row
 
 _PACK_REL = "data/priya-ato.db"
 _TAKEOVER_LOGIN_ID = "gen-login-40927"  # day 28, 10:07 -> step 28*1440+607
@@ -40,8 +48,8 @@ def _query(tmp_path, sql: str):
 def test_every_authored_action_is_valid_and_dense(tmp_path):
     summary = _build(tmp_path)
     assert summary["dropped"] == 0
-    assert summary["transactions"] == 93  # ~3.1/day: Sparkov urban 1-6/day band
-    assert summary["logins"] == 27  # near-daily mobile banker + weekly laptop
+    assert summary["transactions"] == 75  # 2.5/day: Sparkov urban 1-6/day band
+    assert summary["logins"] == 37  # daily banker, weekly laptop, a sign-in per transfer
     assert summary["transfers"] == 12  # 10 baseline tamsinmere transfers + 2 wires
     assert summary["account_events"] == 2  # email change + payee add
 
@@ -86,34 +94,51 @@ def test_takeover_login_is_clean_2fa_on_a_new_datacenter_device(tmp_path):
     assert row["session_id"] == "sess-takeover"
 
 
-def test_decision_carries_quantified_kill_chain_evidence(tmp_path):
-    """Ladleton-Radar-style computed-at-read factors: every number is earned from
-    the account's own seeded history, never asserted."""
+def test_the_takeover_prints_the_login_then_what_its_session_did(tmp_path):
+    """Every number is reckoned from the account's own seeded history, never asserted."""
     _build(tmp_path)
     conn = db.connect(tmp_path / _PACK_REL)
     try:
         d = rules.evaluate(conn, SCENARIOS["priya-ato"].rules)[0]
     finally:
         conn.close()
-    by_label = {e["label"]: e["value"] for e in d.evidence}
-    assert "median P2P" in by_label["Amount vs baseline"]  # $4,200 vs her ~$40 median
-    assert "zero prior payment history" in by_label["Beneficiary age"]
-    assert "BLOCKED" in by_label["System response"]
-    assert "velocity rule" in by_label["System response"]
-    assert "4 account-touching events" in by_label["Profile-change velocity"]
+    assert d.thresholds == []
+    assert [i["label"] for i in d.inputs] == ["Network", "2FA", "First wire", "Payee"]
+    printed = {i["label"]: i["value"] for i in d.inputs}
+    assert (printed["Network"], printed["2FA"]) == ("datacenter", "Passed")
+    assert printed["First wire"] == "105 times the usual payment"  # $4,200 against her $40 median
+    assert printed["Payee"] == "Added 13 min before the wire"
 
 
 def test_established_device_is_priya_not_dana(tmp_path):
+    """The device the rule compares with is the account's own. Another account has already signed
+    in from the takeover's device and from a device of its own: neither changes what fires."""
     _build(tmp_path)
     conn = db.connect(tmp_path / _PACK_REL)
     try:
-        d = rules.evaluate(conn, SCENARIOS["priya-ato"].rules)[0]
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.executemany(
+            "INSERT INTO login_events (id, account_id, timestamp, ip, ip_country, ip_lat, ip_lng, "
+            "device_fp, user_agent, outcome, two_fa_used) "
+            "VALUES (?, 'acct-dana', ?, '192.0.2.5', 'US', 29.76, -95.36, ?, 'ua', 'success', 1)",
+            [
+                ("dana-1", "2026-04-28T08:00:00-05:00", "Handset-Unknown-9f2"),
+                ("dana-2", "2026-05-20T08:00:00-05:00", "Handset-Dana"),
+            ],
+        )
+
+        def takeovers():
+            focal = {"account_id": "gen-acct-priya"}
+            found = rules.evaluate(conn, SCENARIOS["priya-ato"].rules, focal)
+            return [d.trigger_entity_ids for d in found if d.verdict == "ACCOUNT TAKEOVER"]
+
+        with_takeover_login = takeovers()
+        conn.execute("DELETE FROM login_events WHERE id = ?", (_TAKEOVER_LOGIN_ID,))
+        own_devices_only = takeovers()
     finally:
         conn.close()
-    inputs = {i["label"]: i["value"] for i in d.inputs}
-    assert inputs["Established device"] == "Handset-14-Priya"
-    assert inputs["New device"] == "Handset-Unknown-9f2"
-    assert "Dana" not in inputs["Established device"]
+    assert with_takeover_login == [[_TAKEOVER_LOGIN_ID]]
+    assert own_devices_only == []
 
 
 def test_kill_chain_is_one_session_thread_with_canon_spacing(tmp_path):
@@ -174,7 +199,7 @@ def test_no_phantom_impossible_travel_arc(tmp_path):
     CNP rows are excluded from arc detection. (The takeover is a login, so its
     Frankfurt exit draws no arc either.)"""
     _build(tmp_path)
-    assert _query(tmp_path, "SELECT COUNT(*) n FROM arcs")[0]["n"] == 0
+    assert detect_arcs(_query(tmp_path, "SELECT * FROM transactions")) == []
 
 
 def test_takeover_login_exits_in_frankfurt(tmp_path):
@@ -241,3 +266,220 @@ def test_generic_entities_endpoint_serves_the_behavioral_kinds(tmp_path):
     assert manifest["annotations"][0]["label"].startswith("Spear-phish")
     kinds = {n["kind"] for n in manifest["nodes"]}
     assert kinds == {"auth", "login", "account_event", "transfer", "decision"}
+
+
+_FROZEN = Path(__file__).resolve().parents[2] / _PACK_REL
+
+
+def _all_rows(path: Path) -> dict:
+    """Every table's rows, in a stable order."""
+    conn = db.connect(path)
+    try:
+        names = [
+            r["name"]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+            )
+        ]
+        return {
+            n: sorted((dict(r) for r in conn.execute(f"SELECT * FROM {n}")), key=repr)
+            for n in names
+            if n != "ml_scores"
+        }
+    finally:
+        conn.close()
+
+
+def test_two_builds_and_the_frozen_pack_hold_equal_rows(tmp_path):
+    """The static site is made from this pack, so no row may depend on the time of the run."""
+    _build(tmp_path / "a")
+    _build(tmp_path / "b")
+    first = _all_rows(tmp_path / "a" / _PACK_REL)
+    assert first == _all_rows(tmp_path / "b" / _PACK_REL)
+    assert first == _all_rows(_FROZEN)
+
+
+def test_her_row_is_born_1994_with_a_debit_card(tmp_path):
+    _build(tmp_path)
+    (c,) = _query(tmp_path, "SELECT dob_year, customer_since, created_at FROM customers")
+    assert c == {
+        "dob_year": 1994,
+        "customer_since": "2022-03-02",
+        "created_at": "2022-03-02 00:00:00",
+    }
+    (card,) = _query(tmp_path, "SELECT product_type, funding_type FROM cards")
+    assert card == {"product_type": "Visa Debit", "funding_type": "debit"}
+
+
+def test_every_card_payment_has_the_balance_after_it(tmp_path):
+    """Opening balance less the card payments and the transfers that were sent, in
+    the order of time. The blocked wire takes nothing."""
+    _build(tmp_path)
+    ((opening,),) = [r.values() for r in _query(tmp_path, "SELECT opening_balance FROM accounts")]
+    moves = _query(
+        tmp_path,
+        "SELECT timestamp, amount, balance_after, 'sent' AS status FROM transactions "
+        "UNION ALL SELECT timestamp, amount, NULL, status FROM transfers ORDER BY timestamp",
+    )
+    balance = opening
+    for move in moves:
+        if move["status"] == "sent":
+            balance = round(balance - move["amount"], 2)
+        if move["balance_after"] is not None:
+            assert move["balance_after"] == balance, move["timestamp"]
+    last = _query(
+        tmp_path, "SELECT balance_after FROM transactions ORDER BY timestamp DESC LIMIT 1"
+    )
+    assert last == [{"balance_after": 2792.59}]
+
+
+def test_a_declined_card_payment_takes_nothing(tmp_path):
+    ident = IDENTITIES["priya-ato"]
+    clock = ScenarioClock(start=WINDOW_START, step_minutes=STEP_MINUTES)
+    rows = []
+    for step, amount in ((1, "10"), (2, "500"), (3, "5")):
+        value = f"ACT purchase place=coffee_houston mcc=5814 amount={amount} present=1"
+        rows.append(to_row(parse_action(step, "Victim", value), clock, ident)[1])
+    rows[1]["auth_response_code"] = "05"
+    write_pack(tmp_path / _PACK_REL, rows, [], ident)
+    got = _query(tmp_path, "SELECT balance_after FROM transactions ORDER BY timestamp")
+    assert [r["balance_after"] for r in got] == [9190.0, 9190.0, 9185.0]
+
+
+def test_rides_are_four_to_six_a_week(tmp_path):
+    """Her profile: 4-6 a week. A pair on Monday, Wednesday and Friday, the bike otherwise."""
+    _build(tmp_path)
+    rides = _query(tmp_path, "SELECT timestamp FROM transactions WHERE category = 'rideshare'")
+    days = [datetime.fromisoformat(r["timestamp"]).date() for r in rides]
+    assert {d.weekday() for d in days} == {0, 2, 4}
+    start = datetime.fromisoformat(WINDOW_START).date()
+    weeks = Counter((d - start).days // 7 for d in days)
+    assert [4 <= weeks[w] <= 6 for w in range(4)] == [True] * 4
+
+
+def test_every_transfer_session_has_a_sign_in(tmp_path):
+    """Money is sent from a session somebody signed in to: her phone, two minutes
+    before each of her own transfers. The takeover session signed in earlier."""
+    _build(tmp_path)
+    logins = {
+        r["session_id"]: r
+        for r in _query(tmp_path, "SELECT session_id, timestamp, device_fp FROM login_events")
+    }
+    transfers = _query(tmp_path, "SELECT session_id, timestamp, is_fraud FROM transfers")
+    assert [t["session_id"] for t in transfers if t["session_id"] not in logins] == []
+    own = [t for t in transfers if not t["is_fraud"]]
+    assert len(own) == 10
+    for t in own:
+        sign_in = logins[t["session_id"]]
+        gap = datetime.fromisoformat(t["timestamp"]) - datetime.fromisoformat(sign_in["timestamp"])
+        assert gap == timedelta(minutes=2), t["timestamp"]
+        assert sign_in["device_fp"] == "Handset-14-Priya"
+
+
+def test_each_device_signs_in_with_a_browser_of_its_own(tmp_path):
+    """The profile's takeover comes from a browser and system never seen before."""
+    _build(tmp_path)
+    pairs = _query(tmp_path, "SELECT DISTINCT device_fp, user_agent FROM login_events")
+    assert len(pairs) == 3
+    assert len({p["user_agent"] for p in pairs}) == 3
+    assert not any("concordia" in p["user_agent"] for p in pairs)
+
+
+def test_the_takeover_is_unchanged_in_every_field(tmp_path):
+    _build(tmp_path)
+    session = "WHERE session_id = 'sess-takeover' ORDER BY timestamp"
+    assert _query(tmp_path, f"SELECT * FROM login_events {session}") == [
+        {
+            "id": "gen-login-40927",
+            "account_id": "gen-acct-priya",
+            "timestamp": "2026-05-25T10:07:00-05:00",
+            "ip": "203.0.113.9",
+            "ip_country": "DE",
+            "ip_lat": 50.1109,
+            "ip_lng": 8.6821,
+            "device_fp": "Handset-Unknown-9f2",
+            "user_agent": "Mozilla/5.0 (Handset; MobileOS 13) Engine/537.36 Browser/119.0 Mobile",
+            "outcome": "challenge_passed",
+            "two_fa_used": 1,
+            "session_id": "sess-takeover",
+            "ip_type": "datacenter",
+            "ip_asn": "AS64499 Hesktide",
+            "ip_reputation": 20,
+            "device_first_seen_at": "2026-05-25T10:07:00-05:00",
+            "device_trust": "new",
+            "auth_method": "password+otp",
+            "challenge_reason": None,
+        }
+    ]
+    event = {
+        "account_id": "gen-acct-priya",
+        "payee_id": None,
+        "field": None,
+        "old_value": None,
+        "new_value": None,
+        "session_id": "sess-takeover",
+        "is_fraud": 1,
+    }
+    assert _query(tmp_path, f"SELECT * FROM account_events {session}") == [
+        event
+        | {
+            "id": "gen-ae-40934",
+            "timestamp": "2026-05-25T10:14:00-05:00",
+            "kind": "profile_change",
+            "field": "email",
+            "old_value": "priya.patel@tealmoor.example",
+            "new_value": "p.patel.recovery@sentrypine.example",
+        },
+        event
+        | {
+            "id": "gen-ae-40943",
+            "timestamp": "2026-05-25T10:23:00-05:00",
+            "kind": "payee_add",
+            "payee_id": "gen-payee-daniel_reyes",
+        },
+    ]
+    wire = {
+        "account_id": "gen-acct-priya",
+        "payee_id": "gen-payee-daniel_reyes",
+        "rail": "wire",
+        "session_id": "sess-takeover",
+        "is_fraud": 1,
+    }
+    assert _query(tmp_path, f"SELECT * FROM transfers {session}") == [
+        wire
+        | {
+            "id": "gen-tr-40956",
+            "timestamp": "2026-05-25T10:36:00-05:00",
+            "amount": 4200.0,
+            "status": "sent",
+            "decline_reason": None,
+        },
+        wire
+        | {
+            "id": "gen-tr-40986",
+            "timestamp": "2026-05-25T11:06:00-05:00",
+            "amount": 3800.0,
+            "status": "blocked",
+            "decline_reason": "velocity_rule",
+        },
+    ]
+    assert _query(tmp_path, "SELECT * FROM payees WHERE id = 'gen-payee-daniel_reyes'") == [
+        {
+            "id": "gen-payee-daniel_reyes",
+            "account_id": "gen-acct-priya",
+            "name": "Daniel Reyes",
+            "bank_name": "First Newark Savings",
+            "account_ref_last4": "7702",
+            "risk_flag": "elevated_risk",
+            "first_seen_at": "2026-05-25T10:23:00-05:00",
+        }
+    ]
+
+
+def test_the_phish_note_ends_at_what_the_case_knows():
+    manifest = Path(__file__).resolve().parents[1] / "scenarios" / "priya-ato.scenario.json"
+    for annotations in (
+        SCENARIOS["priya-ato"].annotations,
+        json.loads(manifest.read_text(encoding="utf-8"))["annotations"],
+    ):
+        assert annotations[0]["note"].endswith("before the takeover login.")

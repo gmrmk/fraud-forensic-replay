@@ -123,6 +123,19 @@ function setup(clientX = 500, rectWidth = 1000, inset?: number) {
 // Tests
 // ---------------------------------------------------------------------------
 
+describe("useZoomGestures - reduced motion", () => {
+  it("steps to the new window at once, with no frame asked for", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduced-motion"), media: query }));
+    const { el, cleanup } = setup();
+    act(() => void el.dispatchEvent(makeWheelEvent(-1, 500)));
+    const { windowMin, windowMax } = usePlayhead.getState();
+    expect(windowMax - windowMin).toBeCloseTo(8_800, 0);
+    expect(rafQueue).toHaveLength(0);
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("useZoomGestures - scroll-in narrows the window", () => {
   it("a single scroll-in tick (deltaY < 0) sets a narrower target and moves the window toward it", () => {
     const { wheel, cleanup } = setup();

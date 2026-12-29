@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MatchBadge } from "./MatchBadge";
 
+// Seven other values, once each: 3 of 10 is under a third and more than twice any of them.
+const ONES = [1, 1, 1, 1, 1, 1, 1];
+
 // The badge's box is load-bearing: the Inspector's value cell is 19 px tall with overflow hidden,
 // so the hit area is the badge itself (no 24 px pseudo-element). Its padding, border and line
 // height set that box, in both tones. Before the plate the box was a 13.5 px line (1.5 of 9 px)
@@ -10,8 +13,8 @@ import { MatchBadge } from "./MatchBadge";
 describe("MatchBadge box", () => {
   // closes G5.
   it("is 13.5 px tall: a 9.5 px line, 1 px padding and 1 px border above and below, in both tones", () => {
-    for (const [count, baseline] of [[3, 0], [5, 3]] as const) {
-      const { unmount } = render(<MatchBadge field="mcc" value="5411" count={count} baseline={baseline} />);
+    for (const [count, others] of [[3, ONES], [5, [3, 3]]] as const) {
+      const { unmount } = render(<MatchBadge field="mcc" value="5411" count={count} others={others} />);
       const btn = screen.getByRole("button");
       const tone = btn.dataset.tone;
       expect(btn.style.lineHeight, `${tone} lineHeight`).toBe("9.5px");
@@ -30,8 +33,8 @@ describe("MatchBadge box", () => {
   });
 
   it("keeps 3 px of room at each side of the count, in both tones", () => {
-    for (const [count, baseline] of [[3, 0], [5, 3]] as const) {
-      const { unmount } = render(<MatchBadge field="mcc" value="5411" count={count} baseline={baseline} />);
+    for (const [count, others] of [[3, ONES], [5, [3, 3]]] as const) {
+      const { unmount } = render(<MatchBadge field="mcc" value="5411" count={count} others={others} />);
       const btn = screen.getByRole("button");
       expect(btn.style.paddingLeft, `${btn.dataset.tone} paddingLeft`).toBe("3px");
       expect(btn.style.paddingRight, `${btn.dataset.tone} paddingRight`).toBe("3px");

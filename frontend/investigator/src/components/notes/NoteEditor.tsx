@@ -14,13 +14,15 @@ import { COMMANDS } from "./editor-commands";
 import type { RefusalCode } from "./editor-guard";
 import { snapshotOf, type EditorHandle, type EditorSnapshot } from "./editor-snapshot";
 import { createNoteState } from "./editor-state";
-import { TEXT_NAME } from "../../lib/tooltip-words/notes";
+import { HINT, TEXT_NAME } from "../../lib/tooltip-words/notes";
 
 interface Props {
   /** The body to start from, checked on the way in. */
   initialBody: unknown;
   /** Whether the view takes focus when it mounts. */
   autoFocus: boolean;
+  /** In a card: the field starts at two lines and grows with the words, and the card's body scrolls. */
+  grows?: boolean;
   handleRef: MutableRefObject<EditorHandle | null>;
   onChange: (s: EditorSnapshot) => void;
   onRefuse: (code: RefusalCode) => void;
@@ -31,12 +33,14 @@ interface Props {
 
 const HOST =
   "rounded-sm border border-panel-border-strong bg-[rgb(var(--panel-floor)/0.6)] px-1.5 py-1 font-mono text-[10px] leading-[14px] text-text " +
-  "focus-within:ring-1 focus-within:ring-signal max-h-[180px] min-h-[84px] overflow-y-auto " +
-  "[&_.ProseMirror]:min-h-[76px] [&_.ProseMirror]:outline-none [&_.ProseMirror]:whitespace-pre-wrap [&_.ProseMirror]:break-words " +
+  "focus-within:ring-1 focus-within:ring-signal " +
+  "[&_.ProseMirror]:outline-none [&_.ProseMirror]:whitespace-pre-wrap [&_.ProseMirror]:break-words " +
   "[&_p]:my-0 [&_ul]:my-0.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 " +
-  "[&_blockquote]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-panel-border-strong [&_blockquote]:pl-2 [&_blockquote]:text-muted";
+  "[&_blockquote]:my-0.5 [&_blockquote]:pl-4 [&_blockquote]:text-muted";
+const FIXED = "max-h-[180px] min-h-[84px] overflow-y-auto [&_.ProseMirror]:min-h-[76px]";
+const GROWS = "[&_.ProseMirror]:min-h-[28px]";
 
-export function NoteEditor({ initialBody, autoFocus, handleRef, onChange, onRefuse, onSave, onBlur }: Props) {
+export function NoteEditor({ initialBody, autoFocus, grows = false, handleRef, onChange, onRefuse, onSave, onBlur }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   // The latest callbacks, read by the view's long-lived handlers (set after each render).
   const cb = useRef({ onChange, onRefuse, onSave, onBlur });
@@ -55,7 +59,15 @@ export function NoteEditor({ initialBody, autoFocus, handleRef, onChange, onRefu
       }),
       // spellcheck off: a browser may send the text of a spell-checked field to a spell service,
       // and the text here has not yet been judged by the card number guard.
-      attributes: { role: "textbox", "aria-multiline": "true", "aria-label": TEXT_NAME, spellcheck: "false" },
+      attributes: {
+        role: "textbox", "aria-multiline": "true", "aria-label": TEXT_NAME, spellcheck: "false",
+        // A card has no hint lines in sight, so the field itself tells them.
+        // The words of the field's tooltip, on the field itself for a screen reader.
+        "aria-description": (grows ? HINT.lines : HINT.field).join(" "),
+      },
+      // In a card the line being written stays clear of the foot: a window whose name takes three
+      // lines reaches a little past the screen's foot, and the field has no scroll box of its own.
+      ...(grows ? { scrollThreshold: 24, scrollMargin: 24 } : {}),
       dispatchTransaction(tr) {
         const prev = view.state;
         const next = prev.apply(tr);
@@ -89,5 +101,5 @@ export function NoteEditor({ initialBody, autoFocus, handleRef, onChange, onRefu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return <div ref={host} data-note-editor className={HOST} />;
+  return <div ref={host} data-note-editor className={`${HOST} ${grows ? GROWS : FIXED}`} />;
 }

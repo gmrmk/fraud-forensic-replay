@@ -6,7 +6,7 @@
 // view.h - 8); then each axis is clamped into [8, view - size - 8], and the near edge wins when the
 // menu is larger than the view.
 import { describe, expect, it } from "vitest";
-import { MENU_EDGE, MENU_GAP, placeMenu } from "./place";
+import { MENU_EDGE, MENU_GAP, placeMenu, keepPlace } from "./place";
 
 const SIZE = { w: 208, h: 120 };
 const VIEW = { w: 1440, h: 900 };
@@ -85,5 +85,17 @@ describe("placeMenu clamps 8 px inside the view", () => {
     const BIG = { w: 416, h: 240 };
     expect(placeMenu(BIG, VIEW, onTick(1300, 500))).toEqual({ left: 896, top: 257, side: "left" });
     expect(placeMenu(BIG, VIEW, onTick(600, 500))).toEqual({ left: 600, top: 257, side: "right" });
+  });
+});
+
+describe("keepPlace: a box that grows", () => {
+  const view = { w: 1000, h: 600 };
+  it("keeps its top and its left edge while there is room", () => {
+    expect(keepPlace({ left: 100, top: 200 }, { w: 280, h: 390 }, view)).toEqual({ left: 100, top: 200 });
+  });
+
+  it("moves up only when it would leave the window, and never past the top edge", () => {
+    expect(keepPlace({ left: 100, top: 200 }, { w: 280, h: 500 }, view)).toEqual({ left: 100, top: 92 });
+    expect(keepPlace({ left: 900, top: 200 }, { w: 280, h: 900 }, view)).toEqual({ left: 712, top: 8 });
   });
 });

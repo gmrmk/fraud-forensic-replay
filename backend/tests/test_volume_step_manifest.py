@@ -30,11 +30,10 @@ MANIFEST = SCENARIOS / "volume-step.scenario.json"
 PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
 MAGNITUDES = {"usage_day": "requests", "failed_call_day": "failed_calls"}
 PLACED = ["org", "signin", "decision"]  # the nodes that declare coords
-MIDDOT = chr(0xB7)  # the one character the templates join their parts with
 SIGNIN_SECTIONS = [
     {
         "id": "sign-in",
-        "label": "Sign-in",
+        "label": "Login",
         "fields": ["workspace_id", "outcome", "method", "client", "timestamp"],
     },
     {"id": "address", "label": "Address", "fields": ["network_id", "ip", "city", "country"]},
@@ -67,7 +66,7 @@ def client():
 
 def test_the_manifest_declares_eight_file_backed_kinds_and_nothing_that_detects(manifest, raw):
     assert manifest.id == "volume-step"
-    assert manifest.label == "Platform · daily volume and failed calls"
+    assert manifest.label == "Platform, daily volume and failed calls"
     assert manifest.kinds == list(sv.KINDS)
     assert all(n["source"] == "json" for n in manifest.nodes)
     assert manifest.db_path.exists() and manifest.db_path.name == "volume-step.db"
@@ -91,12 +90,12 @@ def test_only_org_signin_and_decision_declare_a_place_and_their_rows_hold_number
 def test_the_signin_node_sits_before_the_decision_and_draws_two_sections(manifest):
     node = manifest._node("signin")
     assert [n["kind"] for n in manifest.nodes][-2:] == ["signin", "decision"]
-    assert node["label"] == "Sign-in" and node["palette"] == "#ff9bd2"
+    assert node["label"] == "Login" and node["palette"] == "#ff9bd2"
     assert node["file"] == "data/volume-step/signin.json"
     assert node["sections"] == SIGNIN_SECTIONS
     assert node["pivotable"] == ["workspace_id", "network_id"]
-    assert node["primary"] == f"${{outcome}} {MIDDOT} ${{workspace_id}}"
-    assert node["secondary"] == f"${{network_id}} {MIDDOT} ${{city}}"
+    assert node["primary"] == "${outcome}, ${workspace_id}"
+    assert node["secondary"] == "${network_id}, ${city}"
     assert "filter" not in node, "only key-many-networks declares a filter"
     palettes = [n["palette"] for n in manifest.nodes]
     assert len(set(palettes)) == len(palettes)
@@ -198,7 +197,7 @@ def test_the_decision_node_declares_its_mapping_and_the_row_carries_the_fields(m
 def test_the_pack_serves_its_rows_through_the_api(client, pack):
     assert client.post("/api/scenario/select", json={"id": "volume-step"}).status_code == 200
     served = client.get("/api/scenario").json()
-    assert served["label"] == "Platform · daily volume and failed calls"
+    assert served["label"] == "Platform, daily volume and failed calls"
     assert served["home"]["zoom"] == 3.5
     for kind in sv.KINDS:
         assert client.get("/api/entities", params={"kind": kind}).json() == pack[kind]

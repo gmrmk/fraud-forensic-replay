@@ -1,41 +1,30 @@
 import { useMemo } from "react";
 import { InspectorSection } from "./InspectorSection";
 import { InspectorField } from "./InspectorField";
+import { useStamp } from "../../hooks/useMoment";
+import { useSchema } from "../../store/schema";
+import { codeWords, plainCase } from "../../lib/plain-case";
 import {
   haversineMiles,
   timeDeltaMs,
   formatTimeDelta,
-  formatTs,
   computeBaseline,
 } from "../../lib/entities";
-import { MatchBadge } from "../match/MatchBadge";
 import { FieldMatchBadge } from "../match/FieldMatchBadge";
 import { toMgrs } from "../../lib/geo/mgrs";
-import { matchBaseline, relatedEntities } from "../../lib/matches";
-import type { LoginEvent, Transaction } from "../../types";
+import { cardWords, type Transaction } from "../../types";
+import { isDeclined } from "../../lib/declined";
+import { usd } from "../../lib/time-words";
+import { MoneyText } from "../MoneyText";
+import { RecordRows } from "./RecordRefValue";
+import { modelWords } from "../../lib/tooltip-words/inspector";
+import { tip } from "../ui/Tip";
 
 interface Props {
   tx: Transaction;
   transactions: Transaction[];
-  logins: LoginEvent[];
-}
-
-const HOU_TZ = "America/Chicago";
-
-/** Median match-count across every OTHER distinct value of `field` in
- *  `transactions` - the same "typical size of a peer group" idea as
- *  lib/matches.ts's sessionMatchStats (lib/matches.ts's matchBaseline does the
- *  walk), for the 7 transaction-side pivotable fields here. Feeding this (rather than a
- *  hardcoded 0) into MatchBadge lets its existing tone rule work as
- *  designed: baseline=0 means "no established norm exists", which is
- *  false for a common merchant/MCC/acquirer/etc and was forcing every
- *  benign field into the red "signature anomaly" tone. */
-function fieldBaseline(
-  transactions: Transaction[],
-  field: "merchant_name" | "mcc" | "merchant_country" | "pos_entry_mode" | "acquirer" | "auth_source" | "card_id",
-  ownValue: string
-): number {
-  return matchBaseline(field, ownValue, { transactions, logins: [], places: [] });
+  /** The record a Travel section above this body starts from. */
+  travelFromId?: string;
 }
 
 /** Scorecard raw score at the precision ml_anomaly's Decision shows (3dp). The
@@ -45,7 +34,10 @@ function formatModelScore(score: number): string {
   return score < 0.001 ? "<0.001" : score.toFixed(3);
 }
 
-export function AuthInspector({ tx, transactions, logins }: Props) {
+export function AuthInspector({ tx, transactions, travelFromId }: Props) {
+  const stamp = useStamp();
+  // A category gets a count where the story lists it: in a story that does not, it says what the MCC says.
+  const byCategory = useSchema((s) => s.nodeFor("auth")?.pivotable?.includes("category"));
   // Find the chronologically-preceding transaction on the same card.
   const prior = useMemo(() => {
     const sorted = transactions
@@ -59,15 +51,15 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
     return last;
   }, [tx, transactions]);
 
-  // 5 most recent at the same merchant - analyst sees the history with
-  // this place at a glance.
+  // The history at this merchant, newest first.
   const recentAtMerchant = useMemo(() => {
     return transactions
       .filter((t) => t.merchant_name === tx.merchant_name && t.id !== tx.id)
-      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-      .slice(0, 5);
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   }, [tx, transactions]);
 
+  // When Travel starts from the previous swipe, it already gives the time and the distance since it.
+  const inTravel = prior !== undefined && prior.id === travelFromId;
   const priorDistance = prior
     ? haversineMiles(
         [prior.merchant_lat, prior.merchant_lng],
@@ -84,31 +76,9 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
     [transactions, tx]
   );
 
-  const pivotCounts = useMemo(() => {
-    const ctx = { transactions, logins, places: [] };
-    return {
-      merchant_name: relatedEntities("merchant_name", tx.merchant_name, ctx).length,
-      mcc: relatedEntities("mcc", tx.mcc, ctx).length,
-      merchant_country: relatedEntities("merchant_country", tx.merchant_country, ctx).length,
-      pos_entry_mode: relatedEntities("pos_entry_mode", tx.pos_entry_mode, ctx).length,
-      acquirer: relatedEntities("acquirer", tx.acquirer, ctx).length,
-      auth_source: relatedEntities("auth_source", tx.auth_source, ctx).length,
-      card_id: relatedEntities("card_id", tx.card_id, ctx).length,
-    };
-  }, [tx, transactions, logins]);
-
-  const pivotBaselines = useMemo(
-    () => ({
-      merchant_name: fieldBaseline(transactions, "merchant_name", tx.merchant_name),
-      mcc: fieldBaseline(transactions, "mcc", tx.mcc),
-      merchant_country: fieldBaseline(transactions, "merchant_country", tx.merchant_country),
-      pos_entry_mode: fieldBaseline(transactions, "pos_entry_mode", tx.pos_entry_mode),
-      acquirer: fieldBaseline(transactions, "acquirer", tx.acquirer),
-      auth_source: fieldBaseline(transactions, "auth_source", tx.auth_source),
-      card_id: fieldBaseline(transactions, "card_id", tx.card_id),
-    }),
-    [tx, transactions]
-  );
+  // A stored 0 means that no score was given, so it is not a number to print.
+  const scored = tx.risk_score > 0;
+  const modelled = tx.ml_score != null && tx.ml_percentile != null;
 
   return (
     <>
@@ -116,20 +86,19 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="Amount"
           field="amount"
-          value={`$${tx.amount.toFixed(2)}`}
+          value={<MoneyText text={usd(tx.amount)} row={tx} />}
           valueClass="text-[color:var(--r1-on-inspector)]"
         />
         <InspectorField
           label="Merchant"
           field="merchant_name"
+          match={{ field: "merchant_name", value: tx.merchant_name }}
           value={
             <>
               <span className="text-text">{tx.merchant_name}</span>
-              <MatchBadge
+              <FieldMatchBadge
                 field="merchant_name"
                 value={tx.merchant_name}
-                count={pivotCounts.merchant_name}
-                baseline={pivotBaselines.merchant_name}
               />
             </>
           }
@@ -142,24 +111,28 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="MCC"
           field="mcc"
+          match={{ field: "mcc", value: tx.mcc }}
           value={
             <>
               <span className="text-text">{tx.mcc}</span>
-              <MatchBadge
+              <FieldMatchBadge
                 field="mcc"
                 value={tx.mcc}
-                count={pivotCounts.mcc}
-                baseline={pivotBaselines.mcc}
               />
-              <span className="text-text"> · {tx.category}</span>
+              {tx.category && (
+                <>
+                  <span className="text-text">, {codeWords(tx.category)}</span>
+                  {byCategory && <FieldMatchBadge field="category" value={tx.category} />}
+                </>
+              )}
             </>
           }
         />
       </InspectorSection>
 
       <InspectorSection title="Timing">
-        <InspectorField label="Posted" field="timestamp" value={formatTs(tx.timestamp)} />
-        {priorTimeMs !== null && (
+        <InspectorField label="Time" field="timestamp" value={stamp(tx.timestamp)} />
+        {priorTimeMs !== null && !inTravel && (
           <InspectorField
             label="Δ Prior Auth"
             field="derived_prior_auth"
@@ -178,19 +151,18 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="Country"
           field="merchant_country"
+          match={{ field: "merchant_country", value: tx.merchant_country }}
           value={
             <>
               <span className="text-text">{tx.merchant_country}</span>
-              <MatchBadge
+              <FieldMatchBadge
                 field="merchant_country"
                 value={tx.merchant_country}
-                count={pivotCounts.merchant_country}
-                baseline={pivotBaselines.merchant_country}
               />
             </>
           }
         />
-        {priorDistance !== null && (
+        {priorDistance !== null && !inTravel && (
           <InspectorField
             label="Δ Prior Geo"
             field="derived_prior_geo"
@@ -203,21 +175,20 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="Response"
           field="auth_response_code"
-          value={`${tx.auth_response_code} · ${tx.auth_response_code === "00" ? "approved" : "declined"}`}
+          value={[tx.auth_response_code, isDeclined(tx) ? "declined" : "approved"].filter(Boolean).join(", ")}
         />
         <InspectorField
           label="POS Entry"
           field="pos_entry_mode"
+          match={{ field: "pos_entry_mode", value: tx.pos_entry_mode }}
           value={
             <>
-              <span className="text-text">
-                {tx.pos_entry_mode.replace(/_/g, " ")}
+              <span className={tx.is_fraud && tx.pos_entry_mode === "chip_fallback_swipe" ? "text-[color:var(--alarm-on-inspector)]" : "text-text"}>
+                {codeWords(tx.pos_entry_mode)}
               </span>
-              <MatchBadge
+              <FieldMatchBadge
                 field="pos_entry_mode"
                 value={tx.pos_entry_mode}
-                count={pivotCounts.pos_entry_mode}
-                baseline={pivotBaselines.pos_entry_mode}
               />
             </>
           }
@@ -226,13 +197,13 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="Terminal"
           field="terminal_id"
+          match={{ field: "terminal_id", value: tx.terminal_id }}
           value={
             <>
               <span className="text-text">{tx.terminal_id}</span>
               <FieldMatchBadge
                 field="terminal_id"
                 value={tx.terminal_id}
-                context={{ transactions, logins, places: [] }}
               />
             </>
           }
@@ -240,14 +211,13 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="Acquirer"
           field="acquirer"
+          match={{ field: "acquirer", value: tx.acquirer }}
           value={
             <>
               <span className="text-text">{tx.acquirer}</span>
-              <MatchBadge
+              <FieldMatchBadge
                 field="acquirer"
                 value={tx.acquirer}
-                count={pivotCounts.acquirer}
-                baseline={pivotBaselines.acquirer}
               />
             </>
           }
@@ -255,89 +225,76 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
         <InspectorField
           label="Source"
           field="auth_source"
+          match={{ field: "auth_source", value: tx.auth_source }}
           value={
             <>
-              <span className="text-text">{tx.auth_source.toUpperCase()}</span>
-              <MatchBadge
+              <span className="text-text">{plainCase(tx.auth_source.toUpperCase())}</span>
+              <FieldMatchBadge
                 field="auth_source"
                 value={tx.auth_source}
-                count={pivotCounts.auth_source}
-                baseline={pivotBaselines.auth_source}
               />
             </>
           }
         />
         {!tx.is_card_present && (
-          <InspectorField label="3DS" field="is_3ds" value={tx.is_3ds ? "Yes" : "No"} />
+          <InspectorField label="3DS" field="is_3ds" value={tx.is_3ds ? "Yes" : "No"} valueClass={tx.is_fraud && !tx.is_3ds ? "text-[color:var(--alarm-on-inspector)]" : "text-text"} />
         )}
         <InspectorField label="Currency" field="currency" value={tx.currency} />
       </InspectorSection>
 
-      <InspectorSection
-        title="Risk"
-        trailing={
-          <span
-            className={`font-mono text-[10px] ${
-              tx.risk_score >= 700
-                ? "text-[color:var(--alarm-on-inspector)]"
-                : tx.risk_score >= 400
-                ? "text-[color:var(--r3-on-inspector)]"
-                : "text-[color:var(--r1-on-inspector)]"
-            }`}
-          >
-            {tx.risk_score} / 1000
-          </span>
-        }
-      >
-        <InspectorField
-          label="Score"
-          field="risk_score"
-          value={tx.risk_score}
-          valueClass={
-            tx.risk_score >= 700
-              ? "text-[color:var(--alarm-on-inspector)]"
-              : tx.risk_score >= 400
-              ? "text-[color:var(--r3-on-inspector)]"
-              : "text-text"
-          }
-        />
-        {/* The scorecard's own number, a separate provenance from the seeded Score
-            above. Rank + raw score only: calibration is untested, so no "% fraud". */}
-        {tx.ml_score != null && tx.ml_percentile != null && (
-          <InspectorField
-            label="Model"
-            field="ml_score"
-            value={`${tx.ml_percentile.toFixed(1)} pct · score ${formatModelScore(tx.ml_score)}`}
-          />
-        )}
-        {tx.ml_score != null && tx.ml_percentile != null && tx.ml_model_version && (
-          <InspectorField
-            label="Model Version"
-            field="ml_model_version"
-            // The record's version alone: with the model's fixed name before it the value
-            // wrapped onto a second line in the 260 px panel.
-            value={tx.ml_model_version}
-          />
-        )}
-      </InspectorSection>
+      {(scored || modelled) && (
+        <InspectorSection title="Risk">
+          {scored && (
+            <InspectorField
+              label="Score"
+              field="risk_score"
+              value={`${tx.risk_score} of 1000`}
+              valueClass={
+                tx.risk_score >= 700
+                  ? "text-[color:var(--alarm-on-inspector)]"
+                  : tx.risk_score >= 400
+                  ? "text-[color:var(--r3-on-inspector)]"
+                  : "text-text"
+              }
+            />
+          )}
+          {/* The scorecard's own number, a separate provenance from the seeded Score
+              above. A rank, not "% fraud": calibration is untested. The tooltip takes focus so that
+              the keyboard and a touch reach it too. */}
+          {tx.ml_score != null && tx.ml_percentile != null && (
+            <InspectorField
+              label="Model"
+              field="ml_score"
+              value={
+                <span
+                  tabIndex={0}
+                  className="focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  {...tip(modelWords(formatModelScore(tx.ml_score), tx.ml_model_version))}
+                >
+                  {`${tx.ml_percentile.toFixed(1)} pct`}
+                </span>
+              }
+            />
+          )}
+        </InspectorSection>
+      )}
 
       <InspectorSection title="Card">
         <InspectorField
           label="PAN"
           field="card_id"
+          match={{ field: "card_id", value: tx.card_id }}
           value={
             <>
-              <span className="text-text">{`····${tx.card_id.slice(-4)}`}</span>
-              <MatchBadge
+              <span className="text-text">{cardWords(tx, "····")}</span>
+              <FieldMatchBadge
                 field="card_id"
                 value={tx.card_id}
-                count={pivotCounts.card_id}
-                baseline={pivotBaselines.card_id}
               />
             </>
           }
         />
-        <InspectorField label="Balance" field="balance_after" value={`$${tx.balance_after.toFixed(2)}`} />
+        <InspectorField label="Balance" field="balance_after" value={usd(tx.balance_after)} />
       </InspectorSection>
 
       {baseline.avgDailyAuths > 0 && (
@@ -345,7 +302,7 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
           <InspectorField
             label="Average spend a day"
             field="derived_avg_daily_spend"
-            value={`$${baseline.avgDailySpend.toFixed(2)}`}
+            value={usd(baseline.avgDailySpend)}
           />
           <InspectorField
             label="Average authorizations a day"
@@ -372,29 +329,14 @@ export function AuthInspector({ tx, transactions, logins }: Props) {
       )}
 
       {recentAtMerchant.length > 0 && (
-        <InspectorSection
-          title="At this merchant"
-          trailing={
-            <span className="font-mono text-[9px] text-muted">
-              {recentAtMerchant.length}
-            </span>
-          }
-        >
-          {recentAtMerchant.map((t) => (
-            <div
-              key={t.id}
-              className="py-0.5 flex items-baseline justify-between font-mono text-[10px]"
-            >
-              <span className="text-[color:var(--text-faint-on-inspector)] truncate">
-                {new Date(t.timestamp).toLocaleDateString("en-US", {
-                  timeZone: HOU_TZ,
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-              <span className="text-text">${t.amount.toFixed(2)}</span>
-            </div>
-          ))}
+        <InspectorSection title="At this merchant">
+          <RecordRows
+            key={tx.id}
+            rows={recentAtMerchant.map((t) => ({
+              match: t.is_fraud ? { kind: "fraud", tx: t } : { kind: "auth", tx: t },
+              end: <span className="text-text"><MoneyText text={usd(t.amount)} row={t} /></span>,
+            }))}
+          />
         </InspectorSection>
       )}
     </>

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import pytest
 from _rule_fixtures import _CT_RULE, _SK_RULE, _insert_tx
 
 import rules as rules_module
 from db import connect, init_db
+from rules.shared import _longest_gap
 
 
 def test_card_testing_fires_on_a_small_cnp_burst(tmp_path):
@@ -32,8 +34,8 @@ def test_card_testing_fires_on_a_small_cnp_burst(tmp_path):
     assert d.decision == "FLAG"
     assert d.trigger_entity_ids == ["p1", "p2", "p3"]
     assert 0.0 <= d.severity <= 1.0
-    count = next(t for t in d.thresholds if t["label"] == "Probe count")
-    assert count["breached"] is True
+    count = next(t for t in d.thresholds if t["label"] == "Small online charges")
+    assert (count["actual"], count["bound"]) == ("3", "2 or more")
 
 
 def test_card_testing_ignores_isolated_small_cnp(tmp_path):
@@ -102,8 +104,8 @@ def test_skimmer_signature_fires_on_a_fallback_run(tmp_path):
     assert d.verdict == "SKIMMER SIGNATURE"
     assert d.decision == "REVIEW"
     assert d.trigger_entity_ids == ["f1", "f2", "f3", "f4"]
-    run = next(t for t in d.thresholds if t["label"] == "Fallback run")
-    assert run["breached"] is True
+    run = next(t for t in d.thresholds if t["label"] == "Stripe swipes in a row")
+    assert (run["actual"], run["bound"]) == ("4", "3 or more")
 
 
 def test_skimmer_signature_ignores_isolated_fallbacks(tmp_path):
@@ -148,3 +150,9 @@ def test_skimmer_signature_requires_a_chip_baseline(tmp_path):
         assert rules_module._eval_skimmer_signature(conn, _SK_RULE) == []
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize("minutes", [("00", "01", "05"), ("00", "04", "05")])
+def test_longest_gap_prints_the_longest_wait_wherever_it_falls(minutes):
+    run = [{"timestamp": f"2026-05-21T09:{m}:00-05:00"} for m in minutes]
+    assert _longest_gap(run) == "4 min"

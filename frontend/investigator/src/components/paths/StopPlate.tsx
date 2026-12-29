@@ -1,49 +1,51 @@
 /**
- * The square plate of one stop of the investigator's path: the stop's number (or the numbers of a plate
- * that stands for several, joined by the middle dot), led by the lens on the path's first drawn plate.
- * One markup for both surfaces: the globe's plate (mono 9 px, 13 px high) and the Timeline's (mono 8 px,
- * 11 px high). Drawn with square corners on the neutral plate ground the marks use, with a 1 px ink border.
+ * The plate of the investigator's path that reads the numbers of several stops: a pill of the height of a
+ * stop's circle (StopDisc), 16 px on the track and 20 px over the chart by day.
  *
  * What this file does not do: it holds no state, reads no store, makes no tooltip and takes no press
- * (the marker or the button around it does), and sets no size above 9 px.
+ * (the button around it does).
  */
 import { PLATE as GROUND } from "../verdict/tone-style";
-import { MarkGlyph } from "../marks/glyphs";
-import { PLATE } from "./path-geometry";
+import { DISC_GROUND } from "../../lib/marks/disc";
+import { TRACK_PLATE } from "./track-geometry";
 
 interface Props {
   /** What the plate reads: `plateLabel(nums)`. */
   label: string;
-  /** True on the plate with the path's lowest drawn number. */
-  lens: boolean;
-  size: "globe" | "timeline";
+  size: "timeline" | "day";
   /** The plate's own opacity (a path dimmed, a stop ahead of the playhead); full when absent. */
   opacity?: number;
+  /** The playhead has not reached its stops: a dashed edge, as their circles have. */
+  later?: boolean;
+  /** Pointed at, or selected: the second ring of the circles. */
+  on?: boolean;
 }
 
-export function StopPlate({ label, lens, size, opacity }: Props) {
-  const box = size === "globe" ? PLATE.globe : PLATE.timeline;
-  const height = size === "globe" ? PLATE.globe.height : PLATE.timeline.size;
-  const minWidth = size === "globe" ? PLATE.globe.minWidth : PLATE.timeline.size;
+/** The pill's height, its circle's own: on the track, and over the chart by day. */
+const PILL = { timeline: TRACK_PLATE.size, day: 20 } as const;
+
+export function StopPlate({ label, size, opacity, later = false, on = false }: Props) {
   return (
     <span
       data-stop-plate={size}
-      className={`flex items-center justify-center gap-[2px] font-mono font-semibold tabular-nums leading-none ${size === "globe" ? "text-[9px]" : "text-[8px]"}`}
+      data-later={later || undefined}
+      data-on={on || undefined}
+      className="flex items-center justify-center font-mono font-semibold tabular-nums leading-none whitespace-nowrap rounded-full text-[8px]"
       style={{
         background: GROUND,
         // Longhands, so the border reads back in a test environment that cannot split a shorthand holding a var().
-        borderWidth: 1,
-        borderStyle: "solid",
+        borderWidth: 1.5,
+        borderStyle: later ? "dashed" : "solid",
         borderColor: "var(--text)",
         color: "var(--text)",
-        height,
-        minWidth,
-        paddingInline: box.padX,
+        height: PILL[size],
+        minWidth: PILL[size],
+        paddingInline: TRACK_PLATE.pillPad,
+        boxShadow: `0 0 0 2px ${DISC_GROUND}${on ? ", 0 0 0 3.5px var(--text)" : ""}`,
         ...(opacity === undefined ? null : { opacity }),
       }}
     >
-      {lens ? <MarkGlyph name="lens" size={box.lens} /> : null}
-      <span>{label}</span>
+      {label}
     </span>
   );
 }

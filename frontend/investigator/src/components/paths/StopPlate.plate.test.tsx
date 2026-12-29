@@ -9,9 +9,9 @@ import { StopPlate } from "./StopPlate";
 vi.mock("../verdict/tone-style", async (orig) => ({ ...(await orig<object>()), PLATE: "#102030" }));
 
 describe("the stop plate is wired to the globe marks' plate ground", () => {
-  it("takes PLATE as its background on both surfaces", () => {
-    for (const size of ["globe", "timeline"] as const) {
-      const { container, unmount } = render(<StopPlate label="1" lens={false} size={size} />);
+  it("takes PLATE as its background in both sizes", () => {
+    for (const size of ["timeline", "day"] as const) {
+      const { container, unmount } = render(<StopPlate label="1" size={size} />);
       expect((container.firstElementChild as HTMLElement).style.background).toMatch(/#102030|rgb\(16, 32, 48\)/);
       unmount();
     }

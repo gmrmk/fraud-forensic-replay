@@ -15,8 +15,14 @@
  * until a slice it reads changes (no selector returns a new object).
  *
  * THE MOVE (D6). `moveSavedMarks` gives records the PASS or FAIL their linked notes saved, writing only
- * with `ifUnsettled`. Every node write (a press, a pin, a category, the move) runs in one line, so a
- * press is built from the store after an earlier move's answer is placed, never from a read made before.
+ * with `ifUnsettled`. Every write (a press, a pin, a category, a path, the move) and every load runs in
+ * one line, so the node a press sends is built from the store after an earlier move's answer is placed.
+ * Only the value the person wants is taken before that, at the press.
+ *
+ * ANOTHER WINDOW. A node and a path are written whole, so a press, a pin, a category, a new path and a
+ * change of a path first load what is stored. The list this page loaded earlier would write over what
+ * another window has stored since. A press and a pin still mean what this window showed: the wanted
+ * value is taken when the press is made, not when its turn in the line comes.
  *
  * What this file does not do: it never deletes a node (clearing writes the cleared node and keeps it),
  * it never writes a note, and it draws nothing.
@@ -43,6 +49,7 @@ import {
   recordKey,
   sameRecord,
   type CustomPath,
+  type Disposition,
   type PathFields,
   type RecordFacts,
   type RecordNode,
@@ -54,8 +61,9 @@ import { categoryExists, checkCategoryName, normalizeCategoryName, sameCategory 
 import { checkScenario } from "../lib/notes/schema";
 import { fail, ok, type Check, type Note, type NoteError, type NoteErrorCode } from "../lib/notes/types";
 import { overlaysOf } from "../lib/verdicts";
-import { PIN_WINS, useLayers } from "./layers";
-import { useNotesStore } from "./notes";
+import { useLayers } from "./layers";
+import { useNavigation } from "./navigation";
+import { makeLine, useNotesStore } from "./notes";
 import { usePivotData } from "./pivot-data";
 import { usePivotStore } from "./pivot";
 import { usePlayhead } from "./playhead";
@@ -71,23 +79,23 @@ export interface MarksState {
   paths: CustomPath[];
   /** The typed Fail categories, in the order they were added: one list shared by every story, so a change of story keeps it. */
   failCategories: string[];
-  /** Rows that arrived in a list and were refused. */
-  skipped: number;
   /** The last refusal: a fixed code and a path, never a value. */
   error: NoteError | null;
   setBacking(backing: MarksBacking | null): void;
   /** Loads a story's marks. Resolves the number of nodes kept. */
   load(scenario: string): Promise<Check<number>>;
-  /** Sets the disposition; a press on the held one clears it to none. Writes category null and settled true. */
+  /** Sets the disposition; a press on the one this window shows clears it to none. Writes settled true, and
+   *  category null unless the stored disposition is already the wanted one. */
   pressDisposition(record: RecordRef, d: SetDisposition): Promise<Check<RecordNode>>;
   /** Only while the disposition is FAIL. Writes settled true. */
   setCategory(record: RecordRef, category: string | null): Promise<Check<RecordNode>>;
-  /** Flips the pin and keeps `settled` as the node held it (false for a record with no row); the record's windows follow. */
+  /** Writes the opposite of the pin this window shows and keeps `settled` as the node held it (false for a record with no row); the record's windows follow. */
   togglePin(record: RecordRef): Promise<Check<RecordNode>>;
   addFailCategory(name: string): Promise<Check<string>>;
   /** The name defaults to `nextPathName(paths)`. */
   createPath(stops: RecordRef[], name?: string): Promise<Check<CustomPath>>;
-  updatePath(id: string, fields: PathFields): Promise<Check<CustomPath>>;
+  /** `change` gets the path as it is stored now, so what it does not set is kept. */
+  updatePath(id: string, change: (held: CustomPath) => PathFields): Promise<Check<CustomPath>>;
   removePath(id: string): Promise<Check<string>>;
   /**
    * D6: gives each record whose node is not yet settled the PASS or FAIL its linked notes saved (see
@@ -152,20 +160,92 @@ export function createMarksStore(backing: MarksBacking | null = null) {
     };
 
     /**
-     * One line for every node write: a press and the move of saved note marks never overlap. A press
+     * One line for every write and load: a press and the move of saved note marks never overlap. A press
      * builds the node it sends from the store, so one built before the move's answer is placed would send
      * the older disposition back (the backend writes a press as sent and keeps `settled` true), and the
-     * move would never write that record again. Each step reads the store when its turn comes. A step that
-     * throws does not stop the line.
+     * move would never write that record again. A list asked for before a write would likewise take the
+     * place of what was written. Each step builds what it sends from the store when its turn comes.
      */
-    let line: Promise<unknown> = Promise.resolve();
-    const inLine = <T>(step: () => Promise<T>): Promise<T> => {
-      const run = line.then(step, step);
-      line = run.then(
-        () => undefined,
-        () => undefined,
-      );
-      return run;
+    const inLine = makeLine();
+
+    /** What the presses still in the line will leave on each record, by record key. */
+    const pressed = new Map<string, { want: Disposition }>();
+    const pins = new Map<string, { want: boolean }>();
+
+    /**
+     * Puts a press in the line with the value the person wants. That value is taken now: a step ahead in
+     * the line can load what another window set, and a flip of that would undo it. A second quick press
+     * starts from the value of the one still waiting.
+     */
+    const pressInLine = <V, R>(waiting: Map<string, { want: V }>, record: RecordRef, held: V | undefined, turn: (shown: V | undefined) => V, step: (want: V) => Promise<R>): Promise<R> => {
+      const key = recordKey(record);
+      const mine = { want: turn(waiting.get(key)?.want ?? held) };
+      waiting.set(key, mine);
+      return inLine(() => step(mine.want)).finally(() => {
+        if (waiting.get(key) === mine) waiting.delete(key);
+      });
+    };
+
+    /** The load itself. A step in the line calls this one: it must not wait for its own line. */
+    const loadNow = async (scenario: string): Promise<Check<number>> => {
+      const s = checkScenario(scenario);
+      if (!s.ok) return refuseWith(s);
+      const b = needBacking();
+      if (!b) return refuse("backing_failed", "backing");
+      let reply: unknown;
+      try {
+        reply = await b.list(s.value);
+      } catch {
+        return refuse("backing_failed", "list");
+      }
+      if (!isRecord(reply) || !Array.isArray(reply.nodes) || !Array.isArray(reply.paths) || !Array.isArray(reply.failCategories)) {
+        return refuse("bad_reply", "list");
+      }
+
+      const nodes: RecordNode[] = [];
+      const records = new Set<string>();
+      for (const raw of reply.nodes) {
+        const n = checkNode(raw);
+        if (n.ok && n.value.scenario === s.value && !records.has(recordKey(n.value.record))) {
+          records.add(recordKey(n.value.record));
+          nodes.push(n.value);
+        }
+      }
+      nodes.sort((a, b2) => compareRecords(a.record, b2.record));
+
+      const paths: CustomPath[] = [];
+      const ids = new Set<string>();
+      const seqs = new Set<number>();
+      for (const raw of reply.paths) {
+        const p = checkPath(raw);
+        if (p.ok && p.value.scenario === s.value && !ids.has(p.value.id) && !seqs.has(p.value.seq)) {
+          ids.add(p.value.id);
+          seqs.add(p.value.seq);
+          paths.push(p.value);
+        }
+      }
+      paths.sort((a, b2) => a.seq - b2.seq);
+
+      const failCategories: string[] = [];
+      for (const raw of reply.failCategories) {
+        const c = checkCategoryName(raw);
+        if (c.ok && !categoryExists(failCategories, c.value)) failCategories.push(c.value);
+      }
+      set({ scenario: s.value, nodes, paths, failCategories, error: null });
+      // A record window holds a copy of its record's pin, and a load can bring a pin from another window.
+      const pivot = usePivotStore.getState();
+      for (const w of pivot.windows) {
+        if (w.kind !== "record") continue;
+        const pinned = nodeOf(nodes, w.record)?.pinned ?? false;
+        if (w.pinned !== pinned) pivot.setRecordPinned(w.record, pinned);
+      }
+      return ok(nodes.length);
+    };
+
+    /** Loads the held story again, at the start of a write. */
+    const reload = async (): Promise<Check<number>> => {
+      const scenario = get().scenario;
+      return scenario === null ? refuse("bad_scenario", "scenario") : loadNow(scenario);
     };
 
     /** The record, checked and written canonical. */
@@ -177,73 +257,30 @@ export function createMarksStore(backing: MarksBacking | null = null) {
       nodes: [],
       paths: [],
       failCategories: [],
-      skipped: 0,
       error: null,
 
       setBacking: (b) => set({ backing: b }),
 
-      load: async (scenario) => {
-        const s = checkScenario(scenario);
-        if (!s.ok) return refuseWith(s);
-        const b = needBacking();
-        if (!b) return refuse("backing_failed", "backing");
-        let reply: unknown;
-        try {
-          reply = await b.list(s.value);
-        } catch {
-          return refuse("backing_failed", "list");
-        }
-        if (!isRecord(reply) || !Array.isArray(reply.nodes) || !Array.isArray(reply.paths) || !Array.isArray(reply.failCategories)) {
-          return refuse("bad_reply", "list");
-        }
-        let skipped = typeof reply.skipped === "number" && Number.isSafeInteger(reply.skipped) && reply.skipped > 0 ? reply.skipped : 0;
+      load: (scenario) => inLine(() => loadNow(scenario)),
 
-        const nodes: RecordNode[] = [];
-        const records = new Set<string>();
-        for (const raw of reply.nodes) {
-          const n = checkNode(raw);
-          if (n.ok && n.value.scenario === s.value && !records.has(recordKey(n.value.record))) {
-            records.add(recordKey(n.value.record));
-            nodes.push(n.value);
-          } else skipped += 1;
-        }
-        nodes.sort((a, b2) => compareRecords(a.record, b2.record));
-
-        const paths: CustomPath[] = [];
-        const ids = new Set<string>();
-        const seqs = new Set<number>();
-        for (const raw of reply.paths) {
-          const p = checkPath(raw);
-          if (p.ok && p.value.scenario === s.value && !ids.has(p.value.id) && !seqs.has(p.value.seq)) {
-            ids.add(p.value.id);
-            seqs.add(p.value.seq);
-            paths.push(p.value);
-          } else skipped += 1;
-        }
-        paths.sort((a, b2) => a.seq - b2.seq);
-
-        const failCategories: string[] = [];
-        for (const raw of reply.failCategories) {
-          const c = checkCategoryName(raw);
-          if (c.ok && !categoryExists(failCategories, c.value)) failCategories.push(c.value);
-        }
-        set({ scenario: s.value, nodes, paths, failCategories, skipped, error: null });
-        return ok(nodes.length);
-      },
-
-      pressDisposition: (record, d) =>
-        inLine(async () => {
-          const r = recordOf(record);
-          if (!r.ok) return refuseWith(r);
+      pressDisposition: async (record, d) => {
+        const r = recordOf(record);
+        if (!r.ok) return refuseWith(r);
+        return pressInLine(pressed, r.value, current(r.value)?.disposition, (shown) => (shown === d ? "none" : d), async (want) => {
+          const fresh = await reload();
+          if (!fresh.ok) return fresh;
           const cur = current(r.value);
           if (!cur) return refuse("bad_scenario", "scenario");
-          return write({ ...cur, disposition: cur.disposition === d ? "none" : d, category: null, settled: true });
-        }),
+          return write({ ...cur, disposition: want, category: cur.disposition === want ? cur.category : null, settled: true });
+        });
+      },
 
       setCategory: (record, category) =>
         inLine(async () => {
           const r = recordOf(record);
           if (!r.ok) return refuseWith(r);
+          const fresh = await reload();
+          if (!fresh.ok) return fresh;
           const cur = current(r.value);
           if (!cur) return refuse("bad_scenario", "scenario");
           if (cur.disposition !== "fail") return refuse("bad_request", "disposition");
@@ -256,104 +293,115 @@ export function createMarksStore(backing: MarksBacking | null = null) {
           return write({ ...cur, category: name, settled: true });
         }),
 
-      togglePin: (record) =>
-        inLine(async () => {
-          const r = recordOf(record);
-          if (!r.ok) return refuseWith(r);
+      togglePin: async (record) => {
+        const r = recordOf(record);
+        if (!r.ok) return refuseWith(r);
+        return pressInLine(pins, r.value, current(r.value)?.pinned, (shown) => !shown, async (pinned) => {
+          const fresh = await reload();
+          if (!fresh.ok) return fresh;
           const cur = current(r.value);
           if (!cur) return refuse("bad_scenario", "scenario");
-          const done = await write({ ...cur, pinned: !cur.pinned });
+          const done = await write({ ...cur, pinned });
           if (done.ok) usePivotStore.getState().setRecordPinned(done.value.record, done.value.pinned);
           return done;
+        });
+      },
+
+      addFailCategory: (name) =>
+        inLine(async () => {
+          const st = get();
+          if (st.scenario === null) return refuse("bad_scenario", "scenario");
+          const c = checkCategoryName(normalizeCategoryName(typeof name === "string" ? name : ""), "category");
+          if (!c.ok) return refuseWith(c);
+          if (categoryExists(st.failCategories, c.value)) return refuse("category_exists", "category");
+          if (st.failCategories.length >= MARK_LIMITS.failCategories) return refuse("limit_reached", "failCategories");
+          const b = needBacking();
+          if (!b) return refuse("backing_failed", "backing");
+          let reply: unknown;
+          try {
+            reply = await b.addFailCategory(c.value);
+          } catch {
+            return refuse("backing_failed", "category");
+          }
+          const named = isRecord(reply) ? checkCategoryName(reply.name, "category") : fail("bad_reply", "category");
+          if (!named.ok || !sameCategory(named.value, c.value)) return refuse("bad_reply", "category");
+          const now = get().failCategories;
+          if (!categoryExists(now, named.value)) set({ failCategories: [...now, named.value] });
+          set({ error: null });
+          return ok(named.value);
         }),
 
-      addFailCategory: async (name) => {
-        const st = get();
-        if (st.scenario === null) return refuse("bad_scenario", "scenario");
-        const c = checkCategoryName(normalizeCategoryName(typeof name === "string" ? name : ""), "category");
-        if (!c.ok) return refuseWith(c);
-        if (categoryExists(st.failCategories, c.value)) return refuse("category_exists", "category");
-        if (st.failCategories.length >= MARK_LIMITS.failCategories) return refuse("limit_reached", "failCategories");
-        const b = needBacking();
-        if (!b) return refuse("backing_failed", "backing");
-        let reply: unknown;
-        try {
-          reply = await b.addFailCategory(c.value);
-        } catch {
-          return refuse("backing_failed", "category");
-        }
-        const named = isRecord(reply) ? checkCategoryName(reply.name, "category") : fail("bad_reply", "category");
-        if (!named.ok || !sameCategory(named.value, c.value)) return refuse("bad_reply", "category");
-        const now = get().failCategories;
-        if (!categoryExists(now, named.value)) set({ failCategories: [...now, named.value] });
-        set({ error: null });
-        return ok(named.value);
-      },
+      createPath: (stops, name) =>
+        inLine(async () => {
+          const fresh = await reload();
+          if (!fresh.ok) return fresh;
+          const st = get();
+          if (st.scenario === null) return refuse("bad_scenario", "scenario");
+          const draft = checkPathDraft({
+            scenario: st.scenario,
+            name: name === undefined ? nextPathName(st.paths) : normalizeCategoryName(typeof name === "string" ? name : ""),
+            stops,
+          });
+          if (!draft.ok) return refuseWith(draft);
+          if (st.paths.length >= MARK_LIMITS.pathsPerScenario) return refuse("limit_reached", "paths");
+          const b = needBacking();
+          if (!b) return refuse("backing_failed", "backing");
+          let reply: unknown;
+          try {
+            reply = await b.createPath(draft.value);
+          } catch {
+            return refuse("backing_failed", "create");
+          }
+          const p = checkPath(reply);
+          if (!p.ok) return refuse("bad_reply", p.where);
+          const held = get().paths;
+          const same =
+            p.value.scenario === get().scenario &&
+            p.value.name === draft.value.name &&
+            p.value.stops.length === draft.value.stops.length &&
+            p.value.stops.every((s, i) => sameRecord(s, draft.value.stops[i]));
+          if (!same || held.some((x) => x.id === p.value.id || x.seq === p.value.seq)) return refuse("bad_reply", "id");
+          set({ paths: [...held, p.value].sort((a, b2) => a.seq - b2.seq), error: null });
+          return ok(p.value);
+        }),
 
-      createPath: async (stops, name) => {
-        const st = get();
-        if (st.scenario === null) return refuse("bad_scenario", "scenario");
-        const draft = checkPathDraft({
-          scenario: st.scenario,
-          name: name === undefined ? nextPathName(st.paths) : normalizeCategoryName(typeof name === "string" ? name : ""),
-          stops,
-        });
-        if (!draft.ok) return refuseWith(draft);
-        if (st.paths.length >= MARK_LIMITS.pathsPerScenario) return refuse("limit_reached", "paths");
-        const b = needBacking();
-        if (!b) return refuse("backing_failed", "backing");
-        let reply: unknown;
-        try {
-          reply = await b.createPath(draft.value);
-        } catch {
-          return refuse("backing_failed", "create");
-        }
-        const p = checkPath(reply);
-        if (!p.ok) return refuse("bad_reply", p.where);
-        const held = get().paths;
-        const same =
-          p.value.scenario === get().scenario &&
-          p.value.name === draft.value.name &&
-          p.value.stops.length === draft.value.stops.length &&
-          p.value.stops.every((s, i) => sameRecord(s, draft.value.stops[i]));
-        if (!same || held.some((x) => x.id === p.value.id || x.seq === p.value.seq)) return refuse("bad_reply", "id");
-        set({ paths: [...held, p.value].sort((a, b2) => a.seq - b2.seq), error: null });
-        return ok(p.value);
-      },
+      updatePath: (id, change) =>
+        inLine(async () => {
+          const fresh = await reload();
+          if (!fresh.ok) return fresh;
+          const old = get().paths.find((x) => x.id === id);
+          if (!old) return refuse("not_found", "id");
+          const f = checkPathFields(change(old));
+          if (!f.ok) return refuseWith(f);
+          const b = needBacking();
+          if (!b) return refuse("backing_failed", "backing");
+          let reply: unknown;
+          try {
+            reply = await b.updatePath(id, f.value);
+          } catch {
+            return refuse("backing_failed", "update");
+          }
+          const p = checkPath(reply);
+          if (!p.ok) return refuse("bad_reply", p.where);
+          // The id, the story and the seq do not change on an update.
+          if (p.value.id !== id || p.value.scenario !== old.scenario || p.value.seq !== old.seq) return refuse("bad_reply", "id");
+          set({ paths: get().paths.map((x) => (x.id === id ? p.value : x)), error: null });
+          return ok(p.value);
+        }),
 
-      updatePath: async (id, fields) => {
-        const f = checkPathFields(fields);
-        if (!f.ok) return refuseWith(f);
-        const old = get().paths.find((x) => x.id === id);
-        if (!old) return refuse("not_found", "id");
-        const b = needBacking();
-        if (!b) return refuse("backing_failed", "backing");
-        let reply: unknown;
-        try {
-          reply = await b.updatePath(id, f.value);
-        } catch {
-          return refuse("backing_failed", "update");
-        }
-        const p = checkPath(reply);
-        if (!p.ok) return refuse("bad_reply", p.where);
-        // The id, the story and the seq do not change on an update.
-        if (p.value.id !== id || p.value.scenario !== old.scenario || p.value.seq !== old.seq) return refuse("bad_reply", "id");
-        set({ paths: get().paths.map((x) => (x.id === id ? p.value : x)), error: null });
-        return ok(p.value);
-      },
-
-      removePath: async (id) => {
-        if (!get().paths.some((x) => x.id === id)) return refuse("not_found", "id");
-        const b = needBacking();
-        if (!b) return refuse("backing_failed", "backing");
-        try {
-          await b.removePath(id);
-        } catch {
-          return refuse("backing_failed", "remove");
-        }
-        set({ paths: get().paths.filter((x) => x.id !== id), error: null });
-        return ok(id);
-      },
+      removePath: (id) =>
+        inLine(async () => {
+          if (!get().paths.some((x) => x.id === id)) return refuse("not_found", "id");
+          const b = needBacking();
+          if (!b) return refuse("backing_failed", "backing");
+          try {
+            await b.removePath(id);
+          } catch {
+            return refuse("backing_failed", "remove");
+          }
+          set({ paths: get().paths.filter((x) => x.id !== id), error: null });
+          return ok(id);
+        }),
 
       moveSavedMarks: (notes) =>
         inLine(async () => {
@@ -369,7 +417,7 @@ export function createMarksStore(backing: MarksBacking | null = null) {
           return ok(written);
         }),
 
-      clear: () => set({ scenario: null, nodes: [], paths: [], failCategories: [], skipped: 0, error: null }),
+      clear: () => set({ scenario: null, nodes: [], paths: [], failCategories: [], error: null }),
     };
   });
 }
@@ -379,17 +427,26 @@ export const useMarksStore = createMarksStore();
 
 /**
  * Opens (or raises) the record's own window, pinned when the record is pinned. The one opener: nobody
- * computes a spot of their own. Null with no story (the marks store's, else the notes store's).
+ * computes a spot of their own. The window stands beside the record's dot and hides with it, so the globe
+ * turns to a dot that is out of sight. Null with no story (the marks store's, else the notes store's).
  */
-export function openRecordWindow(record: RecordRef, lookup: RecordLookup, at?: { x: number; y: number }): string | null {
+export function openRecordWindow(
+  record: RecordRef,
+  lookup: RecordLookup,
+  at?: { x: number; y: number },
+  offset?: { dx: number; dy: number },
+): string | null {
   const marks = useMarksStore.getState();
   const scenario = marks.scenario ?? useNotesStore.getState().scenario;
   if (scenario === null) return null;
   const rec: RecordRef = { kind: canonicalKind(record.kind), id: record.id };
+  const lngLat = lookup(rec)?.lngLat ?? null;
+  if (lngLat !== null && usePivotStore.getState().pinRoom?.(lngLat).seen === false) useNavigation.getState().panTo(lngLat);
   return usePivotStore.getState().openRecord(rec, {
-    lngLat: lookup(rec)?.lngLat ?? null,
+    lngLat,
     pinned: nodeOf(marks.nodes, rec)?.pinned ?? false,
     at,
+    offset,
   });
 }
 
@@ -487,7 +544,7 @@ export function useShowInputs(): ShowInputs {
   const facts = useRecordFacts();
   const selected = useSelectedRecord();
   return useMemo(
-    () => showInputsOf({ showAuths, showLogins, showPlaces, pinWins: PIN_WINS, hiddenKinds, hiddenValues, yoursOn, yoursFacets }, schemaNodes, facts, selected),
+    () => showInputsOf({ showAuths, showLogins, showPlaces, pinWins: true, hiddenKinds, hiddenValues, yoursOn, yoursFacets }, schemaNodes, facts, selected),
     [showAuths, showLogins, showPlaces, hiddenKinds, hiddenValues, yoursOn, yoursFacets, schemaNodes, facts, selected],
   );
 }

@@ -48,7 +48,7 @@ def client():
 
 
 def test_the_manifest_declares_five_file_backed_kinds_and_two_rules(manifest):
-    assert manifest.id == "platform-access" and manifest.label == "Platform · key takeover"
+    assert manifest.id == "platform-access" and manifest.label == "Platform, key takeover"
     assert manifest.kinds == list(sp.KINDS)
     assert all(n["source"] == "json" for n in manifest.nodes)
     assert manifest.db_path.exists()
@@ -57,10 +57,6 @@ def test_the_manifest_declares_five_file_backed_kinds_and_two_rules(manifest):
         ("key-after-new-device", "change-after-new-device"),
         ("spend-burst", "magnitude-burst"),
     ]
-    for rule in manifest.raw["rules"]:
-        assert all(rule["sop"][k].strip() for k in ("what", "brief")), rule["id"]
-        # The why keeps its key; its kept words may be none (tests/test_rule_standing_text.py).
-        assert isinstance(rule["sop"]["why"], str), rule["id"]
 
 
 def test_the_files_are_the_generators_output(manifest):
@@ -164,7 +160,7 @@ def test_the_annotation_is_reported_context_placed_before_the_first_takeover(man
 def test_the_pack_serves_its_rows_through_the_api(client, pack):
     assert client.post("/api/scenario/select", json={"id": "platform-access"}).status_code == 200
     served = client.get("/api/scenario").json()
-    assert served["label"] == "Platform · key takeover" and served["home"]["zoom"] == 2
+    assert served["label"] == "Platform, key takeover" and served["home"]["zoom"] == 2
     for kind in sp.KINDS:
         assert client.get("/api/entities", params={"kind": kind}).json() == pack[kind]
     assert client.get("/api/entities", params={"kind": "auth"}).json() == []

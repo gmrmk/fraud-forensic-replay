@@ -16,7 +16,7 @@ import {
   useShowInputs,
   useYourMarks,
 } from "./marks";
-import { PIN_WINS, useLayers } from "./layers";
+import { useLayers } from "./layers";
 import { useNotesStore } from "./notes";
 import { usePivotData } from "./pivot-data";
 import { usePlayhead } from "./playhead";
@@ -121,10 +121,10 @@ describe("useShowInputs and useDrawInputs", () => {
     act(() => usePlayhead.setState({ playhead: 778 }));
     expect(result.current).toBe(s0);
   });
-  it("reads showPlaces and PIN_WINS", () => {
+  it("reads showPlaces, and the pin wins", () => {
     const { result } = renderHook(() => useShowInputs());
     expect(result.current.placesOn).toBe(false);
-    expect(result.current.pinWins).toBe(PIN_WINS);
+    expect(result.current.pinWins).toBe(true);
     act(() => useLayers.setState({ showPlaces: true }));
     expect(result.current.placesOn).toBe(true);
   });

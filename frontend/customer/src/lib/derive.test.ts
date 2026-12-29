@@ -48,7 +48,7 @@ describe("fraudAlerted", () => {
 // Houston-located, card-not-present), then four card-present charges in Lagos.
 describe("lagosAlert", () => {
   const hou = { merchant_lat: 29.777, merchant_lng: -95.546 };
-  const lag = { merchant_lat: 6.5364, merchant_lng: 3.3972, merchant_country: "NG", is_fraud: 1 };
+  const lag = { merchant_lat: 6.4463, merchant_lng: 3.4797, merchant_country: "NG", is_fraud: 1 };
   const marcus: Transaction[] = [
     tx("grocery", "2026-05-26T22:00:00-05:00", hou),
     tx("t1", "2026-05-21T09:14:00-05:00", { ...hou, is_fraud: 1, is_card_present: 0 }),
@@ -56,8 +56,8 @@ describe("lagosAlert", () => {
     tx("t3", "2026-05-21T09:17:00-05:00", { ...hou, is_fraud: 1, is_card_present: 0 }),
     tx("atm1", "2026-05-27T07:41:00-05:00", lag),
     tx("atm2", "2026-05-27T07:42:00-05:00", lag),
-    tx("mall", "2026-05-27T07:45:00-05:00", { ...lag, merchant_lat: 6.5324, merchant_lng: 3.4012 }),
-    tx("market", "2026-05-27T07:49:00-05:00", { ...lag, merchant_lat: 6.5384, merchant_lng: 3.4042 }),
+    tx("mall", "2026-05-27T07:45:00-05:00", { ...lag, merchant_lat: 6.4423, merchant_lng: 3.4812 }),
+    tx("market", "2026-05-27T07:49:00-05:00", { ...lag, merchant_lat: 6.4483, merchant_lng: 3.4842 }),
   ];
   it("stays silent while only the Houston card-testing charges are visible", () => {
     expect(lagosAlert(visibleTxns(marcus, Date.parse("2026-05-26T23:00:00-05:00")))).toBeNull();
@@ -65,17 +65,17 @@ describe("lagosAlert", () => {
   it("counts only the card-present charges in Lagos, not the online micro-charges", () => {
     expect(lagosAlert(visibleTxns(marcus, Date.parse("2026-05-27T08:00:00-05:00")))?.count).toBe(4);
   });
-  it("measures from the last domestic swipe the way the investigator does (6,526 mi, 9h 41m)", () => {
+  it("measures from the last domestic swipe the way the investigator does (6,534 mi, 9h 41m)", () => {
     const a = lagosAlert(visibleTxns(marcus, Date.parse("2026-05-27T08:00:00-05:00")));
-    expect(Math.round(a!.miles)).toBe(6526);
+    expect(Math.round(a!.miles)).toBe(6534);
     expect(a!.minutes).toBe(581);
   });
   // Test 4, a pin (passes before the change): with no declined row the alert is what it was.
-  // The miles value was read from a run on the code before the declined change.
+  // The miles value is the distance between the two places above, read from a run.
   it("pin: with no declined row the alert is unchanged (count, exact miles, minutes)", () => {
     const a = lagosAlert(visibleTxns(marcus, Date.parse("2026-05-27T08:00:00-05:00")));
     expect(a!.count).toBe(4);
-    expect(a!.miles).toBeCloseTo(6525.661038621894, 6);
+    expect(a!.miles).toBeCloseTo(6533.708745500936, 6);
     expect(a!.minutes).toBe(581);
   });
 
@@ -84,14 +84,14 @@ describe("lagosAlert", () => {
   it("does not count the declined attempt as a charge, and measures from it all the same", () => {
     const a = lagosAlert(visibleTxns(withDeclinedFirst, Date.parse("2026-05-27T08:00:00-05:00")));
     expect(a!.count).toBe(3);
-    expect(a!.miles).toBeCloseTo(6525.661038621894, 6);
+    expect(a!.miles).toBeCloseTo(6533.708745500936, 6);
     expect(a!.minutes).toBe(581);
   });
   it("with only the declined row visible it returns count 0 with the pair's miles and minutes", () => {
     const a = lagosAlert(visibleTxns(withDeclinedFirst, Date.parse("2026-05-27T07:41:30-05:00")));
     expect(a).not.toBeNull();
     expect(a!.count).toBe(0);
-    expect(a!.miles).toBeCloseTo(6525.661038621894, 6);
+    expect(a!.miles).toBeCloseTo(6533.708745500936, 6);
     expect(a!.minutes).toBe(581);
   });
 });

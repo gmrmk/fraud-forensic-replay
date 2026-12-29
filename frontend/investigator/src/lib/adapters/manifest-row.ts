@@ -6,7 +6,7 @@
  */
 import type { Entity } from "../entity";
 import type { ScenarioNode } from "../scenarios";
-import { resolveTemplate } from "../ticker-stream";
+import { linesOf } from "../ticker-stream";
 
 /** The kinds the app boots through its dedicated endpoints and adapters. */
 const CONCRETE_KINDS: ReadonlySet<string> = new Set([
@@ -22,6 +22,7 @@ export function manifestRowToEntity(node: ScenarioNode, row: Record<string, unkn
   const lat = node.coords ? row[node.coords.lat] : null;
   const lng = node.coords ? row[node.coords.lng] : null;
   const ts = node.timestamp ? Date.parse(String(row[node.timestamp])) : NaN;
+  const { primary, secondary } = linesOf(node, row);
   return {
     id: String(row.id),
     kind: node.kind,
@@ -32,8 +33,8 @@ export function manifestRowToEntity(node: ScenarioNode, row: Record<string, unkn
         : null,
     fields: row,
     displayMetadata: {
-      primaryLabel: resolveTemplate(node.primary, row),
-      secondaryLabel: resolveTemplate(node.secondary, row),
+      primaryLabel: primary,
+      secondaryLabel: secondary,
       paletteKind: node.kind,
       pivotableFields: node.pivotable ?? [],
     },

@@ -19,6 +19,7 @@ import {
   placeInView,
 } from "../lib/playback-follow";
 import { resetView } from "../hooks/useBarPadding";
+import { isFar } from "../lib/far";
 import { mapIsFlat } from "../lib/globe/projection";
 import { pressMove, restsAtPress } from "../lib/press-camera";
 import { prefersReducedMotion } from "../lib/tween";
@@ -54,6 +55,8 @@ export function useCameraMoves({
   // makes clears it, and Play goes back to the opening view first while the camera still rests there.
   // It lives in the page's memory only, so a reload starts with none.
   const keptPressRef = useRef<{ lng: number; lat: number; zoom: number } | null>(null);
+  // The zoom the last flight made here was going to, until a move ends.
+  const flightZoomRef = useRef<number | null>(null);
 
   // A move the person makes ends the rest at the press. maplibre-gl 5.24.1: the `movestart` and the
   // `moveend` of a drag and of a flick carry `originalEvent` (_fireEvent; also
@@ -70,7 +73,13 @@ export function useCameraMoves({
     };
     loadedMap.on("movestart", onPersonMove);
     loadedMap.on("moveend", onPersonMove);
+    // The library ends a flight's move before it starts the next, so this never clears the new one.
+    const onFlightEnd = (): void => {
+      flightZoomRef.current = null;
+    };
+    loadedMap.on("moveend", onFlightEnd);
     return () => {
+      loadedMap.off("moveend", onFlightEnd);
       loadedMap.off("movestart", onPersonMove);
       loadedMap.off("moveend", onPersonMove);
     };
@@ -180,7 +189,7 @@ export function useCameraMoves({
 
   // A press on a record: when navigate() sets a new panTarget or raises the
   // pulseToken, move the camera to the record. ANY snap-to-node surface (map
-  // marker click, ticker click / ← →, MatchesTable row, Inspector TARGET) routes
+  // marker click, ticker click / ← →, a row of the Matches, Inspector TARGET) routes
   // through navigate(), so the move is a property of the primitive, not each
   // caller. MapLibre owns viewState here (the map is imperative in mapRef), and
   // because markers are welded maplibre layers they stay glued to the ground
@@ -193,7 +202,10 @@ export function useCameraMoves({
   // keeps its size on screen. Once the centre is within 0.5 degrees of the record,
   // a press flies in to the record's zoom; from zoom 11 or more every press flies. On the flat map a
   // second press on the same record flies wherever the centre is. lib/press-camera.ts
-  // decides which. The flight's length follows its distance
+  // decides which. A move with no zoom of its own (a pan: the strip's step to a decision) turns when
+  // its place is nearby, at street level too, and follows that rule when it is far (lib/far.ts). One
+  // that comes while a flight is under way flies on to the zoom that flight was going to, or the
+  // camera would stay at the height it has in passing. The flight's length follows its distance
   // (`speed` with `curve`, no `duration`): `curve`
   // shapes the zoom-out arc and `speed` 2 runs it quicker than the default 1.2.
   //
@@ -225,23 +237,31 @@ export function useCameraMoves({
     const map = mapRef.current;
     if (!map) return;
     const c = map.getCenter();
-    const move = pressMove(
-      { lng: c.lng, lat: c.lat, zoom: map.getZoom() },
-      panTarget,
-      pressRef.current.sameRecord,
-      "place",
-      mapIsFlat(map),
-    );
+    const isPan = zoomTarget === null;
+    // Read before the move below ends the flight under way. A jump (reduced motion) leaves no move.
+    const underWay = isPan && map.isMoving() ? flightZoomRef.current : null;
+    const move =
+      underWay !== null ? "fly"
+      : isPan && !isFar(c, panTarget) ? "turn"
+      : pressMove(
+          { lng: c.lng, lat: c.lat, zoom: map.getZoom() },
+          panTarget,
+          pressRef.current.sameRecord,
+          "place",
+          mapIsFlat(map),
+        );
     if (move === "turn") {
       capMove(() => map.easeTo({ center: [panTarget.lng, panTarget.lat], duration: 900 }),
         { lng: panTarget.lng, lat: panTarget.lat });
     } else {
+      const zoom = zoomTarget ?? underWay ?? map.getZoom();
       capMove(() => map.flyTo({
         center: [panTarget.lng, panTarget.lat],
-        zoom: zoomTarget ?? undefined,  // kind-specific zoom per navigate() spec
+        zoom,          // kind-specific zoom per navigate() spec; a pan keeps the zoom it has
         curve: 1.6,    // The curve gives the flight a pronounced arc out and back in.
         speed: 2,      // The flight runs quicker than at the library's default speed of 1.2.
-      }), { lng: panTarget.lng, lat: panTarget.lat, zoom: zoomTarget ?? undefined });
+      }), { lng: panTarget.lng, lat: panTarget.lat, zoom });
+      flightZoomRef.current = zoom;
     }
     // Kept after the move's call, with the record's own zoom, so that a turn from the globe view, which
     // rests far from that zoom, gives Play no jump; a pan with no zoom target keeps none.

@@ -25,7 +25,7 @@ const ZERO_INDEX = SPEED_CHIPS.indexOf(0);
 const ONE_INDEX = SPEED_CHIPS.indexOf(1);
 const MAX_INDEX = SPEED_CHIPS.length - 1;
 
-/** Compact multiplier label: −4× · 0 · 0.5× · 16× (Unicode minus + ×). */
+/** Compact multiplier label: −4×, 0, 0.5×, 16× (Unicode minus + ×). */
 // eslint-disable-next-line react-refresh/only-export-components -- a tiny label helper co-located with its sole consumer; a separate module is overkill
 export function speedLabel(rate: number): string {
   if (rate === 0) return "0";
@@ -151,7 +151,7 @@ export function SpeedMenu({ onSelect }: SpeedMenuProps) {
               onSelect?.();
             }}
             className={[
-              "flex items-center px-2.5 py-1 font-mono text-[9px] tracking-widest tabular-nums",
+              "flex items-center px-2.5 py-1 text-[9px] tracking-widest tabular-nums",
               "outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
               groupBreak ? "border-t border-panel-border" : "",
               // The selected speed in the on-panel accent: the raw slot is about 2:1 on a light panel.

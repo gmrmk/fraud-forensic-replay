@@ -18,7 +18,6 @@ function decision(overrides: Partial<Decision> = {}): Decision {
     thresholds: [],
     verdict: "ACCOUNT TAKEOVER",
     decision: "STEP-UP",
-    evidence: [],
     severity: 0.9,
     ...overrides,
   };
@@ -50,12 +49,15 @@ describe("DecisionsSection", () => {
   it("renders a pill per reached decision and opens rule mode on click", () => {
     useDecisionData.setState({ reached: [decision()] });
     render(<DecisionsSection />);
+    expect(screen.getByText("Risk Indicators")).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "STEP-UP ACCOUNT TAKEOVER. Open the rule trace." }),
+      screen.getByRole("button", { name: "Account takeover, Step-up. Open the rule." }),
     );
     const active = useMatches.getState().active;
     expect(active?.mode).toBe("rule");
     expect(active?.mode === "rule" && active.decisionId).toBe("decision:account-takeover:l-1");
+    fireEvent.click(screen.getByRole("button", { name: "Account takeover, Step-up. Open the rule." }));
+    expect(useMatches.getState().active).toBeNull();
   });
 
   it("hides the section on an entity unrelated to every reached decision", () => {
@@ -79,7 +81,7 @@ describe("DecisionsSection", () => {
     useDecisionData.setState({ reached: [decision()] });
     render(<DecisionsSection />);
     expect(
-      screen.getByRole("button", { name: /STEP-UP ACCOUNT TAKEOVER/ }),
+      screen.getByRole("button", { name: /^Account takeover, Step-up/ }),
     ).toBeTruthy();
   });
 
@@ -100,8 +102,8 @@ describe("DecisionsSection", () => {
     });
     render(<DecisionsSection />);
     const pills = screen.getAllByRole("button");
-    expect(pills[0].getAttribute("aria-label")).toContain("ACCOUNT TAKEOVER");
-    expect(pills[1].getAttribute("aria-label")).toContain("MODEL ANOMALY");
+    expect(pills[0].getAttribute("aria-label")).toContain("Account takeover");
+    expect(pills[1].getAttribute("aria-label")).toContain("Model anomaly");
   });
 
   it("condenses repeat triggers of one rule into one pill with a count chip", () => {
@@ -115,7 +117,7 @@ describe("DecisionsSection", () => {
     expect(screen.getByText("×12")).toBeTruthy();
   });
 
-  it("stacks the chips one per line, 10 px apart (more than a 24 px pitch for 15.75 px chips)", () => {
+  it("stacks the rows one per line, 8 px apart: rows of 19 px, so a pitch of 27 px", () => {
     useDecisionData.setState({
       reached: [
         decision(),
@@ -134,14 +136,20 @@ describe("DecisionsSection", () => {
     expect(list).toBeTruthy();
     const cls = (list as HTMLElement).className.split(/\s+/);
     expect(cls).toContain("flex-col");
-    // Measured on the built site: chips 15.75 px tall; 8 px apart gave a 23.75 px pitch.
-    expect(cls).toContain("gap-2.5");
+    expect(cls).toContain("gap-2");
     expect(cls).not.toContain("flex-wrap");
   });
 
-  it("prints the count beside a dimmed chip at full strength", () => {
+  it("tints a row under the pointer for a decline alone", () => {
+    useDecisionData.setState({ reached: [decision({ decision: "DECLINE" }), decision({ id: "decision:other:l-9", rule: { id: "other", label: "other", kind: "velocity" }, decision: "REVIEW" })] });
+    const tints = () => screen.getAllByRole("button").map((b) => b.closest("span")?.getAttribute("style") ?? null);
+    render(<DecisionsSection />);
+    expect(tints()).toEqual(["--tint: var(--alarm-on-panel);", null]);
+  });
+
+  it("prints the count of a dimmed row as strong as any other count", () => {
     // The ATO rule is triggered by the selected login; the model rule's two
-    // decisions are not, so its chip is dimmed and its count reads ×2.
+    // decisions are not, so its name is dimmed and its count reads ×2.
     useSelection.getState().selectLogin(login);
     useDecisionData.setState({
       reached: [
@@ -160,8 +168,7 @@ describe("DecisionsSection", () => {
     });
     render(<DecisionsSection />);
     const count = screen.getByText("×2");
-    expect(count.className).not.toMatch(/opacity-/);
-    expect(count.style.opacity).toBe("");
-    expect(count.style.color).toBe("var(--text-muted)");
+    expect(count.className).toBe("text-muted");
+    expect(count.getAttribute("style")).toBeNull();
   });
 });

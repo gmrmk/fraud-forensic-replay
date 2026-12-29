@@ -49,10 +49,7 @@ def test_account_change_velocity_fires_on_a_rapid_change_burst(tmp_path):
     assert d.subject_path_kind == "account_event"
     assert d.trigger_entity_ids == ["ae1", "ae2", "ae3"]
     assert 0.0 < d.severity <= 1.0
-    degree = next(t for t in d.thresholds if t["label"] == "Compromise degree")
-    assert degree["actual"] == "high"
-    # the new email IS the evidence - the full value is surfaced, not masked
-    assert any("drain@sentrypine.example" in e["value"] for e in d.evidence)
+    assert d.severity == 0.85  # three or more changes is the high degree
 
 
 def test_account_change_velocity_ignores_a_lone_change(tmp_path):
@@ -97,8 +94,7 @@ def test_account_change_velocity_grades_two_changes_as_elevated(tmp_path):
     finally:
         conn.close()
     assert len(decisions) == 1
-    degree = next(t for t in decisions[0].thresholds if t["label"] == "Compromise degree")
-    assert degree["actual"] == "elevated"
+    assert decisions[0].severity == 0.6  # two changes is the elevated degree
 
 
 def test_account_change_velocity_ignores_changes_spread_over_time(tmp_path):

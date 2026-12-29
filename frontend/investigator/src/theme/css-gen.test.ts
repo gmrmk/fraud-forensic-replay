@@ -33,22 +33,17 @@ describe("paletteToCssBlock", () => {
     expect(block).toContain("--alarm-rgb: 255 61 46;");
   });
 
-  it("dark.neon contains --glass-fill: 0.74;", () => {
-    const block = paletteToCssBlock(PALETTES.dark.neon);
-    expect(block).toContain("--glass-fill: 0.74;");
-  });
-
   it("dark.rainbow contains --alarm: #FF6B35;", () => {
     const block = paletteToCssBlock(PALETTES.dark.rainbow);
     expect(block).toContain("--alarm: #FF6B35;");
   });
 
-  it("dark.rainbow contains --glass-fill: 0.52;", () => {
-    const block = paletteToCssBlock(PALETTES.dark.rainbow);
-    expect(block).toContain("--glass-fill: 0.52;");
+  it("emits --unlit from the palette", () => {
+    expect(paletteToCssBlock(PALETTES.dark.quiet)).toContain("--unlit: #4b4e53;");
+    expect(paletteToCssBlock(PALETTES.light.neon)).toContain(`--unlit: ${PALETTES.light.neon.neutral.unlit};`);
   });
 
-  it("emits the panel-legible kind vars (Slice 2-H) matching the palette onPanel", () => {
+  it("emits the panel-legible kind vars matching the palette onPanel", () => {
     // deuteranopia dark is a cell where the clamp actually fires (the raw auth
     // navy slot is illegible), so this also pins that emission != raw slot.
     const block = paletteToCssBlock(PALETTES.dark.deuteranopia);
@@ -59,16 +54,6 @@ describe("paletteToCssBlock", () => {
     expect(block).toContain(`--alarm-on-panel: ${op.alarm};`);
     expect(block).toContain(`--text-faint-on-panel: ${op.textFaint};`);
     expect(block).toContain(`--ticker-status-on-panel: ${op.tickerStatus};`);
-    // C2c: the 8 px captions' token and the ticker's four kind-label tokens (transfer reads auth's).
-    expect(block).toContain(`--caption-on-glass: ${op.caption};`);
-    expect(block).toContain(`--ticker-kind-fraud: ${op.tickerKind.fraud};`);
-    expect(block).toContain(`--ticker-kind-auth: ${op.tickerKind.auth};`);
-    expect(block).toContain(`--ticker-kind-login: ${op.tickerKind.login};`);
-    expect(block).toContain(`--ticker-kind-account-event: ${op.tickerKind.account_event};`);
-    // Light-theme tokens the clamp moves; dark keeps the raw muted colour for the captions.
-    expect(PALETTES.dark.deuteranopia.onPanel.caption).toBe(PALETTES.dark.deuteranopia.neutral.textMuted);
-    expect(op.tickerKind.auth).not.toBe(op.r1);
-    // C2c: the 8 px captions' token and the ticker's four kind-label tokens (transfer reads auth's).
     expect(block).toContain(`--caption-on-glass: ${op.caption};`);
     expect(block).toContain(`--ticker-kind-fraud: ${op.tickerKind.fraud};`);
     expect(block).toContain(`--ticker-kind-auth: ${op.tickerKind.auth};`);
@@ -110,36 +95,21 @@ describe("allBlocksCss", () => {
     expect(blockSlice).toContain("--alarm: #000000;");
   });
 
-  it("contains exactly 12 occurrences of [data-theme=", () => {
+  it("contains exactly 14 occurrences of [data-theme=", () => {
     const css = allBlocksCss(PALETTES);
     const matches = css.match(/\[data-theme=/g);
     expect(matches).not.toBeNull();
-    expect(matches!.length).toBe(12);
-  });
-});
-
-describe("paletteToCssBlock narrative time (C2, the margin on the grey texts)", () => {
-  it("emits --narrative-time as its own line: the darkened muted colour in light, today's muted colour in dark", () => {
-    expect(paletteToCssBlock(PALETTES.light.neon)).toContain("\n  --narrative-time: #333a45;");
-    expect(paletteToCssBlock(PALETTES.dark.neon)).toContain("\n  --narrative-time: #B6C0CE;");
+    expect(matches!.length).toBe(14);
   });
 });
 
 describe("paletteToCssBlock tag fill", () => {
-  it("emits --tag-fill (the Inspector's value) and --tag-fill-card (the matches rule card's) in every cell, as whole percents", () => {
+  it("emits --tag-fill in every cell, as a whole percent", () => {
     for (const theme of THEMES) for (const color of COLOR_MODES) {
       const p = PALETTES[theme][color];
-      const f = tagFillOf(p);
-      const block = paletteToCssBlock(p);
-      expect(block, `${theme}.${color}`).toContain(`--tag-fill: ${f.panel}%;`);
-      expect(block, `${theme}.${color}`).toContain(`--tag-fill-card: ${f.card}%;`);
+      expect(paletteToCssBlock(p), `${theme}.${color}`).toContain(`--tag-fill: ${tagFillOf(p)}%;`);
     }
-  });
-
-  it("dark deuteranopia: 13 on the panel and 11 on the card", () => {
-    const block = paletteToCssBlock(PALETTES.dark.deuteranopia);
-    expect(block).toContain("--tag-fill: 13%;");
-    expect(block).toContain("--tag-fill-card: 11%;");
+    expect(paletteToCssBlock(PALETTES.light.neon)).toContain("--tag-fill: 13%;");
   });
 
   it("the plate's line and fill are the tag's own colour: .tag-plate mixes currentColor at 60 percent and at --tag-fill", () => {
@@ -151,17 +121,12 @@ describe("paletteToCssBlock tag fill", () => {
     // no raw colour value anywhere in the rule
     expect(rule![1]).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(|hsl\(/);
   });
-
-  it("the matches window's rule card takes its own value of the same property, from index.css", () => {
-    const css = readFileSync(resolve(__dirname, "../index.css"), "utf8");
-    expect(css).toMatch(/\[aria-label="Matches workspace"\]\s*\{\s*--tag-fill:\s*var\(--tag-fill-card\);\s*\}/);
-  });
 });
 
 describe("paletteToCssBlock verdict vars", () => {
-  it("dark.neon emits the raw, triplet and on-panel verdict vars", () => {
+  it("dark.neon emits the triplet and on-panel verdict vars", () => {
     const css = paletteToCssBlock(PALETTES.dark.neon);
-    expect(css).toContain("--verdict-pass: #39F58A;");
+    expect(css).not.toContain("--verdict-pass:");
     expect(css).toContain("--verdict-queue-rgb: 61 139 255;");
     expect(css).toContain("--verdict-wait-on-panel:");
   });

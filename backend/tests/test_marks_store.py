@@ -718,3 +718,24 @@ def _note_draft() -> dict[str, Any]:
     from tests.test_notes_fixtures import draft
 
     return draft(link={"kind": "auth", "id": "tx-0001"}, decision="pass")
+
+
+def test_an_export_holds_the_whole_of_a_write_or_none_of_it(conn, monkeypatch) -> None:
+    """A write that arrives between the read of the notes and the read of the marks."""
+    real_list_marks = ns.list_marks
+
+    def write_then_list(reading: sqlite3.Connection, scenario: str) -> dict[str, Any]:
+        other = ns.connect()
+        other.execute("PRAGMA busy_timeout = 100")  # the reader may hold it off: do not wait long
+        try:
+            ns.import_file(other, v2_file(categories=["Between"]))
+        except sqlite3.OperationalError as e:
+            assert "locked" in str(e)
+        finally:
+            other.close()
+        return real_list_marks(reading, scenario)
+
+    monkeypatch.setattr(ns, "list_marks", write_then_list)
+    out = ns.export_file(conn, A)
+    assert ("Between" in out["categories"]) == bool(out["paths"])
+    assert not conn.in_transaction

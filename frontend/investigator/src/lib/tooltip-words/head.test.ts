@@ -3,7 +3,7 @@
 // is and its values, never what to conclude. The noun for a node and the part a fold opens are
 // arguments, so no word of one pack lives here. Every sentence follows the writing rules the
 // Wikipedia article on Simplified Technical English lists. R1, the
-// approved dictionary, is not checked. A title line and the `hour · value` line are labels.
+// approved dictionary, is not checked. A title line and the `hour, value` line are labels.
 import { describe, expect, it } from "vitest";
 import { remaining } from "../time-words";
 import { barFoldWords, foldTail, foldedClockWords, headTabWords, laneFigureWords, timeLeftWords } from "./head";
@@ -77,16 +77,20 @@ describe("foldTail", () => {
 
 describe("laneFigureWords", () => {
   it("names the lane, then the hour and the value", () => {
-    expect(laneFigureWords("Lane A", "Mon Jun 8 · 5:00p to 6:00p", "4,061.71 units")).toEqual([
+    expect(laneFigureWords("Lane A", "Mon, Jun 8 at 5:00 PM to 6:00 PM", "4,061.71 units")).toEqual([
       "Lane A at the playhead",
-      "Mon Jun 8 · 5:00p to 6:00p · 4,061.71 units",
+      "Mon, Jun 8 at 5:00 PM to 6:00 PM, 4,061.71 units",
     ]);
+  });
+
+  it("says of a number that is kept that its hour is before the playhead", () => {
+    expect(laneFigureWords("Lane A", "Mon, Jun 8 at 5:00 PM to 6:00 PM", "4,061.71 units", true)[0]).toBe("Lane A, the last value before the playhead");
   });
 });
 
 // The part of the writing rules a script can see: R8 length (20 words in an instruction, 25 in a
 // description), R6 no -ing form, R4 and R5 no modal or auxiliary verb, and no dash. The title
-// line of a call and its `hour · value` line are labels, so a line is a sentence line when it ends
+// line of a call and its `hour, value` line are labels, so a line is a sentence line when it ends
 // with a full stop.
 describe("the writing rules a script can check", () => {
   const PART = "the track, the rows and the lane";

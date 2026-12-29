@@ -64,16 +64,13 @@ describe("MarkGlyph", () => {
     expect(svgOf("cross", 12).querySelector("path")?.getAttribute("d")).toBe(P12.cross);
   });
 
-  it("draws the picked, upright pin at every size, with no needle", () => {
+  it("draws the upright pin at every size", () => {
     for (const size of [9, 12]) {
       const paths = Array.from(svgOf("pin", size).querySelectorAll("path"));
       expect(paths.map((p) => p.getAttribute("d"))).toEqual([P9.pinUpright]);
       expect(paths[0].getAttribute("fill")).toBe("currentColor");
     }
     expect(P9.pinUpright).toBe("M3 0h3v1H3zM2 1h5v3H2zM1 4h7v1H1zM4 5h1v4H4z");
-    // The leaning drawing is kept for glyph sheet G1 and is not what ships.
-    expect(P9.pinLeaning).not.toBe(P9.pinUpright);
-    expect(P9.pinNeedle).toBe("M3 6L0.5 8.5");
   });
 
   it("holds the sizes and the ink the plan fixes", () => {

@@ -178,4 +178,3 @@ def test_decisions_endpoint_returns_impossible_travel(tmp_path):
     assert d["verdict"] == "IMPOSSIBLE TRAVEL"
     assert d["decision"] == "DECLINE"
     assert d["trigger_entity_ids"] == ["grocery", "lag1"]
-    assert any(e["label"] == "Skimmer signature" for e in d["evidence"])

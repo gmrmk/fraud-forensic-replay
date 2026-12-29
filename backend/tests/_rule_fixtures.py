@@ -54,8 +54,7 @@ def _seed_impossible_pair(dbfile, card_id="c1", account_id="ac1"):
 
 
 def _seed_full_signature(dbfile, card_id="c1", account_id="ac1"):
-    """The pair plus the rest of the Lagos cluster + a $1 CNP precursor, so the
-    evidence chain (chip-fallback x3, STIP, risk scores, currency, precursor) fills."""
+    """The pair plus the rest of the Lagos cluster and a $1 CNP charge before it."""
     _seed_impossible_pair(dbfile, card_id=card_id, account_id=account_id)
     conn = connect(dbfile)
     try:
@@ -101,8 +100,6 @@ _LOGIN_RULE = {
     "decision": "STEP-UP",
     "sop": {
         "what": "New device + bypassed 2FA on an established account.",
-        "why": "A never-seen device authenticating without the 2FA the account "
-        "always uses is the account-takeover signature.",
     },
 }
 
@@ -220,9 +217,6 @@ _ACV_RULE = {
     "decision": "STEP-UP",
     "sop": {
         "what": "A rapid burst of account-profile changes in one session.",
-        "why": "An attacker who holds the session locks the victim out by rewriting "
-        "the recovery channels (email, phone, password) and adding a payee, all at "
-        "once. The velocity of the changes is the tell.",
     },
 }
 

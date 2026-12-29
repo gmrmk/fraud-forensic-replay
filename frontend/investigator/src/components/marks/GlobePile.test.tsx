@@ -17,6 +17,7 @@ import { returnFocus, takeInitialFocus } from "../../lib/window-focus";
 import { useMarksStore } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
 import { usePivotStore } from "../../store/pivot";
+import { useTagMenu } from "../../store/tag-menu";
 
 interface Live {
   el: HTMLElement;
@@ -296,5 +297,48 @@ describe("GlobePile, presses and focus", () => {
     rerender(<GlobePile {...props({ unfolded: false, onFold })} />);
     fireEvent.keyDown(pileButton(), { key: "Escape" });
     expect(onFold).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GlobePile, a right-click", () => {
+  /** A cancelable right-click, with a position; happy-dom reports tabIndex -1 for a bare button (a browser says 0). */
+  const press = (el: HTMLElement) => {
+    el.setAttribute("tabindex", "0");
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 21 });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+  beforeEach(() => useTagMenu.setState({ req: null, seq: 0 }));
+
+  it("on the pile's button opens the menu on the pile's records, with the plate as the opener, and neither folds nor opens a window", () => {
+    const onFold = vi.fn();
+    const onToggle = vi.fn();
+    const p = props({ unfolded: true, onFold, onToggle });
+    render(<GlobePile {...p} />);
+    const ev = press(pileButton());
+    const req = useTagMenu.getState().req;
+    expect(req?.records).toEqual(p.members.map((m) => m.record));
+    expect(req?.door).toBe("plate");
+    expect(req?.opener).toBe(pileButton());
+    expect(ev.defaultPrevented).toBe(true);
+    expect(onFold).not.toHaveBeenCalled();
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(usePivotStore.getState().windows).toHaveLength(0);
+  });
+
+  it("on a member opens the menu on that member's record, with its plate as the opener, and neither folds nor opens a window", () => {
+    const onFold = vi.fn();
+    render(<GlobePile {...props({ unfolded: true, onFold })} />);
+    const m = memberButtons()[1];
+    const ev = press(m);
+    const req = useTagMenu.getState().req;
+    expect(req?.records).toEqual([{ kind: "stop", id: "rec-2" }]);
+    expect(req?.door).toBe("plate");
+    expect(req?.at).toEqual({ x: 90, y: 21 });
+    expect(req?.rect).toBeNull();
+    expect(req?.opener).toBe(m);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(onFold).not.toHaveBeenCalled();
+    expect(usePivotStore.getState().windows).toHaveLength(0);
   });
 });

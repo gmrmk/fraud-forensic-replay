@@ -42,13 +42,15 @@ const failed = (url: string, errorText: string | null) => ({
   arg: { url: () => url, failure: () => (errorText === null ? null : { errorText }) },
 });
 const responded = (url: string, status: number) => ({ name: "response", arg: { url: () => url, status: () => status } });
+const logged = (text: string) => ({ name: "console", arg: { type: () => "error", text: () => text } });
+const echo = (url: string) => logged(`Se: AJAXError: Failed to fetch (0): ${url}\n    at index.js:9:46954`);
 const font = `${ORIGIN}/site/basemap/fonts/Noto%20Sans%20Bold/0-255.pbf`;
 
 describe("the crawl's request watch, read as code", () => {
   it("branches on the failure's errorText for an own-host request, after the third-party branch", () => {
     const handler = code(failedHandler());
     const external = handler.findIndex((l) => /externalAborts \+= 1/.test(l));
-    const own = handler.findIndex((l) => /\bownAborts \+= 1/.test(l));
+    const own = handler.findIndex((l) => /\bownAborts\.push\(r\.url\(\)\)/.test(l));
     const push = handler.findIndex((l) => /problems\.push\(`request failed:/.test(l));
     expect(external).toBeGreaterThan(-1);
     expect(own).toBeGreaterThan(external);
@@ -102,6 +104,26 @@ describe("the crawl's request watch, run against a fake page", () => {
     expect(run([responded(font, 404)]).failures).toEqual([`section: HTTP 404: ${font}`]);
     expect(run([responded(font, 500)]).failures).toHaveLength(1);
     expect(run([responded(font, 200)]).failures).toEqual([]);
+  });
+
+  it("takes the map's console line for a request of this site the browser aborted, once for each abort", () => {
+    const sprite = `${ORIGIN}/site/basemap/sprites/ofm.json`;
+    expect(run([failed(sprite, "net::ERR_ABORTED"), echo(sprite)]).failures).toEqual([]);
+    expect(run([echo(sprite), failed(sprite, "net::ERR_ABORTED")]).failures).toEqual([]);
+    expect(run([failed(sprite, "net::ERR_ABORTED"), echo(sprite), echo(sprite)]).failures).toHaveLength(1);
+  });
+
+  it("still fails a console line for a fetch of this site that nothing aborted", () => {
+    expect(run([echo(font)]).failures).toHaveLength(1);
+    // Another file was aborted, and so was a third-party one: neither stands for this one twice.
+    const other = failed(`${ORIGIN}/site/basemap/sprites/ofm.png`, "net::ERR_ABORTED");
+    expect(run([other, echo(font)]).failures).toHaveLength(1);
+  });
+
+  it("counts a third-party abort for a third-party line, whatever this site's own aborts are", () => {
+    const tile = "https://tiles.example.test/a/1/2/3.pbf";
+    expect(run([failed(tile, "net::ERR_ABORTED"), echo(tile), failed(font, "net::ERR_ABORTED"), echo(font)]).failures).toEqual([]);
+    expect(run([failed(font, "net::ERR_ABORTED"), echo(tile)]).failures).toHaveLength(1);
   });
 
   it("does not count a third-party failure as the site's", () => {

@@ -20,12 +20,6 @@ export function parseTextSize(raw: string | null | undefined): TextSize {
   return TEXT_SIZES.find((s) => String(s) === raw) ?? DEFAULT_TEXT_SIZE;
 }
 
-/** The nearest step to a number; the default for a number that is not finite. */
-export function clampTextSize(n: number): TextSize {
-  if (!Number.isFinite(n)) return DEFAULT_TEXT_SIZE;
-  return TEXT_SIZES.reduce((best, s) => (Math.abs(s - n) < Math.abs(best - n) ? s : best));
-}
-
 /** One step larger; the largest step stays. */
 export function nextTextSize(size: TextSize): TextSize {
   return TEXT_SIZES[Math.min(TEXT_SIZES.length - 1, TEXT_SIZES.indexOf(size) + 1)];

@@ -1,7 +1,7 @@
 /**
  * The drawing strip: the one control of drawing mode. A square box under the menu group, placed by the rule
  * `stripLayout`, in the menus' material, that shows while a path is being drawn (the draft of the path
- * session). Left to right: the lens, the path's name, the stops as chips, then Add stop, Done and Cancel.
+ * session). Left to right: the path's name, the stops as chips, then Add stop, Done and Cancel.
  * Past four stops the strip shows "+N" for the first stops and the last three chips. Cancel with stops asks
  * Discard or Keep drawing.
  *
@@ -20,8 +20,8 @@
  * are unavailable. A refused save keeps the strip and shows "Not saved" with its reason.
  *
  * The strip is mounted whether or not a draft is open and draws nothing without one. When a draft opens
- * the strip's group takes the focus (which closes the Paths menu the New path button sat in); when a path
- * is saved or the draft is dropped, `returnFocus` puts the focus back on the Paths button.
+ * the strip's group takes the focus; when a path is saved or the draft is dropped, `returnFocus` puts the
+ * focus back on New path in the list's head.
  *
  * What this file does not do: draw the draft on the globe or the Timeline (the surfaces do), hold the
  * draft (the path session does) or save it (the marks store does). No key ends the draft.
@@ -30,7 +30,6 @@
  * focus target and the placement sit on a wrapper div and the Panel sits inside it.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
-import { MarkGlyph } from "../marks/glyphs";
 import { Eyebrow, Panel } from "../ui";
 import { tip } from "../ui/Tip";
 import { linkFromSelected } from "../notes/record-lookup";
@@ -96,7 +95,7 @@ export interface StripRoom {
   centre: number;
   /** The title card's right edge, with ROUNDING_PX added; null when there is none. */
   titleRight: number | null;
-  /** The strip without its chips row, its name and the name's gap: padding, lens, gaps, the status and the buttons. */
+  /** The strip without its chips row, its name and the name's gap: padding, gaps, the status and the buttons. */
   parts: number;
   /** The name's own width, at most NAME_MAX_PX. */
   name: number;
@@ -361,9 +360,6 @@ export function DrawStrip({ returnFocus, room }: { returnFocus: () => void; room
     >
       <Panel material="instrument" className="!rounded-none">
         <div className="flex h-[34px] items-center gap-2 px-2.5" {...tip([drawingName(draft.name)])}>
-          <span aria-hidden="true" className="inline-flex shrink-0" style={{ color: "var(--text)" }}>
-            <MarkGlyph name="lens" />
-          </span>
           <div ref={nameBox} className="max-w-[120px] shrink-0 truncate" style={layout === null || layout.name ? undefined : NAME_GIVES_WAY}>
             <Eyebrow tone="text">{draft.name}</Eyebrow>
           </div>

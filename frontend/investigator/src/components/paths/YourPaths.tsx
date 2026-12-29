@@ -1,89 +1,78 @@
 /**
- * Your paths: the block of the Paths menu that lists the investigator's saved paths. A heading made of
- * the lens and "Your paths", then one row for each path in seq order: a switch (the path drawn or not,
- * for this visit only, kept by the path session), its name, its stop count and a chevron that opens its
- * details. The details list the stops one line each, then Rename and Remove. Rename turns the name into
- * a field with Save and Cancel; Remove asks once, with Remove and Keep.
+ * The investigator's saved paths, on the Paths side of the left list: one row for each in seq order, as the paths of
+ * the data have, with a white square that draws the path or not for this visit only (kept by the path session). An
+ * open row shows Rename and Remove, then the stops. Rename turns the row into a field with Save and Cancel; Remove
+ * asks once, with Remove and Keep.
  *
- * The rows read the saved paths from the marks store and the stops through the case lookup, so a stop
- * reads as its record's words. Every write goes through the marks store (`updatePath`, `removePath`);
- * nothing here keeps a path of its own, a clock, or browser storage. While the pointer or the focus is
- * on a row, the path session marks that path as the chosen one (the surfaces draw the others dimmer);
- * the menu renders its children only while open, so closing it clears the choice on unmount.
+ * Every write goes through the marks store (`updatePath`, `removePath`). The one path kept here is a copy of a row
+ * being renamed, so the row and the typed name stay when another window has removed the path; no clock and no browser
+ * storage. While the pointer or the focus is on a row, the path session marks that path as the chosen one (the
+ * surfaces draw the others dimmer), and the choice is cleared when the side goes.
  *
- * What this file does not do: draw a path on the globe or the Timeline, start a draft, or join the
- * pinned records (those are the surfaces' and the buttons'). A disabled Save is `aria-disabled` and
- * coloured faint, never faded and never natively disabled, so its tooltip still shows the reason, and
- * that tooltip follows the field at once while the pointer rests on Save (it stands where Rename stood).
+ * A disabled Save is `aria-disabled` and coloured faint, never faded and never natively disabled, so its tooltip
+ * still shows the reason, and that tooltip follows the field at once while the pointer rests on Save (it stands
+ * where Rename stood).
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { MarkGlyph } from "../marks/glyphs";
-import { Swatch, LayerSwitch } from "../LayerRow";
-import { Eyebrow } from "../ui";
 import { showTipOn, tip } from "../ui/Tip";
-import { stopWords } from "./path-lookup";
+import { LineSquare, PathRow, PathStops } from "./PathRow";
 import { usePathSession } from "./path-session";
-import { pathStops, type PathStopView } from "../../lib/marks/select";
 import { normalizeCategoryName, sameCategory } from "../../lib/notes/categories";
 import type { RecordLookup } from "../notes/record-lookup";
 import type { CustomPath } from "../../lib/marks/types";
-import type { ShowInputs } from "../../lib/marks/draw";
 import type { ScenarioNode } from "../../lib/scenarios";
 import type { NoteErrorCode } from "../../lib/notes/types";
-import {
-  PATH_WORDS,
-  moreStops,
-  rowName,
-  rowTip,
-  stopLine,
-  stopsCount,
-  type Drawn,
-} from "../../lib/tooltip-words/paths";
-import { useCaseLookup, useMarksStore, useShowInputs } from "../../store/marks";
+import { PATH_WORDS, lineName } from "../../lib/tooltip-words/paths";
+import { rowValue } from "../../lib/tracks";
+import { legOf } from "../../lib/trail";
+import { useCaseLookup, useMarksStore } from "../../store/marks";
 import { useSchema } from "../../store/schema";
 
-/** The details region's padding: the 9 px square and its 8 px gap on the left, the count and chevron columns on the right, space below. Written out as the Layers menu's is. */
-const DETAILS_INDENT = "pb-2.5 pl-[17px] pr-8";
-/** How many stops a row's details list before they are counted. */
-const LISTED_STOPS = 8;
-
 const FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-signal";
-const BUTTON = `h-[22px] px-2 font-mono text-[9px] uppercase tracking-[0.12em] hover:bg-text/10 ${FOCUS}`;
-const HAIRLINE = "1px solid var(--hairline)";
+const BUTTON = `h-[22px] border border-[color:var(--hairline)] px-2 font-mono text-[9px] uppercase tracking-[0.12em] hover:bg-text/10 ${FOCUS}`;
 const FIELD = `h-[22px] min-w-0 flex-1 px-1 font-mono text-[10px] text-text ${FOCUS}`;
 
 /** The tooltip that names why a rename was refused. */
 function renameReason(code: NoteErrorCode): string {
+  if (code === "not_found") return PATH_WORDS.tips.nameGone;
   if (code === "card_number") return PATH_WORDS.tips.cardNumber;
   if (code === "too_long") return PATH_WORDS.tips.nameTooLong;
   return PATH_WORDS.tips.nameOther;
 }
 
-/** Where a path is drawn, read from its stops as the surfaces draw them; null for a path switched off or with no drawn stop. */
-function drawnOf(views: readonly PathStopView[], off: boolean): Drawn {
-  if (off) return null;
-  if (views.some((v) => v.onGlobe)) return "globe";
-  if (views.some((v) => v.onTimeline)) return "timeline";
-  return null;
+/** The countries of a path's stops in order, no two alike next to each other, and the miles of the legs that can be measured. */
+function wayOf(path: CustomPath, lookup: RecordLookup, nodes: readonly ScenarioNode[]): { countries: string[]; miles: number | null } {
+  const countries: string[] = [];
+  let miles: number | null = null;
+  const infos = path.stops.map((r) => lookup(r));
+  infos.forEach((info, i) => {
+    const field = nodes.find((n) => n.kind === info?.draw.kind)?.country;
+    const country = field === undefined ? "" : rowValue(info?.draw.fields[field]);
+    if (country && country !== countries.at(-1)) countries.push(country);
+    const leg = i === 0 ? null : legOf(infos[i - 1], info).miles;
+    if (leg !== null) miles = (miles ?? 0) + leg;
+  });
+  return { countries, miles };
 }
 
 type Mode = "idle" | "rename" | "ask";
 
 interface RowProps {
   path: CustomPath;
-  /** The case lookup, the switches and the manifest's kinds: read once by the block, shared by every row. */
+  /** The case lookup and the manifest's kinds: read once by the block, shared by every row. */
   lookup: RecordLookup;
-  show: ShowInputs;
   nodes: readonly ScenarioNode[];
+  /** The rename field of this row opened or closed. */
+  onRenaming: (path: CustomPath, renaming: boolean) => void;
 }
 
-function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
+function OwnRow({ path, lookup, nodes, onRenaming }: RowProps): ReactElement {
   const paths = useMarksStore((s) => s.paths);
   const off = usePathSession((s) => s.hidden.includes(path.id));
+  const open = usePathSession((s) => s.picked === path.id);
   const toggleHidden = usePathSession((s) => s.toggleHidden);
   const choose = usePathSession((s) => s.choose);
 
-  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("idle");
   const [name, setName] = useState(path.name);
   /** The last refusal of Save or Remove, shown as "Not saved" or "Not removed". */
@@ -96,8 +85,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
   /** The button the focus goes back to when the mode returns to idle. */
   const returnTo = useRef<"rename" | "remove" | null>(null);
 
-  const views = useMemo(() => pathStops(path, lookup, show), [path, lookup, show]);
-  const detailsId = `path-details-${path.id}`;
+  const { countries, miles } = useMemo(() => wayOf(path, lookup, nodes), [path, lookup, nodes]);
 
   useEffect(() => {
     if (mode === "rename") field.current?.focus();
@@ -128,6 +116,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
     setName(path.name);
     setRefused(null);
     setMode("rename");
+    onRenaming(path, true);
   }
 
   function leave(back: "rename" | "remove"): void {
@@ -135,6 +124,11 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
     returnTo.current = back;
     setRefused(null);
     setMode("idle");
+    if (back === "rename") {
+      // A row kept only for this rename goes away with it: what holds the rows takes the focus, as after Remove.
+      if (!useMarksStore.getState().paths.some((p) => p.id === path.id)) details.current?.closest<HTMLElement>("[data-paths-side]")?.focus();
+      onRenaming(path, false);
+    }
     // The field or button that held the focus goes away without a blur the row would hear, so the choice is cleared here.
     choose(null);
   }
@@ -142,7 +136,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
   async function save(): Promise<void> {
     if (blockedTip !== null || busy.current) return;
     busy.current = true;
-    const answer = await useMarksStore.getState().updatePath(path.id, { name: normalized, stops: path.stops });
+    const answer = await useMarksStore.getState().updatePath(path.id, (held) => ({ name: normalized, stops: held.stops }));
     busy.current = false;
     if (answer.ok) leave("rename");
     else setRefused(answer.code);
@@ -151,32 +145,36 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
   async function confirmRemove(): Promise<void> {
     if (busy.current) return;
     busy.current = true;
-    // The button that was pressed leaves with its row: the menu's dialog (it takes script focus) holds the focus after.
-    const dialog = details.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+    // The button that was pressed leaves with its row: what holds the rows (it takes script focus) has the focus after.
+    const side = details.current?.closest<HTMLElement>("[data-paths-side]") ?? null;
     const answer = await useMarksStore.getState().removePath(path.id);
     busy.current = false;
     if (answer.ok) {
       usePathSession.getState().forget(path.id);
-      dialog?.focus();
+      side?.focus();
     } else setRefused(answer.code);
   }
 
-  const shownStops = views.slice(0, LISTED_STOPS);
+  function press(): void {
+    usePathSession.getState().pick(open ? null : path.id);
+    // The side Yours lists the stops of the path whose circles the map draws.
+    if (!open) usePathSession.getState().show(path.id);
+    if (!open && off) toggleHidden(path.id);
+  }
 
   return (
-    <div className="flex flex-col">
-      <div
-        {...tip(rowTip(path.stops.length, drawnOf(views, off)))}
-        onPointerEnter={() => choose(path.id)}
-        onPointerLeave={() => choose(null)}
-        onFocus={() => choose(path.id)}
-        onBlur={(e) => {
-          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) choose(null);
-        }}
-      >
-        {mode === "rename" ? (
-          <div className="flex h-[26px] items-center gap-2">
-            <Swatch on={!off} color="var(--text)" />
+    <PathRow
+      own
+      path={path}
+      countries={countries}
+      miles={miles}
+      open={open}
+      onPress={press}
+      onNear={(near) => choose(near ? path.id : null)}
+      square={<LineSquare name={lineName(path.name)} on={!off} color="var(--text)" onPress={() => toggleHidden(path.id)} />}
+      field={
+        mode === "rename" ? (
+          <div data-path-field className="flex min-w-0 flex-1 items-center pl-6">
             <input
               ref={field}
               type="text"
@@ -199,54 +197,17 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
               style={{ border: "1px solid var(--text)", background: "rgb(var(--panel-floor) / 0.6)", borderRadius: 0 }}
             />
           </div>
-        ) : (
-          <LayerSwitch
-            label={path.name}
-            name={rowName(path.name)}
-            on={!off}
-            onToggle={() => toggleHidden(path.id)}
-            color="var(--text)"
-            count={String(path.stops.length)}
-            countSpoken={stopsCount(path.stops.length)}
-            details={{ open, onToggle: () => setOpen((o) => !o), id: detailsId }}
-          />
-        )}
-      </div>
-
+        ) : undefined
+      }
+    >
       {open || mode !== "idle" ? (
-        <div id={detailsId} ref={details} className={DETAILS_INDENT}>
-          <ul className="m-0 flex list-none flex-col p-0 font-mono text-[10px] leading-[16px]">
-            {shownStops.map((v) => {
-              const words = stopWords(v, nodes);
-              const missing = v.info === null;
-              return (
-                <li key={v.n} className="flex items-baseline gap-1.5">
-                  <span className="shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>
-                    {v.n}
-                  </span>
-                  <span
-                    title={stopLine(v.n, words)}
-                    className="min-w-0 truncate"
-                    style={{ color: missing ? "var(--text-faint)" : "var(--text-muted)" }}
-                  >
-                    {words}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          {views.length > LISTED_STOPS ? (
-            <div className="font-mono text-[10px] leading-[16px]" style={{ color: "var(--text-muted)" }}>
-              {moreStops(views.length - LISTED_STOPS)}
-            </div>
-          ) : null}
-
+        <div ref={details} data-path-acts className="pb-2 pl-6 pr-3 pt-1">
           {mode === "ask" ? (
-            <div className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.12em]" style={{ color: "var(--text)" }}>
+            <div className="mb-1.5 font-mono text-[9px] uppercase tracking-[0.12em]" style={{ color: "var(--text)" }}>
               {PATH_WORDS.labels.removeAsk}
             </div>
           ) : null}
-          <div className="mt-1.5 flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
             {mode === "idle" ? (
               <>
                 <button
@@ -255,7 +216,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
                   onClick={startRename}
                   {...tip([PATH_WORDS.tips.rename])}
                   className={BUTTON}
-                  style={{ border: HAIRLINE, color: "var(--text)" }}
+                  style={{ color: "var(--text)" }}
                 >
                   {PATH_WORDS.labels.rename}
                 </button>
@@ -268,7 +229,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
                   }}
                   {...tip([PATH_WORDS.tips.remove])}
                   className={BUTTON}
-                  style={{ border: HAIRLINE, color: "var(--text)" }}
+                  style={{ color: "var(--text)" }}
                 >
                   {PATH_WORDS.labels.remove}
                 </button>
@@ -290,7 +251,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
                   }}
                   {...tip([saveTip])}
                   className={BUTTON}
-                  style={{ border: HAIRLINE, color: blockedTip !== null ? "var(--text-faint)" : "var(--text)" }}
+                  style={{ color: blockedTip !== null ? "var(--text-faint)" : "var(--text)" }}
                 >
                   {PATH_WORDS.labels.save}
                 </button>
@@ -299,7 +260,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
                   onClick={() => leave("rename")}
                   {...tip([PATH_WORDS.tips.renameCancel])}
                   className={BUTTON}
-                  style={{ border: HAIRLINE, color: "var(--text)" }}
+                  style={{ color: "var(--text)" }}
                 >
                   {PATH_WORDS.labels.renameCancel}
                 </button>
@@ -318,7 +279,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
                   onClick={() => void confirmRemove()}
                   {...tip([PATH_WORDS.tips.removeConfirm])}
                   className={BUTTON}
-                  style={{ border: HAIRLINE, color: "var(--text)" }}
+                  style={{ color: "var(--text)" }}
                 >
                   {PATH_WORDS.labels.removeConfirm}
                 </button>
@@ -327,7 +288,7 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
                   onClick={() => leave("remove")}
                   {...tip([PATH_WORDS.tips.keep])}
                   className={BUTTON}
-                  style={{ border: HAIRLINE, color: "var(--text)" }}
+                  style={{ color: "var(--text)" }}
                 >
                   {PATH_WORDS.labels.keep}
                 </button>
@@ -341,7 +302,8 @@ function PathRow({ path, lookup, show, nodes }: RowProps): ReactElement {
           ) : null}
         </div>
       ) : null}
-    </div>
+      {open ? <PathStops path={path} /> : null}
+    </PathRow>
   );
 }
 
@@ -349,24 +311,21 @@ export function YourPaths(): ReactElement | null {
   const paths = useMarksStore((s) => s.paths);
   const nodes = useSchema((s) => s.nodes);
   const lookup = useCaseLookup();
-  const show = useShowInputs();
   const choose = usePathSession((s) => s.choose);
-  // The Paths menu renders its children only while open, so it never sends a pointer leave on closing.
+  // The side goes without a pointer leave when another one is chosen.
   useEffect(() => () => choose(null), [choose]);
-  if (paths.length === 0) return null;
+  // A row being renamed stays until the person leaves the rename, also when another window has removed its
+  // path and a load has taken it out of the store: the typed name and "Not saved" stand on that row.
+  const [renaming, setRenaming] = useState<CustomPath[]>([]);
+  const onRenaming = (path: CustomPath, on: boolean): void =>
+    setRenaming((held) => [...held.filter((p) => p.id !== path.id), ...(on ? [path] : [])]);
+  const rows = [...paths, ...renaming.filter((r) => !paths.some((p) => p.id === r.id))].sort((a, b) => a.seq - b.seq);
+  if (rows.length === 0) return null;
   return (
-    <div className="flex flex-col">
-      <div {...tip([PATH_WORDS.tips.heading])} className="flex h-[26px] items-center gap-2">
-        <span aria-hidden="true" className="inline-flex shrink-0" style={{ color: "var(--text)" }}>
-          <MarkGlyph name="lens" />
-        </span>
-        <Eyebrow as="h3" tone="muted">
-          {PATH_WORDS.labels.heading}
-        </Eyebrow>
-      </div>
-      {paths.map((p) => (
-        <PathRow key={p.id} path={p} lookup={lookup} show={show} nodes={nodes} />
+    <>
+      {rows.map((p) => (
+        <OwnRow key={p.id} path={p} lookup={lookup} nodes={nodes} onRenaming={onRenaming} />
       ))}
-    </div>
+    </>
   );
 }

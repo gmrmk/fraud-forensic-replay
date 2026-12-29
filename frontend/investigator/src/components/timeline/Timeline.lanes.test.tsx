@@ -13,7 +13,7 @@ import { useClockForm } from "../../store/clock-form";
 import { useSolo } from "../../store/solo";
 import { useTrackBy } from "../../store/track-by";
 import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
-import { when } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import type { ScenarioLane, ScenarioNode } from "../../lib/scenarios";
 
 // ---- rAF queue and rectangle mock: copied from lib/use-zoom-gestures.test.ts ---------------------
@@ -80,6 +80,8 @@ const ENTITIES = [
 const slider = (c: HTMLElement): HTMLElement => c.querySelector('[role="slider"]') as HTMLElement;
 const lanes = (c: HTMLElement): HTMLElement[] => [...c.querySelectorAll<HTMLElement>("[data-magnitude-lane]")];
 const laneOf = (c: HTMLElement, kind: string): HTMLElement => c.querySelector(`[data-magnitude-lane="${kind}"]`) as HTMLElement;
+/** The plot's range, as the lane's button says it: "0 to 30". */
+const scaleOf = (lane: Element): string | undefined => /The plot runs from (0 to [\d.,]+)\./.exec(lane.querySelector("button")?.getAttribute("data-tip") ?? "")?.[1];
 const plotOf = (c: HTMLElement, kind: string): HTMLElement => laneOf(c, kind).querySelector("[data-magnitude-plot]") as HTMLElement;
 
 const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
@@ -121,7 +123,7 @@ describe("Timeline lanes", () => {
       const tab = button.getAttribute("tabindex");
       expect(tab === null || Number(tab) >= 0).toBe(true);
     }
-    expect(found.map((l) => l.querySelector("[data-magnitude-scale]")?.textContent)).toEqual(["0 to 30", "0 to 6.5"]);
+    expect(found.map((l) => scaleOf(l))).toEqual(["0 to 30", "0 to 6.50"]);
   });
 
   describe("a mouse-down on a plot", () => {
@@ -236,9 +238,7 @@ describe("Timeline lanes", () => {
   it("holds no svg lane and no readout inside the slider", () => {
     const { container } = render(<Timeline transactions={[]} genericEntities={ENTITIES} />);
     expect(slider(container).querySelector("svg[data-magnitude-lane]")).toBeNull();
-    expect(slider(container).querySelector("[data-magnitude-readout]")).toBeNull();
     // The number stands at the line now (the head's piece), so the header carries no readout.
-    expect(container.querySelectorAll("[data-magnitude-readout]")).toHaveLength(0);
     expect(container.querySelectorAll("[data-lane-figure-value]").length).toBeGreaterThan(0);
   });
 
@@ -246,7 +246,6 @@ describe("Timeline lanes", () => {
     useSchema.setState({ nodes: [dotNode] });
     const { container } = render(<Timeline transactions={[]} genericEntities={ENTITIES} />);
     expect(container.querySelector("[data-magnitude-lane]")).toBeNull();
-    expect(container.querySelector("[data-magnitude-readout]")).toBeNull();
   });
 
   it("folding one lane leaves the other open and stores the folded kind alone", () => {
@@ -410,7 +409,7 @@ describe("Timeline rows with lanes", () => {
   it("with a row alone and the window zoomed past its peak hour, the lane's top stays at the peak", () => {
     const { container } = render(<Timeline transactions={[]} genericEntities={TEAM_ENTITIES} />);
     act(() => useSolo.getState().toggle("team_id", "b"));
-    const scale = (): string | null | undefined => laneOf(container, "load").querySelector("[data-magnitude-scale]")?.textContent;
+    const scale = (): string | undefined => scaleOf(laneOf(container, "load"));
     expect(scale()).toBe("0 to 40");
     act(() => usePlayhead.setState({ windowMin: MS0 + 25.9 * HOUR, windowMax: MS0 + 27 * HOUR }));
     // Only the hour-26 bar (20) is in the window now; the top is still the row's largest hourly bar.
@@ -422,10 +421,10 @@ describe("Timeline rows with lanes", () => {
 
   it("takes the clock's form in its spoken value", () => {
     const { container } = render(<Timeline transactions={[]} genericEntities={TEAM_ENTITIES} />);
-    expect(slider(container).getAttribute("aria-valuetext")).toMatch(/\b\d{1,2}:\d{2}[ap],/);
+    expect(slider(container).getAttribute("aria-valuetext")).toMatch(/\b\d{1,2}:\d{2} [AP]M,/);
     act(() => useClockForm.setState({ h24: true }));
     expect(slider(container).getAttribute("aria-valuetext")).toMatch(/\b\d{2}:\d{2},/);
-    expect(slider(container).getAttribute("aria-valuetext")).not.toMatch(/\d[ap],/);
+    expect(slider(container).getAttribute("aria-valuetext")).not.toMatch(/[AP]M,/);
   });
 
   it("holds its spoken value while the playhead plays, and computes it once when playback stops", () => {
@@ -441,6 +440,6 @@ describe("Timeline rows with lanes", () => {
     act(() => usePlayhead.setState({ isPlaying: false }));
     const stopped = slider(container).getAttribute("aria-valuetext");
     expect(stopped).not.toBe(first);
-    expect(stopped).toContain(when(MS0 + 39.5 * HOUR));
+    expect(stopped).toContain(moment(MS0 + 39.5 * HOUR));
   });
 });

@@ -1,0 +1,39 @@
+/* The record's own window with the note that is written in it. Read after quiet.css. */
+
+/* The record's long name, large, on as many lines as it needs, so that no name is cut; its kind and
+   time under it in one muted line. */
+:root[data-color] [data-window-frame]:has([data-card]) [data-window-header] { border-bottom-color: transparent !important; padding-block: 8px 2px; }
+:root[data-color] [data-window-frame]:has([data-card]) [data-window-header] > .uppercase { padding-top: 1px; font-size: 16px; font-weight: 700; line-height: 21px; }
+:root[data-color] [data-window-frame] [data-card] [data-card-first] { margin-top: -6px; color: var(--text-muted); }
+
+/* The three marks: one row, equal parts. The held one is filled in its tone, and its word takes the
+   panel's colour, which each tone is set to be read against; on the yellow it is dark in both themes. */
+:root[data-color] [data-window-frame] [data-card] > [role="group"] { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 11px; box-shadow: inset 0 0 0 1px var(--hairline); }
+:root[data-color] [data-window-frame] [data-card] button[data-disposition] { height: 30px; justify-content: center; border: 0 !important; border-radius: 9px; color: var(--text); font-weight: 650; }
+:root[data-color] [data-window-frame] [data-card] button[data-disposition] > svg { display: none; }
+:root[data-color] [data-window-frame] [data-card] button[data-disposition="pass"][aria-pressed="true"] { background: var(--verdict-pass-on-panel) !important; color: rgb(var(--panel-base)) !important; }
+:root[data-color] [data-window-frame] [data-card] button[data-disposition="fail"][aria-pressed="true"] { background: var(--alarm-on-panel) !important; color: rgb(var(--panel-base)) !important; }
+:root[data-color] [data-window-frame] [data-card] button[data-disposition="wait"][aria-pressed="true"] { background: rgb(var(--verdict-wait-rgb)) !important; color: #17191b !important; }
+
+/* The reason reads as words. */
+:root[data-color] [data-window-frame] [data-card] button[aria-expanded][aria-labelledby] { border: 0; padding-inline: 0; }
+
+/* The notes: plain words, no boxes. */
+:root[data-color] [data-window-frame] [data-card] [data-note-head] { height: auto; min-height: 24px; border: 0; padding: 2px 0; }
+:root[data-color] [data-window-frame] [data-card] [data-note-words] { border: 0; padding: 0; line-height: 19px; }
+:root[data-color] [data-window-frame] [data-card] [data-note-edit] { height: auto; border: 0; padding: 0; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
+
+/* The field: shaded while it is written in, else its words alone. The shade reaches past the words, so
+   they stay in line with the rest. */
+:root[data-color] [data-window-frame] [data-card] [data-note-editor] { margin-inline: -8px; border-color: transparent; border-radius: 9px; background: transparent; padding-inline: 8px; line-height: 19px; }
+:root[data-color] [data-window-frame] [data-card] [data-editing] [data-note-editor] { background: rgb(var(--text-rgb) / 0.08); }
+:root[data-color] [data-window-frame] [data-card] [data-write] { width: calc(100% + 16px); margin-inline: -8px; border: 0; background: rgb(var(--text-rgb) / 0.05); padding-inline: 8px; }
+
+/* No ring around it: the shade and the cursor show where the words go. */
+:root[data-color] [data-window-frame] [data-card] [data-note-editor]:focus-within { box-shadow: none; }
+:root[data-color] [data-window-frame] [data-card] [data-note-editor] .ProseMirror:focus-visible { outline: none; }
+
+/* The tools and the foot: no boxes; a thin line stands over the foot. */
+:root[data-color] [data-window-frame] [data-card] :is([data-card-note] select, [data-card-note] [role="toolbar"] button) { border: 0; }
+:root[data-color] [data-window-frame] [data-card] [data-card-foot] { border-top-color: var(--hairline); }
+:root[data-color] [data-window-frame] [data-card] [data-card-foot] button { height: 26px; border: 0; }

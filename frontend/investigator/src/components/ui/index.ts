@@ -9,12 +9,5 @@ export { FieldRow } from "./FieldRow";
 export type { FieldRowProps } from "./FieldRow";
 export { Pill } from "./Pill";
 export type { PillProps } from "./Pill";
-export { Badge } from "./Badge";
-export type { BadgeProps } from "./Badge";
 export { FocusButton } from "./FocusButton";
 export type { FocusButtonProps } from "./FocusButton";
-
-export { Ribbon } from "./Ribbon";
-export type { RibbonProps } from "./Ribbon";
-export { RibbonSegment } from "./RibbonSegment";
-export type { RibbonSegmentProps } from "./RibbonSegment";

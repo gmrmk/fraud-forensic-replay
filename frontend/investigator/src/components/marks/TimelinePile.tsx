@@ -10,12 +10,15 @@
  * it is given. Whether the pile is unfolded is the layer's state, handed in as `unfolded` with the
  * callbacks that change it: nothing is stored here and no clock is read.
  *
- * What this file does not do: it holds no words, no store, no rule of which marks join, and no
- * right-click behaviour (a pile holds several records, so it has no door of its own). The button's
+ * A right-click on a member's plate (a single record) is handed to `onMemberContext`, which opens that
+ * record's menu; it neither opens the record's window nor folds the pile. One on the pile's own plate is
+ * handed to `onPileContext` with all the pile's records, and leaves the pile as it was.
+ *
+ * What this file does not do: it holds no words, no store and no rule of which marks join. The button's
  * placement and classes are a twin of `TimelineMark`'s (a `.tsx` exports components only, so the two
  * cannot share the constants). It exports a component only (the refresh rule).
  */
-import { memo, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { tip } from "../ui/Tip";
 import { popoutOpened } from "../../lib/window-focus";
 import { GLYPH_ORIGIN_PX, PLATE_PAD_PX, ROW_STEP_PX, timelineLeft } from "./geometry";
@@ -58,6 +61,9 @@ export interface TimelinePileProps {
   onFold: (pileKey: string) => void;
   /** Open the member's record window; the id of the window, or null when none could be opened. */
   onMemberOpen: (recordKey: string, clientX: number) => string | null;
+  /** A right-click on a member's plate (the column's own, never the pile's): the layer opens that record's menu. */
+  onMemberContext: (recordKey: string, e: MouseEvent<HTMLElement>) => void;
+  onPileContext: (recordKeys: string[], e: MouseEvent<HTMLElement>) => void;
 }
 
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a === b || a.join("\n") === b.join("\n");
@@ -106,12 +112,14 @@ function same(a: TimelinePileProps, b: TimelinePileProps): boolean {
     sameMembers(a.members, b.members) &&
     a.onToggle === b.onToggle &&
     a.onFold === b.onFold &&
-    a.onMemberOpen === b.onMemberOpen
+    a.onMemberOpen === b.onMemberOpen &&
+    a.onMemberContext === b.onMemberContext &&
+    a.onPileContext === b.onPileContext
   );
 }
 
 export const TimelinePile = memo(function TimelinePile(props: TimelinePileProps) {
-  const { pileKey, pct, width, face, name, lines, members, unfolded, onToggle, onFold } = props;
+  const { pileKey, pct, width, face, name, lines, members, unfolded, onToggle, onFold, onMemberContext, onPileContext } = props;
   const pile = useRef<HTMLButtonElement | null>(null);
   // One stable callback serves every member, so a tick re-renders only a member whose own state changed.
   const latest = useRef(props);
@@ -151,6 +159,12 @@ export const TimelinePile = memo(function TimelinePile(props: TimelinePileProps)
           e.stopPropagation();
           onToggle(pileKey);
         }}
+        onContextMenu={(e) =>
+          onPileContext(
+            members.map((m) => m.recordKey),
+            e,
+          )
+        }
         // The same placement and classes as `TimelineMark`'s button (see the header).
         className="pointer-events-auto absolute z-[8] flex items-start cursor-pointer border-none bg-transparent p-0 outline-none hover:z-10 focus-visible:ring-1 focus-visible:ring-signal"
         style={{
@@ -181,6 +195,7 @@ export const TimelinePile = memo(function TimelinePile(props: TimelinePileProps)
             rowPx={ROW_STEP_PX * (i + 1)}
             lifted
             onOpen={openMember}
+            onContext={onMemberContext}
           />
         ))}
     </div>

@@ -1,7 +1,7 @@
 /**
- * Resolve a Decision evidence/input `entityRef` (a raw entity id, same id scheme
+ * Resolve one of a Decision's trigger ids (a raw entity id, same id scheme
  * as the seed: tx.id / login.id) to the `EntityMatch` the navigate() primitive
- * consumes for the console's evidence↔globe cross-highlight.
+ * consumes, so that a decision's events can be listed and pressed.
  *
  * Honest-encoding degrade (spec §9): an absent ref or an id that no longer
  * resolves returns null - the row renders, but the click is inert (no navigate).

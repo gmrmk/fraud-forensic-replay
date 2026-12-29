@@ -12,17 +12,11 @@ describe("Panel", () => {
     expect(el.tagName).toBe("DIV");
     expect(el.className).toContain("instrument");
     expect(el.className).not.toContain("glass");
-    expect(el.className).not.toContain("scrim");
   });
 
   it("emits the glass material class", () => {
     const { container } = render(<Panel material="glass">body</Panel>);
     expect((container.firstElementChild as HTMLElement).className).toContain("glass");
-  });
-
-  it("emits the scrim material class", () => {
-    const { container } = render(<Panel material="scrim">body</Panel>);
-    expect((container.firstElementChild as HTMLElement).className).toContain("scrim");
   });
 
   it("emits no elevation class for the ambient default", () => {
@@ -88,36 +82,18 @@ describe("Panel", () => {
     expect(el).toBeInTheDocument();
   });
 
-  it("renders a grain child for instrument", () => {
-    const { container } = render(<Panel>body</Panel>);
-    const grain = container.querySelector(".grain");
-    expect(grain).not.toBeNull();
-    expect(grain!.getAttribute("aria-hidden")).toBe("true");
-  });
-
-  it("renders no grain child for glass", () => {
-    const { container } = render(<Panel material="glass">body</Panel>);
-    expect(container.querySelector(".grain")).toBeNull();
-  });
-
-  // happy-dom does not apply index.css, so the flat-matte glass is pinned by reading the source.
-  it("index.css holds the flat glass: one fill, an edge and the ambient elevation, no grain rule", () => {
+  // happy-dom does not apply index.css, so the flat panel is pinned by reading the source.
+  it("index.css holds the flat panel: one opaque fill and the ambient elevation, no edge line and no grain", () => {
     const cssPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../index.css");
     const css = readFileSync(cssPath, "utf8");
     const start = css.indexOf(".glass {");
     expect(start).toBeGreaterThanOrEqual(0);
     const block = css.slice(start, css.indexOf("}", start));
     expect(block).not.toContain("linear-gradient");
-    expect(block).not.toContain("inset 0 1px 0");
-    expect(block).not.toContain("inset 0 -12px");
-    expect(block).toContain("rgb(var(--glass-tint) / var(--glass-fill))");
-    expect(block).toContain("inset 0 0 0 1px");
-    expect(css).not.toContain(".glass > .grain");
-  });
-
-  it("does NOT render a grain child for scrim", () => {
-    const { container } = render(<Panel material="scrim">body</Panel>);
-    expect(container.querySelector(".grain")).toBeNull();
+    expect(block).toContain("rgb(var(--panel-base))");
+    expect(block).toContain("var(--elev-ambient)");
+    expect(block).not.toContain("inset");
+    expect(css).not.toContain("grain");
   });
 
   it("renders its children", () => {
@@ -144,34 +120,4 @@ describe("Panel", () => {
     expect((container.firstElementChild as HTMLElement).hasAttribute("data-testid")).toBe(false);
   });
 
-  // ── Phase-1 keystone: accentBorder / accentFill (read the --panel-accent seam) ──
-  // These let bespoke surfaces (DecisionConsole's per-decision accent borderTop +
-  // tinted outcome box) adopt Panel instead of hand-rolling inline styles.
-
-  it("emits the accent-border-top class for accentBorder='top'", () => {
-    const { container } = render(<Panel accent="#abc" accentBorder="top">b</Panel>);
-    expect((container.firstElementChild as HTMLElement).className).toContain("accent-border-top");
-  });
-
-  it("emits accent-border-left for accentBorder='left'", () => {
-    const { container } = render(<Panel accentBorder="left">b</Panel>);
-    expect((container.firstElementChild as HTMLElement).className).toContain("accent-border-left");
-  });
-
-  it("emits accent-border-all for accentBorder='all'", () => {
-    const { container } = render(<Panel accentBorder="all">b</Panel>);
-    expect((container.firstElementChild as HTMLElement).className).toContain("accent-border-all");
-  });
-
-  it("emits the accent-fill class for accentFill (color-mix recipe lives in index.css)", () => {
-    const { container } = render(<Panel accentFill>b</Panel>);
-    expect((container.firstElementChild as HTMLElement).className).toContain("accent-fill");
-  });
-
-  it("emits NO accent-border/accent-fill class when neither prop is set (existing Panels byte-identical)", () => {
-    const { container } = render(<Panel accent="#abc">b</Panel>);
-    const cls = (container.firstElementChild as HTMLElement).className;
-    expect(cls).not.toContain("accent-border");
-    expect(cls).not.toContain("accent-fill");
-  });
 });

@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { DetailWindow } from "./DetailWindow";
 import { usePivotStore } from "../../store/pivot";
 import { useSelection } from "../../store/selection";
 import type { EntityMatch } from "../../lib/matches";
-import type { Transaction } from "../../types";
+import type { Transaction, Transfer } from "../../types";
 import { useSchema } from "../../store/schema";
 import type { Entity } from "../../lib/entity";
 import type { ScenarioNode } from "../../lib/scenarios";
@@ -29,8 +29,8 @@ describe("DetailWindow", () => {
     const w = usePivotStore.getState().windows[0];
     if (w.kind !== "detail") throw new Error("expected detail window");
     render(<DetailWindow window={w} />);
-    expect(screen.getByText("$1275.97")).toBeInTheDocument();
-    expect(screen.getByText(/Mall · cash-out · NG/)).toBeInTheDocument();
+    expect(screen.getByText("$1,275.97")).toBeInTheDocument();
+    expect(screen.getByText(/Mall · cash-out, NG/)).toBeInTheDocument();
     expect(screen.getByText(/RISK 943/)).toBeInTheDocument();
   });
 
@@ -38,8 +38,47 @@ describe("DetailWindow", () => {
     const w = usePivotStore.getState().windows[0];
     if (w.kind !== "detail") throw new Error("expected detail window");
     render(<DetailWindow window={w} />);
-    fireEvent.click(screen.getByLabelText("Open in full inspector"));
+    fireEvent.click(screen.getByRole("button", { name: "Open in Inspector" }));
     expect(useSelection.getState().selected?.kind).toBe("fraud");
+  });
+});
+
+describe("DetailWindow refused money", () => {
+  function glance(match: EntityMatch) {
+    usePivotStore.setState({ windows: [], nextZ: 20 });
+    usePivotStore.getState().openGlance(match, { x: 10, y: 10 });
+    const w = usePivotStore.getState().windows[0];
+    if (w.kind !== "detail") throw new Error("expected detail window");
+    return render(<DetailWindow window={w} />).container;
+  }
+  const swipe = (code: string): EntityMatch => ({ kind: "fraud", tx: { ...tx, auth_response_code: code } });
+  const wire = (status: Transfer["status"]): EntityMatch => ({
+    kind: "transfer",
+    transfer: {
+      id: "tr1", account_id: "a", timestamp: "2026-05-25T10:36:00-05:00", amount: 3800, payee_id: "p",
+      rail: "wire", status, decline_reason: null, session_id: "s", is_fraud: 1,
+    },
+  });
+
+  it("strikes a declined swipe's amount and says declined", () => {
+    const struck = glance(swipe("05")).ownerDocument.querySelector("s");
+    expect(struck?.textContent).toBe("$1,275.97");
+    expect(struck?.parentElement?.textContent).toBe("$1,275.97 declined");
+  });
+
+  it("strikes a blocked transfer's amount and leaves the word to the status line", () => {
+    const struck = glance(wire("blocked")).ownerDocument.querySelector("s");
+    expect(struck?.textContent).toBe("$3,800.00");
+    expect(struck?.parentElement?.textContent).toBe("$3,800.00");
+  });
+
+  it("leaves an approved swipe and a sent transfer unmarked", () => {
+    for (const [match, printed] of [[swipe("00"), "$1,275.97"], [wire("sent"), "$3,800.00"]] as const) {
+      const container = glance(match);
+      expect(container.ownerDocument.querySelector("s")).toBeNull();
+      expect(screen.getByText(printed)).toBeInTheDocument();
+      cleanup();
+    }
   });
 });
 
@@ -52,7 +91,7 @@ describe("DetailWindow popouts", () => {
   const signIn: Entity = {
     id: "si-0628", kind: "signin", timestamp: 0, coords: { lat: 52.3676, lng: 4.9041 },
     fields: { id: "si-0628", device_id: "QX4T7N2RB9KM", ip_asn: "AS64511 Cloud host", ip_type: "datacenter" },
-    displayMetadata: { primaryLabel: "Dana Whitlow · 203.0.113.66", secondaryLabel: "", paletteKind: "signin", pivotableFields: ["device_id", "ip_asn"] },
+    displayMetadata: { primaryLabel: "Dana Whitlow, 203.0.113.66", secondaryLabel: "", paletteKind: "signin", pivotableFields: ["device_id", "ip_asn"] },
   };
 
   beforeEach(() => {
@@ -66,10 +105,19 @@ describe("DetailWindow popouts", () => {
     if (w.kind !== "detail") throw new Error("expected detail window");
     render(<DetailWindow window={w} />);
     // The header truncates at about 22 characters: the id and the view must come first.
-    expect(screen.getByRole("dialog", { name: "si-0628 · Sign-in · Dana Whitlow · 203.0.113.66" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "si-0628, Sign-in, Dana Whitlow, 203.0.113.66" })).toBeInTheDocument();
     expect(screen.getByText("QX4T7N2RB9KM")).toBeInTheDocument();
     expect(screen.getByText("Device ID")).toBeInTheDocument(); // labelled from the key, the way the inspector labels it
-    expect(screen.getByText("datacenter")).toBeInTheDocument();
+    expect(screen.getByText("Datacenter")).toBeInTheDocument();
+  });
+
+  it("a section popout drops the id from a headline that already leads with it", () => {
+    const led = { ...signIn, displayMetadata: { ...signIn.displayMetadata, primaryLabel: "si-0628, RETURN" } };
+    usePivotStore.getState().openPopout(led, { type: "section", sectionId: "sign-in", label: "Sign-in" });
+    const w = usePivotStore.getState().windows[0];
+    if (w.kind !== "detail") throw new Error("expected detail window");
+    render(<DetailWindow window={w} />);
+    expect(screen.getByRole("dialog", { name: "si-0628, Sign-in, RETURN" })).toBeInTheDocument();
   });
 
   it("a section popout draws the Inspector's rows with their icons", () => {
@@ -77,8 +125,11 @@ describe("DetailWindow popouts", () => {
     const w = usePivotStore.getState().windows[0];
     if (w.kind !== "detail") throw new Error("expected detail window");
     render(<DetailWindow window={w} />);
-    const iconOf = (label: string | RegExp) =>
-      ((screen.getByText(label).parentElement as HTMLElement).firstElementChild as Element).getAttribute("class") ?? "";
+    const iconOf = (label: string | RegExp) => {
+      // An attribute that has Matches carries its icon inside a button.
+      const head = (screen.getByText(label).parentElement as HTMLElement).firstElementChild as Element;
+      return (head.matches("button") ? (head.firstElementChild as Element) : head).getAttribute("class") ?? "";
+    };
     expect(iconOf("Device ID")).toContain("lucide-smartphone");
     expect(iconOf(/ASN$/)).toContain("lucide-router");
   });
@@ -132,5 +183,60 @@ describe("DetailWindow notes and pile popouts", () => {
     if (w.kind !== "detail") throw new Error("expected detail window");
     render(<DetailWindow window={w} byKind={{ verdict_export: [decision] }} />);
     expect(screen.getByRole("dialog", { name: "2 decisions here" })).toBeInTheDocument();
+  });
+});
+
+describe("DetailWindow payee", () => {
+  function glance(match: EntityMatch): string {
+    usePivotStore.setState({ windows: [], nextZ: 20 });
+    usePivotStore.getState().openGlance(match, { x: 10, y: 10 });
+    const w = usePivotStore.getState().windows[0];
+    if (w.kind !== "detail") throw new Error("expected detail window");
+    return render(<DetailWindow window={w} />).container.ownerDocument.body.textContent ?? "";
+  }
+  const row = { account_id: "a", timestamp: "2026-05-25T10:36:00-05:00", session_id: "s", is_fraud: 1, payee_id: "payee-9" };
+  const wire = (payee_name?: string | null): EntityMatch => ({
+    kind: "transfer",
+    transfer: { ...row, id: "tr1", amount: 3800, rail: "wire", status: "sent", decline_reason: null, payee_name },
+  });
+  const added = (payee_name?: string | null): EntityMatch => ({
+    kind: "account_event",
+    event: { ...row, id: "ae1", kind: "payee_add", field: null, old_value: null, new_value: null, payee_name },
+  });
+
+  it("names the payee in a transfer's window and in its title", () => {
+    const text = glance(wire("Sable Row Holdings"));
+    expect(text).toContain("Detail, wire to Sable Row Holdings");
+    expect(text).toContain("payee Sable Row Holdings");
+    expect(text).not.toContain("payee-9");
+  });
+
+  it("names the payee in an added payee's window", () => {
+    const text = glance(added("Sable Row Holdings"));
+    expect(text).toContain("Sable Row Holdings");
+    expect(text).not.toContain("payee-9");
+  });
+
+  it("prints the id when a row holds no name", () => {
+    for (const payee_name of [undefined, null]) {
+      const transfer = glance(wire(payee_name));
+      expect(transfer).toContain("Detail, wire to payee-9");
+      expect(transfer).toContain("payee payee-9");
+      cleanup();
+      expect(glance(added(payee_name))).toContain("payee-9");
+      cleanup();
+    }
+  });
+});
+
+describe("DetailWindow with no score", () => {
+  it("leaves the number and its word out, and keeps the source", () => {
+    usePivotStore.setState({ windows: [], nextZ: 20 });
+    usePivotStore.getState().openGlance({ kind: "fraud", tx: { ...tx, risk_score: 0 } }, { x: 10, y: 10 });
+    const w = usePivotStore.getState().windows[0];
+    if (w.kind !== "detail") throw new Error("expected detail window");
+    render(<DetailWindow window={w} />);
+    expect(screen.getByText("card_present")).toBeInTheDocument();
+    expect(screen.queryByText(/RISK/)).toBeNull();
   });
 });

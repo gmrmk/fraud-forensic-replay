@@ -59,8 +59,6 @@ export interface LayerSwitchProps {
   details?: { open: boolean; onToggle: () => void; id: string; tipLines?: readonly string[] };
   /** Keeps the row's count in the column of rows that carry a chevron. */
   gutter?: boolean;
-  /** The id of an element that describes the toggle (a note under the row). */
-  describedBy?: string;
   /** On with some of what it holds off: `aria-pressed="mixed"` and the two-part square. */
   mixed?: boolean;
   /** The label as the data holds it (no capitals, no letter spacing) at the row label's size. */
@@ -91,9 +89,12 @@ function ChevronGutter() {
   return <span aria-hidden="true" className="w-6 shrink-0" />;
 }
 
-/** The count in words: "144 / 144" is read "144 of 144"; a given spoken form wins. */
+/** A count whose two numbers are equal is one number: all of it is there. */
+const oneNumber = (count: string): string => count.replace(/^(\d+) \/ \1$/, "$1");
+
+/** The count in words: "3 / 144" is read "3 of 144"; a given spoken form wins. */
 function spokenCount(count: string, countSpoken?: string): string {
-  return countSpoken ?? count.replace(" / ", " of ");
+  return countSpoken ?? oneNumber(count).replace(" / ", " of ");
 }
 
 export function LayerSwitch({
@@ -107,7 +108,6 @@ export function LayerSwitch({
   countTone,
   details,
   gutter,
-  describedBy,
   mixed,
   plain,
   tipLines,
@@ -123,7 +123,6 @@ export function LayerSwitch({
         variant="ghost"
         aria-pressed={mixed ? "mixed" : on}
         aria-label={name}
-        aria-describedby={describedBy}
         aria-disabled={disabled ? true : undefined}
         onClick={disabled ? undefined : onToggle}
         {...(tipLines ? tip(tipLines) : {})}
@@ -152,7 +151,7 @@ export function LayerSwitch({
               className="shrink-0 font-mono text-[10px] tabular-nums"
               style={{ color: countTone ?? "var(--text-muted)" }}
             >
-              {count}
+              {oneNumber(count)}
             </span>
             <span className="sr-only">{spokenCount(count, countSpoken)}</span>
           </>
@@ -183,14 +182,11 @@ export function KeyRow({
   label,
   color,
   count,
-  countSpoken,
   gutter,
 }: {
   label: string;
   color: string;
   count: string;
-  /** What a screen reader hears for the count, when "<a> of <b>" made from it is not right. */
-  countSpoken?: string;
   gutter?: boolean;
 }) {
   return (
@@ -206,9 +202,9 @@ export function KeyRow({
           <Eyebrow className="truncate">{label}</Eyebrow>
         </span>
         <span aria-hidden="true" className="shrink-0 font-mono text-[10px] tabular-nums text-muted">
-          {count}
+          {oneNumber(count)}
         </span>
-        <span className="sr-only">{spokenCount(count, countSpoken)}</span>
+        <span className="sr-only">{spokenCount(count)}</span>
       </div>
       {gutter && <ChevronGutter />}
     </div>

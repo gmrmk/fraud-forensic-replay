@@ -48,7 +48,7 @@ function draw(open: boolean) {
   const element = (isOpen: boolean) => (
     <TrackRows
       set={set} ticks={ticks} slot={{ project, onPlotMouseDown: () => {} }} grids={[{ step: HOUR, firstBucketStart: T0 }]}
-      mirror prominence={0.5} paint={(k) => `rgb(var(--${k}-rgb))`} onPanel={(k) => `var(--${k}-on-panel)`}
+      mirror prominence={0.5} onPanel={(k) => `var(--${k}-on-panel)`}
       kindFor={(k) => k} kindLabel={(k) => k} open={isOpen} onToggle={() => {}} onActivate={() => {}} listId="rows-list"
       soloKey={null} onSolo={() => {}} plotPx={1000}
     />
@@ -81,6 +81,15 @@ describe("the rows' fold marks", () => {
     setOpen(false);
     expect(markOf(header())).toBe("closed");
     for (const t of TRIANGLES) expect(visible(header())).not.toContain(t);
+  });
+
+  it("says the count of rows on the open header only: the folded rows' own number holds it", () => {
+    const { container, setOpen } = draw(true);
+    const header = (): Element => container.querySelector("[data-track-header] button") as Element;
+    expect(visible(header())).toBe("Squad");
+    setOpen(false);
+    expect(visible(header())).toBe("Squad");
+    expect(header().getAttribute("aria-label")).toBe("Squad: 1 row");
   });
 
   it("draws a row's own control with the one mark and no margin, keeping its width and its opacity", () => {

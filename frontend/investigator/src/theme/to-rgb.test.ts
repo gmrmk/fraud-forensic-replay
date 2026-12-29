@@ -1,6 +1,6 @@
 // frontend/investigator/src/theme/to-rgb.test.ts
 import { describe, it, expect } from "vitest";
-import { hexToRgb01, hexToRgbChannels, hexToRgbTriplet, hexToRgba } from "./to-rgb";
+import { hexToRgb01, hexToRgbTriplet } from "./to-rgb";
 
 describe("hexToRgb01", () => {
   it("parses #FFFFFF to [1, 1, 1]", () => {
@@ -42,20 +42,6 @@ describe("hexToRgb01", () => {
   });
 });
 
-describe("hexToRgbChannels", () => {
-  it('returns "0, 229, 255" for #00e5ff', () => {
-    expect(hexToRgbChannels("#00e5ff")).toBe("0, 229, 255");
-  });
-
-  it('returns "255, 255, 255" for #FFFFFF', () => {
-    expect(hexToRgbChannels("#FFFFFF")).toBe("255, 255, 255");
-  });
-
-  it('returns "0, 0, 0" for #000000', () => {
-    expect(hexToRgbChannels("#000000")).toBe("0, 0, 0");
-  });
-});
-
 describe("hexToRgbTriplet", () => {
   it('returns "0 229 255" for #00e5ff (space-separated for rgb(R G B / a))', () => {
     expect(hexToRgbTriplet("#00e5ff")).toBe("0 229 255");
@@ -67,19 +53,5 @@ describe("hexToRgbTriplet", () => {
 
   it('returns "0 0 0" for #000000', () => {
     expect(hexToRgbTriplet("#000000")).toBe("0 0 0");
-  });
-});
-
-describe("hexToRgba", () => {
-  it('returns "rgba(0, 229, 255, 0.5)" for (#00e5ff, 0.5)', () => {
-    expect(hexToRgba("#00e5ff", 0.5)).toBe("rgba(0, 229, 255, 0.5)");
-  });
-
-  it('returns "rgba(255, 255, 255, 1)" for (#FFFFFF, 1)', () => {
-    expect(hexToRgba("#FFFFFF", 1)).toBe("rgba(255, 255, 255, 1)");
-  });
-
-  it('returns "rgba(0, 0, 0, 0)" for (#000000, 0)', () => {
-    expect(hexToRgba("#000000", 0)).toBe("rgba(0, 0, 0, 0)");
   });
 });

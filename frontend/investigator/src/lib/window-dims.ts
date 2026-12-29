@@ -3,7 +3,6 @@
  *  DOM rect (the window hasn't mounted yet). If the rendered components
  *  change size meaningfully, update here. */
 export const DETAIL_WINDOW_DIMS = { width: 220, height: 150 } as const;
-export const TRACE_WINDOW_DIMS = { width: 320, height: 300 } as const;
 export const COLLAPSED_BAR_HEIGHT = 34 as const;
 /** Popout estimates for stacking at a shared pin (a section is ~6 field rows plus the
  *  inspector hint). */

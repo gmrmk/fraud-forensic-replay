@@ -15,8 +15,9 @@ import { createNotesStore } from "../../store/notes";
 import { usePivotStore } from "../../store/pivot";
 import { bodyOf, clone, fixedUuids, makeNote, VISA } from "../notes/test-fixtures";
 import { buildNotesFile } from "../notes/file";
+import { flattenBody } from "../notes/body";
 import { LIMITS, type NoteDraft } from "../notes/types";
-import { STATUS, fileResult } from "../tooltip-words/notes";
+import { REPLACE_ASK, STATUS, fileResult } from "../tooltip-words/notes";
 
 const SCENARIO = "card-fraud";
 const draft = (over: Partial<NoteDraft> = {}): NoteDraft => {
@@ -245,6 +246,74 @@ describe("load", () => {
     await p.store.getState().create(draft());
     const direct = buildNotesFile(SCENARIO, [], p.store.getState().notes);
     expect(JSON.parse(await savedText(p))).toEqual(clone(direct));
+  });
+});
+
+describe("a file that would replace other words asks first", () => {
+  beforeEach(() => {
+    resetUnsaved();
+    usePlayhead.setState({ minTime: 0, maxTime: LIMITS.maxTime });
+  });
+  afterEach(() => usePlayhead.setState({ minTime: 0, maxTime: 0 }));
+
+  /** A page whose first note got newer words after the save; the second note is gone from the page. */
+  async function behind() {
+    const transport = createMemoryBacking();
+    const p = await page(transport);
+    await p.store.getState().create(draft({ time: 100, body: bodyOf("Old words.") }));
+    await p.store.getState().create(draft({ time: 200, body: bodyOf("Second note.") }));
+    const text = await savedText(p);
+    const [first, second] = p.store.getState().notes;
+    await p.store.getState().update(first.id, { link: first.link, colour: first.colour, category: first.category, decision: first.decision, body: bodyOf("Newer words.") });
+    await p.store.getState().remove(second.id);
+    const importFile = vi.fn(transport.importFile);
+    return { ...p, text, importFile, deps: { ...p.deps, transport: { ...transport, importFile } } };
+  }
+  const words = (p: Awaited<ReturnType<typeof behind>>) => p.store.getState().notes.map((n) => flattenBody(n.body));
+
+  it("asks with the count and stores nothing", async () => {
+    const p = await behind();
+    expect(await loadNotesFile(fileOf(p.text), p.deps)).toEqual({ ok: false, message: REPLACE_ASK.line(1), differ: new Map([[p.store.getState().notes[0].id, "Newer words."]]) });
+    expect(p.importFile).not.toHaveBeenCalled();
+    expect(words(p)).toEqual(["Newer words."]);
+  });
+
+  it("replace: the file's words go over the newer ones", async () => {
+    const p = await behind();
+    const { differ } = await loadNotesFile(fileOf(p.text), p.deps);
+    expect(await loadNotesFile(fileOf(p.text), p.deps, differ)).toEqual({ ok: true, message: fileResult.loaded(2) });
+    expect(words(p)).toEqual(["Old words.", "Second note."]);
+  });
+
+  it("keep: the newer words stay, the rest loads, and the page still counts as not in a file", async () => {
+    const p = await behind();
+    expect(await loadNotesFile(fileOf(p.text), p.deps, "keep")).toEqual({ ok: true, message: fileResult.loaded(1) });
+    expect(words(p)).toEqual(["Newer words.", "Second note."]);
+    expect(hasUnsaved(p.store.getState().notes, NO_MARKS)).toBe(true);
+  });
+
+  it("compares with what is stored now, so words written by another window are asked about too", async () => {
+    const p = await behind();
+    const [first] = p.store.getState().notes;
+    const other = await page(p.transport);
+    await other.store.getState().load(SCENARIO);
+    await loadNotesFile(fileOf(p.text), p.deps, (await loadNotesFile(fileOf(p.text), p.deps)).differ); // the page now agrees with the file
+    await other.store.getState().update(first.id, { link: first.link, colour: first.colour, category: first.category, decision: first.decision, body: bodyOf("From another window.") });
+    expect((await loadNotesFile(fileOf(p.text), p.deps)).differ?.size).toBe(1);
+  });
+
+  it("words that another window writes while the question stands are asked about before they are replaced", async () => {
+    const p = await behind();
+    const { differ } = await loadNotesFile(fileOf(p.text), p.deps);
+    const other = await page(p.transport);
+    await other.store.getState().load(SCENARIO);
+    const [first] = other.store.getState().notes;
+    await other.store.getState().update(first.id, { link: first.link, colour: first.colour, category: first.category, decision: first.decision, body: bodyOf("From another window.") });
+    const again = await loadNotesFile(fileOf(p.text), p.deps, differ);
+    expect(again).toMatchObject({ ok: false, message: REPLACE_ASK.line(1) });
+    expect(p.importFile).not.toHaveBeenCalled();
+    expect(words(p)).toEqual(["From another window."]);
+    expect(await loadNotesFile(fileOf(p.text), p.deps, again.differ)).toEqual({ ok: true, message: fileResult.loaded(2) });
   });
 });
 

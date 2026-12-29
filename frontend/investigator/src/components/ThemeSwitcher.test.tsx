@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { useTheme } from "../store/theme";
-import { COLOR_MODES, THEMES } from "../theme/axes";
+import { COLOR_MODES, DEFAULT_COLOR, THEMES } from "../theme/axes";
 import { contrastRatio } from "../theme/legibility";
 import { resolvePalette } from "../theme/resolve";
 import { hexToRgb01 } from "../theme/to-rgb";
@@ -29,6 +29,12 @@ describe("ThemeSwitcher", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("combobox", { name: /color mode/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /^dark$/i })).toBeNull();
+  });
+
+  it("says what the gear is on hover", () => {
+    render(<ThemeSwitcher />);
+    const gear = screen.getByRole("button", { name: /appearance/i });
+    expect(gear.getAttribute("data-tip")).toBe("Appearance\nTheme, colours and text size.");
   });
 
   it("opens the flyout on gear click, revealing theme + color controls", () => {
@@ -72,6 +78,17 @@ describe("ThemeSwitcher", () => {
       target: { value: "neon" },
     });
     expect(useTheme.getState().color).toBe("neon");
+  });
+
+  it("names every scheme with a capital, and calls the one the app opens in Default", () => {
+    render(<ThemeSwitcher />);
+    openFlyout();
+    const options = screen.getAllByRole<HTMLOptionElement>("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Rainbow", "Neon", "Deuteranopia", "Protanopia", "Tritanopia", "Monochrome", "Default",
+    ]);
+    expect(options.map((o) => o.value)).toEqual([...COLOR_MODES]);
+    expect(options.at(-1)?.value).toBe(DEFAULT_COLOR);
   });
 
   it("closes the flyout on Escape", () => {
@@ -138,7 +155,7 @@ describe("ThemeSwitcher", () => {
       const panel = screen.getByRole("dialog", { name: /appearance/i }).firstElementChild;
       return panel as HTMLElement;
     };
-    // The scroller is the Panel's div child (the Panel's first child is its grain span).
+    // The scroller is the Panel's div child.
     const scroller = () =>
       Array.from(popover().children).find((el) => el.tagName === "DIV") as HTMLElement;
 
@@ -159,7 +176,7 @@ describe("ThemeSwitcher", () => {
       expect(popover().classList.contains("w-[256px]")).toBe(false);
     });
 
-    it("holds Appearance only: no switch, no Layers heading, no time-zone note or credit", () => {
+    it("holds no switch, no Layers heading and no time-zone note", () => {
       render(<ThemeSwitcher />);
       openFlyout();
       const dialog = screen.getByRole("dialog", { name: /appearance/i });
@@ -167,7 +184,19 @@ describe("ThemeSwitcher", () => {
       expect(within(dialog).queryByRole("switch")).toBeNull();
       expect(within(dialog).queryByText("Layers")).toBeNull();
       expect(within(dialog).queryByText(/time zones/i)).toBeNull();
-      expect(within(dialog).queryByRole("link")).toBeNull();
+    });
+
+    it("names the makers of the map and of the time zones under About, each with its link", () => {
+      render(<ThemeSwitcher />);
+      openFlyout();
+      const dialog = screen.getByRole("dialog", { name: /appearance/i });
+      expect(within(dialog).getByText("About")).toBeTruthy();
+      expect(within(dialog).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual([
+        ["OpenFreeMap", "https://openfreemap.org", "_blank"],
+        ["OpenMapTiles", "https://www.openmaptiles.org/", "_blank"],
+        ["OpenStreetMap", "https://www.openstreetmap.org/copyright", "_blank"],
+        ["treyerl/timezones, MIT, opens in a new tab", "https://github.com/treyerl/timezones", "_blank"],
+      ]);
     });
 
     it("scrolls in an inner element capped to the space above the bottom stack, never on the Panel", () => {

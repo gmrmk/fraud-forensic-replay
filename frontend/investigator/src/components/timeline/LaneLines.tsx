@@ -25,7 +25,7 @@ import { BAR_FOCUS_RING, DEPTH_MAX_LINES, GUTTER } from "../../lib/bar-metrics";
 import type { BucketGrid } from "../../lib/head-edge";
 import { LANE_LINE_PX, type LaneLine } from "../../lib/lane-lines";
 import { amount, span } from "../../lib/time-words";
-import { laneDepthBlockName, laneDepthTexts, laneDepthWords, laneLineWords } from "../../lib/tooltip-words/lane-depth";
+import { laneDepthBlockName, laneDepthWords, laneLineWords } from "../../lib/tooltip-words/lane-depth";
 import { laneBarWords } from "../../lib/tooltip-words/lane";
 import {
   LANE_EDGE_VAR,
@@ -35,11 +35,12 @@ import {
   barWidthPct,
   cssRgb,
   lanePlotLabel,
+  laneTitle,
   type LaneModel,
   type LanesSlot,
 } from "../../lib/timeline-lanes";
 import type { TimelineProjector } from "../../lib/timeline-projector";
-import { useClockForm } from "../../store/clock-form";
+import { useTimeForm } from "../../hooks/useMoment";
 import { tip } from "../ui/Tip";
 import { FoldMark } from "./FoldMark";
 import { HeadSled } from "./head/HeadSled";
@@ -54,8 +55,6 @@ export interface LaneLinesProps {
   fieldLabel: string;
   slot: LanesSlot;
   formatTime: (ms: number) => string;
-  /** The width of the name column in px; the lines' plots start after it. Default GUTTER. */
-  inset?: number;
   /** The name of the one row the lane shows (solo); left out, the lines are of all rows. */
   whose?: string;
   /** The bucket grids that set where the veil starts; left out, the lane's own grid. */
@@ -82,14 +81,14 @@ interface BarsProps {
 /** One line's bars. SHORTCUT: one element per bucket in view, placed by percent, as the lane does
  *  (MagnitudeLane.tsx); it holds while a window shows a few hundred buckets for each of six lines. */
 const LineBars = memo(function LineBars({ line, project, laneName, unit, top }: BarsProps) {
-  const h24 = useClockForm((s) => s.h24);
+  const form = useTimeForm();
   const lane = line.lane;
   const width = barWidthPct(lane, project);
   const buckets: ReactElement[] = [];
   for (const bar of lane.bars) {
     const left = project.pct(bar.t);
     if (left < 100 && left + width > 0) {
-      const words = laneBarWords(laneName, line.name, span(bar.t, lane.step, h24 ? "24h" : "12h"), amount(bar.value, unit), bar.cut ? top : null);
+      const words = laneBarWords(laneName, line.name, span(bar.t, lane.step, form), amount(bar.value, unit), bar.cut ? top : null);
       buckets.push(
         <div
           key={bar.t}
@@ -126,7 +125,6 @@ const LineBars = memo(function LineBars({ line, project, laneName, unit, top }: 
 interface RowProps extends BarsProps {
   fieldLabel: string;
   laneLabel: string;
-  inset: number;
   grids: readonly BucketGrid[];
   plotPx: number | undefined;
   formatTime: (ms: number) => string;
@@ -136,7 +134,7 @@ interface RowProps extends BarsProps {
 /** One line: its name in the name column, and its plot. Memoised on its inputs, so a tick draws none
  *  of it again except what reads the playhead. */
 const LaneLineRow = memo(function LaneLineRow(p: RowProps) {
-  const { line, project, fieldLabel, laneLabel, inset } = p;
+  const { line, project, fieldLabel, laneLabel } = p;
   return (
     <div data-lane-line-row={line.key} style={{ display: "flex", alignItems: "flex-start", height: LANE_LINE_PX }}>
       <div
@@ -145,7 +143,7 @@ const LaneLineRow = memo(function LaneLineRow(p: RowProps) {
         className="font-mono text-[9px] text-text"
         style={{
           boxSizing: "border-box",
-          width: inset,
+          width: GUTTER,
           flexShrink: 0,
           paddingRight: 6,
           lineHeight: "11px",
@@ -182,7 +180,6 @@ export const LaneLines = memo(function LaneLines({
   fieldLabel,
   slot,
   formatTime,
-  inset = GUTTER,
   whose,
   grids,
   plotPx,
@@ -194,9 +191,8 @@ export const LaneLines = memo(function LaneLines({
   const isOpen = open ?? held;
   const count = lines.length;
   const laneLabel = lane.label || lane.nodeLabel;
-  const texts = laneDepthTexts(laneLabel, fieldLabel, count);
-  // The words of a bar name the lane as the lane's own bars do: its name, a dot and its quantity.
-  const laneName = lane.label ? `${lane.nodeLabel} · ${lane.label}` : lane.nodeLabel;
+  // The words of a bar name the lane as the lane's own bars do.
+  const laneName = laneTitle(lane);
   const ownGrids: readonly BucketGrid[] = grids ?? (lane.bars.length > 0 ? [{ step: lane.step, firstBucketStart: lane.bars[0].t }] : []);
   const press = (): void => {
     onOpenChange?.(!isOpen);
@@ -213,16 +209,16 @@ export const LaneLines = memo(function LaneLines({
         onClick={press}
         // `uppercase` on the button itself: the app's reset sets a button's text-transform to none.
         className={`flex min-w-0 flex-col items-start justify-center overflow-hidden whitespace-nowrap text-left font-mono text-[8px] uppercase leading-[10px] tracking-[0.18em] text-text ${BAR_FOCUS_RING}`}
-        style={{ position: "absolute", left: 0, top: -(LANE_PLOT_PX + 1), width: inset, height: LANE_PLOT_PX + 1 }}
+        style={{ position: "absolute", left: 0, top: -(LANE_PLOT_PX + 1), width: GUTTER, height: LANE_PLOT_PX + 1 }}
       >
+        {/* The lane's head says the quantity on the line above: the button's name holds it for a screen
+            reader, and it is not printed again. */}
+        <span className="sr-only">{laneLabel} </span>
         <span className="flex max-w-full items-center">
           <FoldMark open={isOpen} />
-          <span data-lane-lines-first className="min-w-0 truncate">
-            {texts.first}
+          <span data-lane-lines-second className="min-w-0 truncate text-[color:var(--caption-on-glass)]">
+            By {fieldLabel}
           </span>
-        </span>{" "}
-        <span data-lane-lines-second className="max-w-full truncate text-[color:var(--caption-on-glass)]">
-          By {fieldLabel} · <span data-lane-lines-count>{count}</span>
         </span>
       </button>
       {/* The block stays in the document while closed, so `aria-controls` names an element; it draws
@@ -249,7 +245,6 @@ export const LaneLines = memo(function LaneLines({
                 unit={lane.unit}
                 top={amount(lane.scale.top, lane.unit)}
                 fieldLabel={fieldLabel}
-                inset={inset}
                 grids={ownGrids}
                 plotPx={plotPx}
                 formatTime={formatTime}

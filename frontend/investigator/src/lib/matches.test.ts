@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   relatedEntities,
-  sessionMatchStats,
+  otherCounts,
+  standsApart,
   FIELD_SOURCES,
   isMatchableField,
-  matchBaseline,
   withExtraTransactions,
 } from "./matches";
 import type { AccountEvent, LoginEvent, Transaction, Transfer } from "../types";
@@ -102,7 +102,7 @@ describe("FIELD_SOURCES registry", () => {
     const expected = [
       "acquirer", "pos_entry_mode", "merchant_country", "mcc",
       "merchant_name", "card_id", "auth_source", "ip_asn", "device_fp",
-      "session_id", "terminal_id",
+      "session_id", "terminal_id", "category", "ip_type", "payee_id", "rail", "account_id",
     ];
     expect(Object.keys(FIELD_SOURCES).sort()).toEqual(expected.sort());
   });
@@ -238,38 +238,6 @@ describe("relatedEntities - session_id across behavioral kinds", () => {
   });
 });
 
-describe("sessionMatchStats", () => {
-  it("counts this session and takes median size of the others as baseline", () => {
-    const data = {
-      logins: [
-        login({ id: "l-a", session_id: "sess-takeover" }),
-        login({ id: "l-b", session_id: "s-1" }),
-        login({ id: "l-c", session_id: "s-2" }),
-        login({ id: "l-d", session_id: "s-3" }),
-      ],
-      accountEvents: [accountEvent({ id: "ae-a" }), accountEvent({ id: "ae-b" })],
-      transfers: [transfer({ id: "tr-a" }), transfer({ id: "tr-b" })],
-    };
-    const stats = sessionMatchStats("sess-takeover", data);
-    expect(stats.count).toBe(5);
-    expect(stats.baseline).toBe(1);
-  });
-
-  it("returns baseline 0 when this is the only session", () => {
-    const data = {
-      logins: [login({ session_id: "only" })],
-      accountEvents: [],
-      transfers: [],
-    };
-    expect(sessionMatchStats("only", data)).toEqual({ count: 1, baseline: 0 });
-  });
-
-  it("returns count 0 for an unknown session", () => {
-    const data = { logins: [login({ session_id: "s-1" })], accountEvents: [], transfers: [] };
-    expect(sessionMatchStats("missing", data).count).toBe(0);
-  });
-});
-
 describe("terminal_id as a matchable field", () => {
   it("is registered as a transaction-side field", () => {
     expect(FIELD_SOURCES.terminal_id).toEqual(["transaction"]);
@@ -306,25 +274,25 @@ describe("withExtraTransactions", () => {
   });
 });
 
-describe("matchBaseline", () => {
+describe("otherCounts", () => {
   const ctx = (transactions: Transaction[], logins: LoginEvent[] = []) => ({ transactions, logins, places: [] });
 
-  it("is the median size of the OTHER values' groups", () => {
+  it("gives how often each OTHER value of the field comes up", () => {
     const rows = [
       tx({ id: "1", mcc: "A" }), tx({ id: "2", mcc: "A" }), tx({ id: "3", mcc: "A" }),
       tx({ id: "4", mcc: "B" }),
       tx({ id: "5", mcc: "C" }), tx({ id: "6", mcc: "C" }), tx({ id: "7", mcc: "C" }),
     ];
-    expect(matchBaseline("mcc", "A", ctx(rows))).toBe(3); // others: B=1, C=3 -> upper median 3
+    expect(otherCounts("mcc", "A", ctx(rows))).toEqual([1, 3]);
   });
 
-  it("is 0 when there is no other value to compare against", () => {
-    expect(matchBaseline("mcc", "A", ctx([tx({ mcc: "A" })]))).toBe(0);
+  it("is empty when there is no other value", () => {
+    expect(otherCounts("mcc", "A", ctx([tx({ mcc: "A" })]))).toEqual([]);
   });
 
   it("ignores empty terminal ids (card-not-present rows carry none)", () => {
     const rows = [tx({ id: "1", terminal_id: "T-1" }), tx({ id: "2", terminal_id: "" }), tx({ id: "3", terminal_id: "" })];
-    expect(matchBaseline("terminal_id", "T-1", ctx(rows))).toBe(0);
+    expect(otherCounts("terminal_id", "T-1", ctx(rows))).toEqual([]);
   });
 
   it("reads the login side for login-sourced fields", () => {
@@ -333,6 +301,63 @@ describe("matchBaseline", () => {
       login({ id: "l2", device_fp: "peer" }),
       login({ id: "l3", device_fp: "peer" }),
     ];
-    expect(matchBaseline("device_fp", "own", ctx([], logins))).toBe(2);
+    expect(otherCounts("device_fp", "own", ctx([], logins))).toEqual([2]);
+  });
+
+  it("counts a session thread across sign-ins, account events and transfers", () => {
+    const data = {
+      ...ctx([], [login({ id: "l-a", session_id: "sess-takeover" }), login({ id: "l-b", session_id: "s-1" })]),
+      accountEvents: [accountEvent({ id: "ae-a" })],
+      transfers: [transfer({ id: "tr-a" })],
+    };
+    expect(relatedEntities("session_id", "sess-takeover", data)).toHaveLength(3);
+    expect(otherCounts("session_id", "sess-takeover", data)).toEqual([1]);
+  });
+});
+
+// The rows are values of the eight stories, with the counts their data gives.
+describe("standsApart (when a count is red)", () => {
+  it.each([
+    ["runs ahead: at least twice the largest other", 5, [2, 2, 2, ...Array<number>(40).fill(1)], true],
+    ["rare: a quarter of the smallest other and 5 of 100", 4, [140], true],
+    ["rare: once among 37", 1, [36], true],
+    ["rare beside several values", 1, [32, 4], true],
+    ["a third of all events is never red", 140, [4], false],
+    ["exactly a third is never red", 2, [1, 1, 1, 1], false],
+    ["the only value of its field", 7, [], false],
+    ["neither far ahead nor rare", 16, [20, 18, 12, 10, 40], false],
+    ["rare beside the others but more than 5 of 100", 3, [12, 20, 20], false],
+    ["small but not a quarter of the smallest", 2, [4, 100], false],
+  ])("%s", (_, n, others, red) => {
+    expect(standsApart(n, others)).toBe(red);
+  });
+});
+
+describe("the fields of the account story that can be matched", () => {
+  const context = {
+    transactions: [tx({ id: "t1", category: "coffee" }), tx({ id: "t2", category: "fuel" })],
+    logins: [login({ id: "l1", ip_type: "vpn" })],
+    places: [],
+    accountEvents: [accountEvent({ id: "a1", kind: "payee_add", payee_id: "payee-1", timestamp: "2026-05-26T11:00:00Z" })],
+    transfers: [{ id: "w1", account_id: "acct-priya", payee_id: "payee-1", rail: "wire", timestamp: "2026-05-26T12:00:00Z" } as Transfer],
+  };
+
+  it.each([
+    ["category", "coffee", ["auth"]],
+    ["ip_type", "vpn", ["login"]],
+    ["payee_id", "payee-1", ["account_event", "transfer"]],
+    ["rail", "wire", ["transfer"]],
+  ] as const)("%s finds its records", (field, value, kinds) => {
+    expect(relatedEntities(field, value, context).map((m) => m.kind)).toEqual(kinds);
+  });
+
+  it("an account finds its payments, logins, account events and transfers, and no other account's", () => {
+    const own = "acct-priya";
+    const found = relatedEntities("account_id", own, {
+      ...context,
+      transactions: [tx({ id: "t1", account_id: own }), tx({ id: "t2", account_id: "acct-other" })],
+      logins: [login({ id: "l1", account_id: own }), login({ id: "l2", account_id: "acct-other" })],
+    });
+    expect(found.map((m) => m.kind).sort()).toEqual(["account_event", "auth", "login", "transfer"]);
   });
 });

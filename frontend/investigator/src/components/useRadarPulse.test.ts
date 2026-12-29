@@ -1,13 +1,14 @@
 /**
- * useRadarPulse - the at-rest pulse driver (radar rings + pin-drop landing) on lib/tween,
+ * useRadarPulse - the at-rest pulse driver (radar rings + the landing of a path's stops) on lib/tween,
  * driven here by a manual frame queue. Every frame loop is capped, so no test can hang.
  * happy-dom has no prefers-reduced-motion query, so each test stubs window.matchMedia.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { useRadarPulse } from "./useRadarPulse";
+import { stopScale, useRadarPulse } from "./useRadarPulse";
+import type { LandingStop } from "../lib/globe/setupLayers";
 import { usePlayhead } from "../store/playhead";
-import { landingFraction, landingScale, LANDING_FRAC, ringFrame, RADAR_STILL_PHASE } from "../lib/globe-motion";
+import { LANDING_FRAC, ringFrame, RADAR_STILL_PHASE } from "../lib/globe-motion";
 
 const MAX_FRAMES = 200;
 const realRaf = window.requestAnimationFrame;
@@ -69,13 +70,16 @@ function makeMap(opts: { hasSource?: boolean; hasLayers?: boolean } = {}) {
 
 type FakeMap = ReturnType<typeof makeMap>;
 
-function mount(map: FakeMap, opts: { loaded?: boolean; fraud?: { id: string; ts: number }[] } = {}) {
-  const { loaded = true, fraud = [{ id: "f1", ts: 0 }] } = opts;
+const stop = (id: string, ts: number, source: LandingStop["source"] = "ml-auths"): LandingStop => ({ source, id, ts });
+const SPAN = 100_000 * LANDING_FRAC;
+
+function mount(map: FakeMap, opts: { loaded?: boolean; stops?: LandingStop[] } = {}) {
+  const { loaded = true, stops = [stop("f1", 0)] } = opts;
   return renderHook(() =>
     useRadarPulse({
       mapRef: { current: map as never },
       mapLoadedRef: { current: loaded },
-      fraudMarkersRef: { current: fraud },
+      stopsRef: { current: stops },
     }),
   );
 }
@@ -91,7 +95,7 @@ describe("useRadarPulse", () => {
   beforeEach(() => {
     installFrameQueue();
     stubReducedMotion(false);
-    usePlayhead.setState({ playhead: 1_500, minTime: 0, maxTime: 100_000 });
+    usePlayhead.setState({ playhead: 400, minTime: 0, maxTime: 100_000 });
   });
   afterEach(() => {
     window.requestAnimationFrame = realRaf;
@@ -117,12 +121,8 @@ describe("useRadarPulse", () => {
       expect(writes[i * 3 + 1]).toEqual([`ml-fraud-ping-${i}`, "circle-stroke-opacity", f.strokeOpacity]);
       expect(writes[i * 3 + 2]).toEqual([`ml-fraud-ping-${i}`, "circle-stroke-width", f.strokeWidthPx]);
     });
-    // Playhead 1,500 is one full landing span (0.015 of 100,000) past the event: landed, scale 1.
-    expect(map.setFeatureState).toHaveBeenCalledTimes(1);
-    expect(map.setFeatureState).toHaveBeenCalledWith(
-      { source: "ml-auths", id: "f1" },
-      { land: landingScale(landingFraction(1_500, 0, 100_000 * LANDING_FRAC)) },
-    );
+    // Playhead 400 is inside the landing of an event at 0 (0.015 of 100,000 is 1,500).
+    expect(map.setFeatureState.mock.calls).toEqual([[{ source: "ml-auths", id: "f1" }, { land: stopScale(400, 0, SPAN) }]]);
     view.unmount();
   });
 
@@ -161,7 +161,7 @@ describe("useRadarPulse", () => {
   });
 
   // M13: the radar loops.
-  it("keeps writing rings and landing past 2,400 ms and wraps to phase 0", () => {
+  it("keeps writing the rings past 2,400 ms and wraps to phase 0; a landing that has not changed is not written again", () => {
     const map = makeMap();
     const view = mount(map);
     // Frame 1 is elapsed 0; frame 151 is elapsed 2,400 ms, where the sawtooth wraps to 0.
@@ -177,7 +177,7 @@ describe("useRadarPulse", () => {
       map.setFeatureState.mockClear();
       fireFrames(1);
       expect(map.setPaintProperty).toHaveBeenCalledTimes(9);
-      expect(map.setFeatureState).toHaveBeenCalledTimes(1);
+      expect(map.setFeatureState).not.toHaveBeenCalled();
       expect(frames.size).toBe(1);
     }
     view.unmount();
@@ -217,19 +217,42 @@ describe("useRadarPulse", () => {
     view.unmount();
   });
 
-  it("under reduced motion the landing keeps writing from the playhead", () => {
+  // A press on a dot and a step both put the clock exactly on the event's own time.
+  it("a stop is drawn at its own time, larger than at rest, and settles to its size", () => {
+    expect(stopScale(5_000, 5_000, SPAN)).toBeCloseTo(1.6, 9);
+    const settling = [0, 0.1, 0.25, 0.5, 0.75, 1, 4].map((part) => stopScale(5_000 + part * SPAN, 5_000, SPAN));
+    for (const land of settling) expect(land).toBeGreaterThanOrEqual(1);
+    expect(settling).toEqual([...settling].sort((a, b) => b - a));
+    expect(settling.at(-1)).toBe(1);
+  });
+
+  it("a stop ahead of the playhead, or in a story without a span, has its size", () => {
+    expect(stopScale(4_999, 5_000, SPAN)).toBe(1);
+    expect(stopScale(5_000, 5_000, 0)).toBe(1);
+  });
+
+  it("follows the playhead alone: it settles, and a scrub back into the landing opens it again", () => {
+    const map = makeMap();
+    const view = mount(map);
+    const lands = () => map.setFeatureState.mock.calls.map(([, s]) => (s as { land: number }).land);
+    const at = (playhead: number) => {
+      act(() => usePlayhead.setState({ playhead }));
+      fireFrames(1);
+    };
+    at(0);
+    at(9_000);
+    at(9_001);
+    at(0);
+    expect(lands().map((n) => Math.round(n * 10) / 10)).toEqual([1.6, 1, 1.6]);
+    view.unmount();
+  });
+
+  it("under reduced motion a stop has its size at once", () => {
     stubReducedMotion(true);
     const map = makeMap();
     const view = mount(map);
     fireFrames(2);
-    expect(map.setFeatureState).toHaveBeenCalledTimes(2);
-    act(() => {
-      usePlayhead.setState({ playhead: -10_000 });
-    });
-    map.setFeatureState.mockClear();
-    fireFrames(1);
-    // Before the event: not landed yet, scale 0.
-    expect(map.setFeatureState).toHaveBeenCalledWith({ source: "ml-auths", id: "f1" }, { land: 0 });
+    expect(map.setFeatureState).not.toHaveBeenCalled();
     view.unmount();
   });
 
@@ -240,7 +263,7 @@ describe("useRadarPulse", () => {
     map.setFeatureState.mockImplementation(() => {
       throw new Error("The source 'ml-auths' does not exist in the map's style");
     });
-    const view = mount(map, { fraud: [{ id: "f1", ts: 0 }, { id: "f2", ts: 5 }] });
+    const view = mount(map, { stops: [stop("f1", 0), stop("f2", 5)] });
     expect(() => fireFrames(3)).not.toThrow();
     expect(map.setFeatureState).not.toHaveBeenCalled();
     view.unmount();

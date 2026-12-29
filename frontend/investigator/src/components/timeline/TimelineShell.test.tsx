@@ -1,15 +1,14 @@
-/** B7: the shell with no slots is the shell as it stood (pinned from the unedited file, on its case consumers), and the slots, the one-line fold and the clearing control are new. */
+/** The shell's slots, its one-line fold and the control that clears a row that is alone. */
 import { useState, type ComponentProps } from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TimelineShell, type RailSlot } from "./TimelineShell";
-import { CaseStrip } from "./CaseStrip";
 import { usePlayhead } from "../../store/playhead";
 import { useClockForm } from "../../store/clock-form";
 import { useZoomGestures } from "../../lib/use-zoom-gestures";
 import { GUTTER, HEAD_RAIL } from "../../lib/bar-metrics";
-import { caseStripWords, soloClearName, soloClearWords } from "../../lib/tooltip-words/bar";
-import { when, when24 } from "../../lib/time-words";
+import { soloClearName, soloClearWords, wholeCaseWords } from "../../lib/tooltip-words/bar";
+import { moment } from "../../lib/time-words";
 
 // The real hook runs; the mock only records what the shell passes it.
 vi.mock("../../lib/use-zoom-gestures", async (importOriginal) => {
@@ -35,31 +34,11 @@ function setStore(): void {
   });
 }
 
-/** The panel's markup, as the browser would serialise it. */
-function rootHtml(container: HTMLElement): string {
-  const root = container.querySelector("[data-eyes='TIMELINE-ROOT']");
-  if (!root) throw new Error("no TIMELINE-ROOT");
-  // The transport (the top row's last child) is another item's file and changes with it, so its
-  // box stays and its contents do not.
-  const clone = root.cloneNode(true) as HTMLElement;
-  clone.firstElementChild?.lastElementChild?.replaceChildren();
-  return clone.outerHTML;
-}
-
 // ---- helpers for the slots and the fold ---------------------------------------------------------
 /** The arrow today's bar draws at the left edge when the playhead stands before the window. */
 const ARROW_BEFORE = String.fromCharCode(0x2039);
 
 type ShellProps = Omit<ComponentProps<typeof TimelineShell>, "children">;
-
-/** The day band: a hidden, positioned box with a bottom margin. (A class selector on `h-[5px]` is
- *  parsed wrongly by the test DOM, so the band is found by these three.) */
-const BAND_SELECTOR = "div.relative.mb-1[aria-hidden='true']";
-
-const BAND = [
-  { leftPct: 0, widthPct: 50, count: 3, severe: false },
-  { leftPct: 50, widthPct: 50, count: 9, severe: true },
-];
 
 function BarUnderTest(props: ShellProps) {
   return (
@@ -86,14 +65,14 @@ function Folding({ start = false, solo }: { start?: boolean; solo?: { name: stri
   return (
     <BarUnderTest
       nameColumn
-      dayDensity={BAND}
+      overview={<div data-testid="overview" />}
       lanes={() => <div data-testid="a-lane" />}
       corner={<button type="button" data-testid="corner">rows</button>}
       fold={{
         folded,
         onToggle: () => setFolded((f) => !f),
         noun: "event",
-        strip: <CaseStrip times={[MIN + 1]} seeks={false} />,
+        strip: <i data-testid="strip" />,
         solo,
       }}
     />
@@ -109,19 +88,19 @@ describe("the name column and the other slots", () => {
     useClockForm.setState({ h24: false });
   });
 
-  it("starts the band, the track and the hours after the name column, and passes GUTTER to the zoom hook", () => {
+  it("starts the overview, the track and the hours after the name column, and passes GUTTER to the zoom hook", () => {
     const { container } = render(
-      <BarUnderTest nameColumn dayDensity={BAND} lanes={() => <div data-testid="a-lane" />} corner={<span data-testid="corner" />} />,
+      <BarUnderTest nameColumn overview={<div data-testid="overview" />} lanes={() => <div data-testid="a-lane" />} corner={<span data-testid="corner" />} />,
     );
     expect(GUTTER).toBe(148);
     expect(slider().style.marginLeft).toBe("148px");
-    expect((container.querySelector(BAND_SELECTOR) as HTMLElement).style.marginLeft).toBe("148px");
+    expect((screen.getByTestId("overview").parentElement as HTMLElement).style.marginLeft).toBe("148px");
     expect((container.querySelector("[data-timeline-axis]") as HTMLElement).style.marginLeft).toBe("148px");
     expect(vi.mocked(useZoomGestures).mock.calls.at(-1)?.[1]).toBe(148);
   });
 
   it("passes no inset to the zoom hook and draws no corner when the name column is not drawn", () => {
-    const { container } = render(<BarUnderTest dayDensity={BAND} corner={<span data-testid="corner" />} />);
+    const { container } = render(<BarUnderTest corner={<span data-testid="corner" />} />);
     expect(vi.mocked(useZoomGestures).mock.calls.at(-1)?.[1] ?? 0).toBe(0);
     expect(screen.queryByTestId("corner")).toBeNull();
     expect(container.querySelector("[data-bar-corner]")).toBeNull();
@@ -135,13 +114,6 @@ describe("the name column and the other slots", () => {
     expect(box.style.width).toBe("148px");
     expect(box.style.top).toBe("0px");
     expect(follows(box, slider())).toBe(true);
-  });
-
-  it("draws the overview in place of the day band, inside the name column's inset", () => {
-    const { container } = render(<BarUnderTest nameColumn dayDensity={BAND} overview={<div data-testid="overview" />} />);
-    expect(container.querySelector(BAND_SELECTOR)).toBeNull();
-    const holder = screen.getByTestId("overview").parentElement as HTMLElement;
-    expect(holder.style.marginLeft).toBe("148px");
   });
 
   it("puts the hours under the lanes, or above the track when axisOnTop is set", () => {
@@ -233,22 +205,22 @@ describe("the one-line fold", () => {
     useClockForm.setState({ h24: false });
   });
 
-  it("is one slider named Playhead position over the whole case, with the clock and the transport", () => {
+  it("is one slider named Playhead position over the whole case, with the readout and the transport", () => {
     const { container } = render(<Folding start />);
     const s = slider();
     expect(s.getAttribute("aria-valuemin")).toBe(String(MIN));
     expect(s.getAttribute("aria-valuemax")).toBe(String(MAX));
     expect(s.getAttribute("aria-valuenow")).toBe(String(PH));
     expect(s.getAttribute("aria-valuetext")).toBe("spoken");
-    expect(s.querySelector("[data-case-strip]")).not.toBeNull();
-    expect(container.querySelector("[data-head-clock]")).not.toBeNull();
+    expect(s.contains(screen.getByTestId("strip"))).toBe(true);
+    expect(screen.queryByTestId("readout")).not.toBeNull();
     expect(container.querySelector("button[aria-label^='Play']")).not.toBeNull();
     expect(foldButton(container).getAttribute("aria-expanded")).toBe("false");
     // Nothing of the open bar is drawn.
     for (const gone of ["[data-timeline-gestures]", "[data-timeline-axis]", "[data-bar-corner]"]) {
       expect(container.querySelector(gone), gone).toBeNull();
     }
-    for (const id of ["overlay", "a-lane", "readout", "corner"]) expect(screen.queryByTestId(id), id).toBeNull();
+    for (const id of ["overlay", "a-lane", "overview", "corner"]) expect(screen.queryByTestId(id), id).toBeNull();
     expect(container.querySelectorAll("[data-eyes='TIMELINE-ROOT']")).toHaveLength(1);
   });
 
@@ -271,19 +243,19 @@ describe("the one-line fold", () => {
 
   it("names what the strip counts and the span it covers on the slider, which keyboard focus reaches", () => {
     render(<Folding start />);
-    const lines = caseStripWords("event", when(MIN), when(MAX));
+    const lines = wholeCaseWords("event", moment(MIN), moment(MAX));
     expect(slider().getAttribute("data-tip")).toBe(lines.join("\n"));
     expect(slider().getAttribute("aria-description")).toBe(lines.join(". "));
     expect(slider().tabIndex).toBe(0);
     // The sentences, pinned here as written, since the words file has its own test elsewhere.
-    expect(lines.slice(0, 2)).toEqual(["The whole case", "Each slice counts the events in one part of the case."]);
-    expect(lines[2]).toBe(`The case runs from ${when(MIN)} to ${when(MAX)}.`);
+    expect(lines.slice(0, 2)).toEqual(["The whole case", "Each step counts the events of one day."]);
+    expect(lines[2]).toBe(`The case runs from ${moment(MIN)} to ${moment(MAX)}.`);
   });
 
   it("writes the span's two times in the clock's form", () => {
     useClockForm.setState({ h24: true });
     render(<Folding start />);
-    expect(slider().getAttribute("data-tip")).toBe(caseStripWords("event", when24(MIN), when24(MAX)).join("\n"));
+    expect(slider().getAttribute("data-tip")).toBe(wholeCaseWords("event", moment(MIN, "24h"), moment(MAX, "24h")).join("\n"));
   });
 
   it("keeps the fold button as one DOM node, with the focus on it, across a fold and an open", () => {
@@ -324,13 +296,13 @@ describe("the one-line fold", () => {
     expect(button.textContent).not.toContain("small version");
   });
 
-  it("follows the visual order in the document: button, clock, slider, transport; and open: button, corner, track, lane, hours", () => {
+  it("follows the visual order in the document: button, readout, slider, transport; and open: button, corner, track, lane, hours", () => {
     const { container } = render(<Folding start />);
     const button = foldButton(container);
-    const clock = container.querySelector("[data-head-clock]") as HTMLElement;
+    const readout = screen.getByTestId("readout");
     const play = container.querySelector("button[aria-label^='Play']") as HTMLElement;
-    expect(follows(button, clock)).toBe(true);
-    expect(follows(clock, slider())).toBe(true);
+    expect(follows(button, readout)).toBe(true);
+    expect(follows(readout, slider())).toBe(true);
     expect(follows(slider(), play)).toBe(true);
     fireEvent.click(button);
     const corner = screen.getByTestId("corner");
@@ -363,7 +335,7 @@ describe("the one line carries the row that is alone, with a mark that clears it
 
   it("draws a button with the row's name and a mark, named for the state, that clears the solo", () => {
     const onClear = vi.fn();
-    const { container } = render(<Folding start solo={{ name: "Ostwick Logic", onClear }} />);
+    render(<Folding start solo={{ name: "Ostwick Logic", onClear }} />);
     const clear = screen.getByRole("button", { name: soloClearName("Ostwick Logic") });
     expect(clear.getAttribute("data-solo-clear")).not.toBeNull();
     expect(clear.textContent).toContain("Ostwick Logic");
@@ -379,8 +351,8 @@ describe("the one line carries the row that is alone, with a mark that clears it
     expect(clear.className).toContain("focus-visible:ring-signal"); // the bar's one focus ring
     fireEvent.click(clear);
     expect(onClear).toHaveBeenCalledTimes(1);
-    // It sits between the clock and the slider.
-    expect(follows(container.querySelector("[data-head-clock]") as Element, clear)).toBe(true);
+    // It sits between the readout and the slider.
+    expect(follows(screen.getByTestId("readout"), clear)).toBe(true);
     expect(follows(clear, slider())).toBe(true);
   });
 
@@ -457,26 +429,60 @@ describe("a key pressed on a button inside the track is not the track's key", ()
   });
 });
 
-describe("TimelineShell with no slots draws today's DOM", () => {
+describe("the clock's switch on the bar", () => {
+  beforeEach(() => {
+    setStore();
+    useClockForm.setState({ h24: false });
+  });
+  // The form is one value for the page and outlives the test.
+  afterEach(() => useClockForm.setState({ h24: false }));
+
+  /** The last control of the top row's last box, which is the transport. */
+  const lastControl = (c: HTMLElement): HTMLElement => {
+    const row = c.querySelector("[data-eyes='TIMELINE-ROOT']")?.firstElementChild as HTMLElement;
+    return Array.from(row.lastElementChild!.querySelectorAll("button")).at(-1) as HTMLElement;
+  };
+
+  it("is the last control of the shell's own transport, and a press turns it", () => {
+    const { container } = render(<BarUnderTest />);
+    const last = lastControl(container);
+    expect(last.textContent).toBe("12h");
+    fireEvent.click(last);
+    expect(last.textContent).toBe("24h");
+  });
+
+  it("stays on the folded line", () => {
+    const { container } = render(<Folding start />);
+    const last = lastControl(container);
+    expect(last.textContent).toBe("12h");
+    fireEvent.click(last);
+    expect(last.textContent).toBe("24h");
+  });
+
+  it("turns the hours under the bar when the window is a few hours wide", () => {
+    // Half a day from noon in Houston, so the marks carry clock times and not dates.
+    usePlayhead.setState({ windowMin: MIN + 5 * DAY + 12 * HOUR, windowMax: MIN + 6 * DAY });
+    const { container } = render(<BarUnderTest />);
+    const hours = () => container.querySelector("[data-timeline-axis]")?.textContent;
+    expect(hours()).toContain("4:00p");
+    expect(hours()).not.toContain("16:00");
+    fireEvent.click(lastControl(container));
+    expect(hours()).toContain("16:00");
+    expect(hours()).not.toContain("4:00p");
+  });
+
+  it.each([false, true])("is not added to a transport the bar brings itself (folded: %s)", (folded) => {
+    render(<BarUnderTest transport={<div />} fold={{ folded, onToggle: () => {}, noun: "event", strip: <i /> }} />);
+    expect(screen.queryByRole("button", { name: /^12h/ })).toBeNull();
+  });
+});
+
+describe("the clock's line along the track", () => {
   beforeEach(setStore);
 
-  it("case consumer: window domain, band, step keys, a lane", () => {
-    const { container } = render(
-      <TimelineShell
-        readout={<span>readout</span>}
-        dayDensity={[
-          { leftPct: 0, widthPct: 50, count: 3, severe: false },
-          { leftPct: 50, widthPct: 50, count: 9, severe: true },
-        ]}
-        scrubDomain="window"
-        ariaLabel="Playhead position"
-        formatValueText={() => "spoken"}
-        onStep={() => {}}
-        lanes={() => <div data-testid="a-lane" />}
-      >
-        {() => <i data-testid="overlay" />}
-      </TimelineShell>,
-    );
-    expect(rootHtml(container)).toMatchInlineSnapshot(`"<div class="glass mb-3 z-10 rounded-none px-3 pt-2 pb-2" data-eyes="TIMELINE-ROOT" style=""><div class="flex items-center justify-between mb-2"><span>readout</span><div class="flex items-center gap-1"></div></div><div class="relative h-[5px] mb-1" aria-hidden="true"><button type="button" tabindex="-1" class="absolute top-0 h-full cursor-pointer border-none p-0" style="left: 0%; width: calc(50% - 1px);" title="3 events"></button><button type="button" tabindex="-1" class="absolute top-0 h-full cursor-pointer border-none p-0" style="left: 50%; width: calc(50% - 1px);" title="9 events"></button></div><div data-timeline-gestures="true"><div tabindex="0" class="relative h-8 cursor-pointer select-none rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-accent" role="slider" aria-label="Playhead position" aria-valuemin="1779858000000" aria-valuemax="1780376400000" aria-valuenow="1780128000000" aria-valuetext="spoken" aria-keyshortcuts=", . M"><i data-testid="overlay"></i><div class="absolute top-1/2 left-0 right-0 h-px bg-panel-border"></div><div class="absolute top-1/2 left-0 h-px bg-accent-dim" style="width: 52.083333333333336%; z-index: 5;"></div><div class="absolute top-1/2 -translate-y-1/2 w-px h-1.5 bg-panel-border-strong" style="left: 13.194444444444445%; z-index: 1;"></div><div class="absolute top-1/2 -translate-y-1/2 w-px h-1.5 bg-panel-border-strong" style="left: 29.86111111111111%; z-index: 1;"></div><div class="absolute top-1/2 -translate-y-1/2 w-px h-1.5 bg-panel-border-strong" style="left: 46.52777777777778%; z-index: 1;"></div><div class="absolute top-1/2 -translate-y-1/2 w-px h-1.5 bg-panel-border-strong" style="left: 63.19444444444444%; z-index: 1;"></div><div class="absolute top-1/2 -translate-y-1/2 w-px h-1.5 bg-panel-border-strong" style="left: 79.86111111111111%; z-index: 1;"></div><div class="absolute top-1/2 -translate-y-1/2 w-px h-1.5 bg-panel-border-strong" style="left: 96.52777777777779%; z-index: 1;"></div><div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-accent rounded-full shadow-[0_0_10px_rgb(var(--r1-rgb)/0.6)] pointer-events-none" style="left: 52.083333333333336%; z-index: 5;"></div></div><div data-testid="a-lane"></div></div><div data-timeline-axis="true" class="relative h-3 mt-1"><span class="absolute font-mono text-[9px] tracking-widest text-text -translate-x-1/2" style="left: 13.194444444444445%;">May 27</span><span class="absolute font-mono text-[9px] tracking-widest text-text -translate-x-1/2" style="left: 29.86111111111111%;">May 28</span><span class="absolute font-mono text-[9px] tracking-widest text-text -translate-x-1/2" style="left: 46.52777777777778%;">May 29</span><span class="absolute font-mono text-[9px] tracking-widest text-text -translate-x-1/2" style="left: 63.19444444444444%;">May 30</span><span class="absolute font-mono text-[9px] tracking-widest text-text -translate-x-1/2" style="left: 79.86111111111111%;">May 31</span><span class="absolute font-mono text-[9px] tracking-widest text-text -translate-x-1/2" style="left: 96.52777777777779%;">Jun 1</span></div></div>"`);
+  it("takes no press, so a circle or a dot under its one pixel is still pressed", () => {
+    const { container } = render(<BarUnderTest transport={<div />} />);
+    const line = container.querySelector('[role="slider"] .bg-accent-dim');
+    expect(line?.classList.contains("pointer-events-none")).toBe(true);
   });
 });

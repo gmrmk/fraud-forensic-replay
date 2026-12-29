@@ -15,16 +15,16 @@ describe("the rows' words", () => {
   it("says nothing of the grouping where there is no heading: no coined word for it", () => {
     expect(rowsFoldWords("", 2)).toEqual(["2 rows", "The row with the most events is first. Press to fold or open the rows."]);
     expect(rowsFoldWords("", 1)[0]).toBe("1 row");
-    expect(restRowWords("Stop", "", kinds)).toEqual(["Stop", "Stop 3 · Visit 1"]);
+    expect(restRowWords("Stop", "", kinds)).toEqual(["Stop", "Stop 3, Visit 1"]);
     for (const s of [...rowsFoldWords("", 2), ...restRowWords("Stop", "", kinds)]) expect(s).not.toMatch(/Rows:|grouping value/);
   });
 
   it("words a row's name with the heading, the whole name, its events by kind and the bars' sum", () => {
-    expect(rowWords("Squad", "A Very Long Squad Name That Is Cut On Screen", kinds, { barName: "Load · Weight", amount: "9 kg" })).toEqual([
+    expect(rowWords("Squad", "A Very Long Squad Name That Is Cut On Screen", kinds, { barName: "Load, Weight", amount: "9 kg" })).toEqual([
       "Squad",
       "A Very Long Squad Name That Is Cut On Screen",
-      "Stop 3 · Visit 1",
-      "Load · Weight in all: 9 kg",
+      "Stop 3, Visit 1",
+      "Load, Weight in all: 9 kg",
     ]);
   });
 
@@ -37,7 +37,7 @@ describe("the rows' words", () => {
     const lines = restRowWords("Stop", "Squad", kinds);
     expect(lines[0]).toBe("Stop");
     expect(lines[1]).toBe("These events have no Squad. They have a row of their own.");
-    expect(lines[2]).toBe("Stop 3 · Visit 1");
+    expect(lines[2]).toBe("Stop 3, Visit 1");
   });
 
   it("words a row's triangle: a row opens into lines, and closes", () => {
@@ -46,11 +46,11 @@ describe("the rows' words", () => {
   });
 
   it("words a member line with its label, its value, its events and its bars' sum", () => {
-    expect(memberLineWords("Bay", "k-9", ["Mon Jun 8 · 9:00a · note"], { barName: "Load · Weight", amount: "9 kg" })).toEqual([
+    expect(memberLineWords("Bay", "k-9", ["Mon, Jun 8 at 9:00 AM, note"], { barName: "Load, Weight", amount: "9 kg" })).toEqual([
       "Bay",
       "k-9",
-      "Mon Jun 8 · 9:00a · note",
-      "Load · Weight in all: 9 kg",
+      "Mon, Jun 8 at 9:00 AM, note",
+      "Load, Weight in all: 9 kg",
     ]);
     expect(memberLineWords("Bay", "k-9", [], null)).toEqual(["Bay", "k-9"]);
   });

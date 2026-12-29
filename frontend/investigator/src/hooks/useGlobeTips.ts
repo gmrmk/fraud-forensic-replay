@@ -17,7 +17,7 @@ import { useEffect, useRef } from "react";
 import { showTipAt } from "../components/ui/Tip";
 import { globeTip, type GlobeTipEntry } from "../lib/globe-tip";
 import type { TimeForm } from "../lib/time-words";
-import { useClockForm } from "../store/clock-form";
+import { timeFormNow } from "./useMoment";
 
 /** The calls the hook makes on the map (a MapLibre `Map` satisfies it; a test passes a fake). */
 export type GlobeTipMap = {
@@ -47,8 +47,7 @@ const REACH_PX = 3;
 
 /** Binds the tooltip to the map now and returns the function that unbinds it and hides the tooltip. */
 export function installGlobeTips(map: GlobeTipMap, read: () => GlobeTipRead): () => void {
-  // `showTipAt(null)` clears the tooltip layer whoever set it, and a tooltip that keyboard focus
-  // holds on a node must stay (Tip.tsx), so the map hides only a tooltip it showed itself.
+  // Whether the map has a tooltip to hide.
   let shown = false;
   const hide = (): void => {
     if (!shown) return;
@@ -108,6 +107,6 @@ export function useGlobeTips(map: GlobeTipMap | null, input: GlobeTipsInput): vo
   useEffect(() => {
     if (!map) return;
     // The clock's form is read from its store at each move, so a switch of it shows at once.
-    return installGlobeTips(map, () => ({ ...latest.current, form: useClockForm.getState().h24 ? "24h" : "12h" }));
+    return installGlobeTips(map, () => ({ ...latest.current, form: timeFormNow() }));
   }, [map]);
 }

@@ -1,52 +1,64 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import { SrAnnouncer } from "./SrAnnouncer";
-import { useSessionFilter } from "../store/session-filter";
+import { useDecisionData } from "../store/decision-data";
+import { useMatches } from "../store/matches";
 import { usePivotData } from "../store/pivot-data";
-import type { LoginEvent } from "../types";
+import { usePlayhead } from "../store/playhead";
+import { useSelection } from "../store/selection";
+import type { Decision } from "../lib/decisions";
+import type { Transaction } from "../types";
 
-function fakeLogin(session_id: string, id: string): LoginEvent {
-  return {
-    id, account_id: "a", timestamp: "2026-05-25T10:07:00-05:00",
-    ip: "192.0.2.1", ip_country: "US", ip_lat: 0, ip_lng: 0,
-    ip_type: "residential", ip_asn: "AS1", ip_reputation: 90,
-    device_fp: "dev", user_agent: "ua", outcome: "success",
-    session_id, two_fa_used: 0,
-    device_first_seen_at: "2026-01-01T00:00:00-05:00",
-    device_trust: "known", auth_method: "password", challenge_reason: null,
-  };
-}
+const T0 = Date.parse("2026-05-25T10:00:00Z");
+const visit = (n: number) =>
+  ({ id: `tx-${n}`, mcc: "5812", timestamp: new Date(T0 + n * 60_000).toISOString(), amount: 1, is_fraud: 0 }) as unknown as Transaction;
+const said = () => screen.getByRole("status").textContent;
+const moveTo = (n: number) => act(() => usePlayhead.setState({ playhead: T0 + n * 60_000 }));
 
-describe("SrAnnouncer (G3 - aria-live thread announcer)", () => {
+describe("SrAnnouncer", () => {
   beforeEach(() => {
-    useSessionFilter.setState({ selectedSessionId: null });
-    usePivotData.setState({ logins: [], accountEvents: [], transfers: [] });
+    useMatches.setState({ active: null });
+    useSelection.setState({ selected: null });
+    useDecisionData.setState({ all: [] });
+    usePivotData.setState({ transactions: [visit(1), visit(2), visit(3)], logins: [], accountEvents: [], transfers: [], entities: [] });
+    usePlayhead.setState({ playhead: T0 + 60_000, isPlaying: false, isScrubbing: false });
   });
 
-  it("exposes a polite status live region", () => {
+  it("is a polite status region, silent on mount", () => {
     render(<SrAnnouncer />);
-    const region = screen.getByRole("status");
-    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+    expect(said()).toBe("");
   });
 
-  it("is SILENT on mount - no spurious 'cleared' (initial selection is already null)", () => {
+  it("says the head when Matches open, and that they closed", () => {
     render(<SrAnnouncer />);
-    expect(screen.getByRole("status").textContent).toBe("");
+    act(() => useMatches.getState().open("mcc", "5812"));
+    expect(said()).toBe("MCC 5812, 3 matches");
+    act(() => useMatches.getState().close());
+    expect(said()).toBe("Matches closed");
   });
 
-  it("announces 'active: N events' on thread select (N from sessionMatchStats)", () => {
-    usePivotData.setState({ logins: [fakeLogin("s1", "l1"), fakeLogin("s1", "l2")], accountEvents: [], transfers: [] });
+  it("says the new place at a step", () => {
     render(<SrAnnouncer />);
-    act(() => useSessionFilter.setState({ selectedSessionId: "s1" }));
-    expect(screen.getByRole("status").textContent).toBe("Session thread active: 2 events");
+    act(() => useMatches.getState().open("mcc", "5812"));
+    moveTo(2);
+    expect(said()).toBe("Match 2 of 3");
   });
 
-  it("announces 'cleared' ONLY on a real active -> null transition", () => {
-    usePivotData.setState({ logins: [fakeLogin("s1", "l1")], accountEvents: [], transfers: [] });
+  it("says nothing while the case plays, and the place once it stops", () => {
     render(<SrAnnouncer />);
-    act(() => useSessionFilter.setState({ selectedSessionId: "s1" }));
-    expect(screen.getByRole("status").textContent).toBe("Session thread active: 1 event");
-    act(() => useSessionFilter.setState({ selectedSessionId: null }));
-    expect(screen.getByRole("status").textContent).toBe("Session thread cleared");
+    act(() => useMatches.getState().open("mcc", "5812"));
+    act(() => usePlayhead.setState({ isPlaying: true }));
+    moveTo(3);
+    expect(said()).toBe("MCC 5812, 3 matches");
+    act(() => usePlayhead.setState({ isPlaying: false }));
+    expect(said()).toBe("Match 3 of 3");
+  });
+
+  it("names a rule's Matches by its verdict", () => {
+    useDecisionData.setState({ all: [{ id: "decision:r:1", verdict: "REVIEW", triggerEntityIds: ["tx-1"] } as unknown as Decision] });
+    render(<SrAnnouncer />);
+    act(() => useMatches.getState().openRule("decision:r:1"));
+    expect(said()).toBe("Review, 1 match");
   });
 });

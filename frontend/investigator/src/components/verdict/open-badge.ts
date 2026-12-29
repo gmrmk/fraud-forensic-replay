@@ -21,7 +21,7 @@ export function openBadge(pile: Pile, trigger: HTMLElement, nodes: readonly Scen
   const one = pile.members.length === 1 ? pile.members[0] : null;
   if (one && pile.family === "queue") {
     const rule = queuingDecision(one.entity.id);
-    if (rule) useMatches.getState().openRule(rule.id);
+    if (rule) useMatches.getState().toggleRule(rule.id);
     return;
   }
   const node = one ? nodes.find((n) => n.kind === one.entity.kind) : undefined;

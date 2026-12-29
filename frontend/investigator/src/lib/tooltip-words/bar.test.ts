@@ -7,25 +7,25 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BAR_PART, caseStripWords, soloClearName, soloClearWords } from "./bar";
+import { BAR_PART, soloClearName, soloClearWords, wholeCaseWords } from "./bar";
 
 const words = (s: string): number => s.trim().split(/\s+/).length;
 /** A sentence is a line with a full stop; a title has none. */
 const sentences = (lines: readonly string[]): string[] => lines.filter((l) => l.endsWith("."));
 
-describe("caseStripWords", () => {
-  const lines = caseStripWords("event", "May 25, 12:00 AM", "Jun 4, 12:00 AM");
+describe("wholeCaseWords", () => {
+  const lines = wholeCaseWords("event", "May 25, 12:00 AM", "Jun 4, 12:00 AM");
 
-  it("names the strip, says what a slice counts and gives the span", () => {
+  it("names the case, says what a step of the chart counts and gives the span", () => {
     expect(lines).toEqual([
       "The whole case",
-      "Each slice counts the events in one part of the case.",
+      "Each step counts the events of one day.",
       "The case runs from May 25, 12:00 AM to Jun 4, 12:00 AM.",
     ]);
   });
 
   it("takes the node noun as an argument", () => {
-    expect(caseStripWords("transaction", "a", "b")[1]).toBe("Each slice counts the transactions in one part of the case.");
+    expect(wholeCaseWords("transaction", "a", "b")[1]).toBe("Each step counts the transactions of one day.");
   });
 
   it("keeps a description to 25 words and the title free of a full stop", () => {
@@ -68,7 +68,7 @@ describe("the file", () => {
   });
 
   it("holds no word the vocabulary replaced", () => {
-    const text = [...caseStripWords("event", "a", "b"), ...soloClearWords("X"), BAR_PART].join(" ");
+    const text = [...wholeCaseWords("event", "a", "b"), ...soloClearWords("X"), BAR_PART].join(" ");
     for (const old of ["moment", "replay", "unfold", "solo", "the bar", "track"]) {
       expect(text.toLowerCase()).not.toContain(old);
     }

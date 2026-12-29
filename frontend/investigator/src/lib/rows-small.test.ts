@@ -15,7 +15,6 @@ import {
   buildCountModel,
   cellAt,
   countFigureText,
-  countLabelText,
   houstonDayEnd,
   houstonDayStart,
 } from "./rows-small";
@@ -57,7 +56,7 @@ function makeSet(rows: number, events: readonly Ev[], bars: readonly Bar[], step
   const ticks: RowTick[] = events.map((e, n) => {
     const id = `e${n}`;
     trackOf.set(id, e.row);
-    return { id, kind: "k", label: id, secondary: "", facts: [], t: e.t, session: null, challengeVar: null, newDevice: false, blocked: false };
+    return { id, kind: "k", label: id, secondary: "", facts: [], t: e.t, challengeVar: null, newDevice: false, blocked: false };
   });
   const set: TrackSet = {
     by: "g",
@@ -251,17 +250,6 @@ describe("the printed words", () => {
 
   it("prints the soloed row's count alone", () => {
     expect(countFigureText(3, 30, true)).toBe("3");
-  });
-
-  it("prints the name cell's range, 0 to the largest count of the whole case", () => {
-    expect(countLabelText(HOUR, 24, false)).toBe("Active / 1H · 0 to 24");
-    expect(countLabelText(DAY, 9, false)).toBe("Active / 1D · 0 to 9");
-    expect(countLabelText(DAY, 4, false)).toBe("Active / 1D · 0 to 4");
-  });
-
-  it("says events under a solo, and leaves the step out when it is not a whole unit", () => {
-    expect(countLabelText(HOUR, 3, true)).toBe("Events / 1H · 0 to 3");
-    expect(countLabelText(0, 24, false)).toBe("Active · 0 to 24");
   });
 });
 

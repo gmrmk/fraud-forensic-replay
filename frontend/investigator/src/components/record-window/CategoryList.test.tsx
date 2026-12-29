@@ -10,7 +10,7 @@ import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
 import { VISA, VISA_GROUPED } from "../../lib/notes/test-fixtures";
 import { resetNotesTransport, startNotesTransport } from "../../lib/notes-io/session";
 import type { MarksBacking } from "../../lib/notes-io/transport";
-import { CATEGORY_ADD, CATEGORY_FIELD_BUTTONS } from "../../lib/tooltip-words/notes";
+import { CATEGORY_FIELD_BUTTONS } from "../../lib/tooltip-words/notes";
 import {
   ADD_TIP,
   CANCEL_TIP,
@@ -18,6 +18,7 @@ import {
   FAIL_CATEGORY,
   FIELD_TIP,
   NONE_CHOSEN,
+  REASON_ADD,
   STATUS,
   STORY_WORD_TIP,
   TYPED_TIP,
@@ -45,7 +46,7 @@ const storyFails = () => [
   decision("d3", "FAIL", "FRAUD", "2026-06-09T10:00:00-05:00"),
 ];
 
-const trigger = () => screen.getByRole("button", { name: /^Fail category/ });
+const trigger = () => screen.getByRole("button", { name: /^Reason/ });
 const nodeOf = () => useMarksStore.getState().nodes.find((n) => n.record.id === REC.id) ?? null;
 const rowNames = () => within(screen.getByRole("list")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
 
@@ -67,20 +68,20 @@ afterEach(() => {
 });
 
 describe("CategoryList: the trigger and the one list", () => {
-  it("the trigger is named Fail category and its value, shows a dash with no category, and starts folded", () => {
+  it("the trigger is named Reason and its value, asks for one with none chosen, and starts folded", () => {
     render(<Harness />);
     const t = screen.getByRole("button", { name: `${FAIL_CATEGORY.name} ${NONE_CHOSEN}` });
-    expect(NONE_CHOSEN).toBe("-");
+    expect(NONE_CHOSEN).toBe("Choose a reason");
     expect(t).toHaveAttribute("aria-expanded", "false");
     expect(t).toHaveAttribute("data-tip", FAIL_CATEGORY.tip);
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("a press unfolds the story's failing words in time order, then the typed ones, then Type a category", () => {
+  it("a press unfolds the story's failing words in time order, without their capitals but for a short code, then the typed ones, then Add a reason", () => {
     render(<Harness />);
     fireEvent.click(trigger());
     expect(trigger()).toHaveAttribute("aria-expanded", "true");
-    expect(rowNames()).toEqual(["ATO", "FRAUD", "Shared key", TYPE_ROW.name]);
+    expect(rowNames()).toEqual(["ATO", "Fraud", "Shared key", TYPE_ROW.name]);
   });
 
   it("the list is in the window's flow, never an overlay, and scrolls after eight rows", () => {
@@ -97,10 +98,10 @@ describe("CategoryList: the trigger and the one list", () => {
   it("a press on a row stores the category, folds the list, returns focus to the trigger and shows the value", async () => {
     render(<Harness />);
     fireEvent.click(trigger());
-    fireEvent.click(screen.getByRole("button", { name: "FRAUD" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fraud" }));
     await waitFor(() => expect(nodeOf()?.category).toBe("FRAUD"));
     await waitFor(() => expect(screen.queryByRole("list")).toBeNull());
-    expect(screen.getByRole("button", { name: `${FAIL_CATEGORY.name} FRAUD` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `${FAIL_CATEGORY.name} Fraud` })).toBeInTheDocument();
     expect(document.activeElement).toBe(trigger());
   });
 
@@ -108,7 +109,7 @@ describe("CategoryList: the trigger and the one list", () => {
     await useMarksStore.getState().setCategory(REC, "FRAUD");
     render(<Harness />);
     fireEvent.click(trigger());
-    const chosen = screen.getByRole("button", { name: "FRAUD" });
+    const chosen = screen.getByRole("button", { name: "Fraud" });
     expect(chosen).toHaveAttribute("aria-pressed", "true");
     expect(chosen.querySelector("svg")).not.toBeNull();
     expect(screen.getByRole("button", { name: "ATO" })).toHaveAttribute("aria-pressed", "false");
@@ -124,7 +125,7 @@ describe("CategoryList: the trigger and the one list", () => {
     render(<Harness />);
     fireEvent.click(trigger());
     expect(screen.getByRole("button", { name: "ATO" })).toHaveAttribute("data-tip", STORY_WORD_TIP);
-    expect(screen.getByRole("button", { name: "FRAUD" })).toHaveAttribute("data-tip", CHOSEN_TIP);
+    expect(screen.getByRole("button", { name: "Fraud" })).toHaveAttribute("data-tip", CHOSEN_TIP);
     expect(screen.getByRole("button", { name: "Shared key" })).toHaveAttribute("data-tip", TYPED_TIP);
     expect(screen.getByRole("button", { name: TYPE_ROW.name })).toHaveAttribute("data-tip", TYPE_ROW.tip);
   });
@@ -133,11 +134,11 @@ describe("CategoryList: the trigger and the one list", () => {
     await useMarksStore.getState().addFailCategory("ato");
     render(<Harness />);
     fireEvent.click(trigger());
-    expect(rowNames()).toEqual(["ATO", "FRAUD", "Shared key", TYPE_ROW.name]);
+    expect(rowNames()).toEqual(["ATO", "Fraud", "Shared key", TYPE_ROW.name]);
     expect(screen.getByRole("button", { name: "ATO" })).toHaveAttribute("data-tip", STORY_WORD_TIP);
   });
 
-  it("a story with no failed decision unfolds to Type a category alone, after the typed names", async () => {
+  it("a story with no failed decision unfolds to Add a reason alone, after the typed names", async () => {
     usePivotData.setState({ entities: [] });
     render(<Harness />);
     fireEvent.click(trigger());
@@ -193,11 +194,11 @@ describe("CategoryList: the typing row", () => {
     fireEvent.click(trigger());
     fireEvent.click(screen.getByRole("button", { name: TYPE_ROW.name }));
   };
-  const field = () => screen.getByRole("textbox", { name: CATEGORY_ADD.field });
+  const field = () => screen.getByRole("textbox", { name: REASON_ADD.field });
   const type = (v: string) => fireEvent.change(field(), { target: { value: v } });
   const addButton = () => screen.getByRole("button", { name: CATEGORY_FIELD_BUTTONS.add });
 
-  it("Type a category replaces the list with a field and the two buttons, outside any form", () => {
+  it("Add a reason replaces the list with a field and the two buttons, outside any form", () => {
     open();
     expect(screen.queryByRole("list")).toBeNull();
     expect(field()).toHaveAttribute("autocomplete", "off");
@@ -224,7 +225,7 @@ describe("CategoryList: the typing row", () => {
     open();
     for (const v of [VISA, VISA_GROUPED]) {
       type(v);
-      expect(screen.getByRole("status").textContent).toBe(CATEGORY_ADD.card);
+      expect(screen.getByRole("status").textContent).toBe(REASON_ADD.card);
       expect(addButton()).toBeDisabled();
       fireEvent.click(addButton());
       // The disabled button proves nothing about the guard itself: Enter reaches it too.
@@ -260,7 +261,7 @@ describe("CategoryList: the typing row", () => {
   it("a name of 25 characters shows the too-long line and sends nothing", () => {
     open();
     type("x".repeat(25));
-    expect(screen.getByRole("status").textContent).toBe(CATEGORY_ADD.tooLong);
+    expect(screen.getByRole("status").textContent).toBe(REASON_ADD.tooLong);
     expect(addButton()).toBeDisabled();
     type("x".repeat(24));
     expect(screen.queryByRole("status")).toBeNull();
@@ -270,9 +271,9 @@ describe("CategoryList: the typing row", () => {
   it("a name the shown list holds, ignoring case, is refused: a story word and a typed one", () => {
     open();
     type("fraud");
-    expect(screen.getByRole("status").textContent).toBe(CATEGORY_ADD.exists);
+    expect(screen.getByRole("status").textContent).toBe(REASON_ADD.exists);
     type("SHARED KEY");
-    expect(screen.getByRole("status").textContent).toBe(CATEGORY_ADD.exists);
+    expect(screen.getByRole("status").textContent).toBe(REASON_ADD.exists);
     expect(addButton()).toBeDisabled();
   });
 
@@ -300,7 +301,7 @@ describe("CategoryList: the typing row", () => {
     type("Lead");
     fireEvent.click(screen.getByRole("button", { name: CATEGORY_FIELD_BUTTONS.cancel }));
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(rowNames()).toEqual(["ATO", "FRAUD", "Shared key", TYPE_ROW.name]);
+    expect(rowNames()).toEqual(["ATO", "Fraud", "Shared key", TYPE_ROW.name]);
     expect(useMarksStore.getState().failCategories).toEqual(["Shared key"]);
     // A second open starts with an empty field.
     fireEvent.click(screen.getByRole("button", { name: TYPE_ROW.name }));

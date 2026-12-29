@@ -15,7 +15,8 @@
 // the rows' list, whose name and row count change with the grouping; this control adds no live region.
 // The menu is mounted only while it is open, so the button points at no element that could be absent.
 //
-// The look is not picked (section 5 item 39): this is the plain version, in the header's own type.
+// It stands on the bar after the clock's switch, the last thing at the window's right edge, so the menu
+// hangs from its right edge. The wrapper carries its small type, so that the word keeps one size.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { BAR_FOCUS_RING } from "../../../lib/bar-metrics";
 import { groupingOf } from "../../../lib/tracks";
@@ -124,7 +125,7 @@ export function GroupBy() {
   const label = checked >= 0 ? options[checked].label : "";
   const name = buttonName(label);
   return (
-    <div ref={wrap} className="relative inline-flex" onBlur={onBlur}>
+    <div ref={wrap} className="relative inline-flex font-mono text-[8px] uppercase tracking-[0.18em]" onBlur={onBlur}>
       <button
         ref={button}
         type="button"
@@ -134,15 +135,15 @@ export function GroupBy() {
         aria-label={name}
         onClick={toggle}
         {...(open ? {} : tip([name, "Each value of this field has one row. Press to open the list of fields."]))}
-        className={`flex h-6 shrink-0 items-center whitespace-nowrap px-1.5 text-text ${BAR_FOCUS_RING}`}
+        className={`flex h-7 shrink-0 items-center whitespace-nowrap px-1.5 uppercase text-text ${BAR_FOCUS_RING}`}
         style={{ border: "1px solid rgb(var(--text-rgb) / 0.2)" }}
       >
         <span>Group</span>
         <FoldMark open className="ml-1" />
       </button>
       {open ? (
-        <div data-group-menu role="menu" aria-label="Group by" onKeyDown={onKeyDown} className="absolute bottom-full left-0 z-30 mb-1">
-          <Panel material="instrument" className="p-1">
+        <div data-group-menu role="menu" aria-label="Group by" onKeyDown={onKeyDown} className="absolute bottom-full right-0 z-30 mb-2">
+          <Panel material="instrument" className="p-1 font-display">
             {options.map((option, i) => (
               <button
                 key={option.field}

@@ -88,7 +88,7 @@ type Props = Partial<React.ComponentProps<typeof TrackRows>>;
 function view(set: TrackSet, over: Props = {}) {
   const props: React.ComponentProps<typeof TrackRows> = {
     set, ticks, slot, grids: [{ step: HOUR, firstBucketStart: T0 }], mirror: true, prominence: 0.5,
-    paint: (k) => `rgb(var(--${k}-rgb))`, onPanel: (k) => `var(--${k}-on-panel)`, kindFor: (k) => k, kindLabel: (k) => k,
+    onPanel: (k) => `var(--${k}-on-panel)`, kindFor: (k) => k, kindLabel: (k) => k,
     open: true, onToggle: () => {}, onActivate: () => {}, listId: "rows-list", soloKey: null, onSolo: () => {}, plotPx: 1000,
     ...over,
   };
@@ -207,7 +207,7 @@ describe("the rows' list", () => {
     const originals = render(
       <div>
         {ticks.map((t) => (
-          <RowDot key={t.id} tick={t} left={10} prominence={0} mirror={false} paint={() => "x"} onPanel={() => "x"} kindFor={(k) => k} kindLabel={(k) => k} selectedSessionId={null} form="12h" onActivate={() => {}} />
+          <RowDot key={t.id} tick={t} left={10} prominence={0} mirror={false} onPanel={() => "x"} kindFor={(k) => k} kindLabel={(k) => k} litKeys={null} form="12h" onActivate={() => {}} />
         ))}
       </div>,
     ).container;
@@ -242,15 +242,15 @@ describe("the rows' list", () => {
     expect(el.getAttribute("data-tip")).toContain(long);
   });
 
-  it("takes its height from the share, the floor and the depth lines' px, and gives the same list at 0", () => {
+  it("takes its height from the share, the floor and the px of what stands beside it", () => {
     const set = make(Array.from({ length: 30 }, (_, i) => stop(`t${i}`, 1 + (i % 8))));
-    const at = (depthPx: number): string => {
-      const { container, unmount } = view(set, { depthPx });
+    const at = (besidePx: number): string => {
+      const { container, unmount } = view(set, { besidePx });
       const got = (container.querySelector("[data-track-scroller]") as HTMLElement).style.maxHeight;
       unmount();
       return got;
     };
-    const want = (depthPx: number): string => `${rowListHeight({ innerHeight: window.innerHeight, named: 30, rest: 0, depthPx })}px`;
+    const want = (besidePx: number): string => `${rowListHeight({ innerHeight: window.innerHeight, named: 30, rest: 0, besidePx })}px`;
     expect(at(0)).toBe(want(0));
     expect(at(90)).toBe(want(90));
     expect(Number.parseFloat(want(90))).toBeLessThan(Number.parseFloat(want(0)));
@@ -324,26 +324,24 @@ describe("the number at the line", () => {
     expect(figure(BAR + 5 * HOUR)).toBeNull();
   });
 
-  it("stands right of the line at a quarter of the step and left at a half and at three quarters", () => {
-    expect(figure(BAR + 0.25 * HOUR)?.getAttribute("data-side")).toBe("right");
-    expect(figure(BAR + 0.5 * HOUR)?.getAttribute("data-side")).toBe("left");
-    expect(figure(BAR + 0.75 * HOUR)?.getAttribute("data-side")).toBe("left");
+  it("stays right of the line through the whole step", () => {
+    for (const part of [0, 0.25, 0.5, 0.75]) expect(figure(BAR + part * HOUR)?.getAttribute("data-side"), String(part)).toBe("right");
   });
 
-  it("stands left near the plot's right end, where its measured width would pass it", () => {
-    // The line stands at 22.5 percent. A 200 px plot puts it at 45 px and the number fits; a plot of
-    // 30 px puts it at 6.75 px and the number's 24 px pass the end.
+  it("stands left near the plot's right end, where the room of a number would pass it", () => {
+    // The line stands at 22.5 percent. A 200 px plot puts it at 45 px and a number's 72.2 px fit; a plot
+    // of 30 px puts it at 6.75 px and they do not.
     expect(figure(BAR + 0.25 * HOUR, 200)?.getAttribute("data-side")).toBe("right");
     expect(figure(BAR + 0.25 * HOUR, 30)?.getAttribute("data-side")).toBe("left");
   });
 
-  it("stands on a flat patch of the bar's surface, which holds 4.5:1 for the text in both themes and six modes", () => {
+  it("stands on a flat patch of the bar's surface, which holds 4.5:1 for the text in both themes", () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    expect(readFileSync(resolve(here, "RowFigures.tsx"), "utf8")).toContain('backgroundColor: "rgb(var(--glass-tint))"');
+    expect(readFileSync(resolve(here, "../head/figure-box.ts"), "utf8")).toContain('backgroundColor: "rgb(var(--panel-base))"');
     for (const theme of THEMES) {
       for (const mode of COLOR_MODES) {
         const p = resolvePalette(theme, mode);
-        const surface = p.material.glassTint.split(/\s+/).map((n) => Number(n) / 255) as [number, number, number];
+        const surface = p.material.panelBase.split(/\s+/).map((n) => Number(n) / 255) as [number, number, number];
         expect(contrastRatio(hexToRgb01(p.neutral.text), surface), `${theme}/${mode}`).toBeGreaterThanOrEqual(4.5);
       }
     }
@@ -351,7 +349,7 @@ describe("the number at the line", () => {
 
   it("gives the focused row its number in its description and no other row's", () => {
     const { container } = view(make());
-    const hour = "11:00a to 12:00p";
+    const hour = "11:00 AM to 12:00 PM";
     const a = stopOf(container, "Team a");
     expect(a.getAttribute("aria-description")).toContain(hour);
     expect(stopOf(container, "Team b").getAttribute("aria-description")).not.toContain(hour);
@@ -375,8 +373,8 @@ describe("what is drawn again, and when", () => {
     }
     expect(renders.dots).toBe(dots);
     expect(renders.bars).toBe(bars);
-    // The side is set by the head: it changed across the half hour, and no row was drawn again.
-    expect(seen).toEqual(new Set(["right", "left"]));
+    // The number stayed on one side of the line, and no row was drawn again.
+    expect(seen).toEqual(new Set(["right"]));
   });
 });
 

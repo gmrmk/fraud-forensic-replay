@@ -6,7 +6,6 @@
 import { describe, it, expect } from "vitest";
 import { caseStepEvents, dotKinds, selectionId } from "./case-events";
 import cardFraudRaw from "../../../../backend/scenarios/card-fraud.scenario.json?raw";
-import cardFraudConcordiaRaw from "../../../../backend/scenarios/card-fraud-concordia.scenario.json?raw";
 import priyaAtoRaw from "../../../../backend/scenarios/priya-ato.scenario.json?raw";
 import volumeStepRaw from "../../../../backend/scenarios/volume-step.scenario.json?raw";
 import keyManyNetworksRaw from "../../../../backend/scenarios/key-many-networks.scenario.json?raw";
@@ -18,6 +17,9 @@ import { manifestRowToEntity } from "./adapters/manifest-row";
 import { verdictNode } from "./verdict-fixtures";
 import type { ScenarioNode } from "./scenarios";
 import type { LoginEvent, Transaction } from "../types";
+
+// The public copy leaves this manifest out (SKIP in scripts/export-public.mjs), so there the list is empty.
+const concordiaRaw = Object.values(import.meta.glob<string>("../../../../backend/scenarios/card-fraud-concordia.scenario.json", { query: "?raw", import: "default", eager: true }));
 
 const node = (kind: string, extra: Partial<ScenarioNode> = {}): ScenarioNode => ({
   kind, label: kind, palette: "#fff", source: "json", coords: null, timestamp: "at", primary: "${id}", ...extra,
@@ -32,7 +34,7 @@ describe("dotKinds over the shipped manifests", () => {
   const nodesOf = (raw: string) => (JSON.parse(raw) as { nodes: ScenarioNode[] }).nodes;
 
   it("holds no kind for the card stories, whose only manifest kind is a placed decision kind", () => {
-    for (const raw of [cardFraudRaw, cardFraudConcordiaRaw, priyaAtoRaw]) expect([...dotKinds(nodesOf(raw))]).toEqual([]);
+    for (const raw of [cardFraudRaw, ...concordiaRaw, priyaAtoRaw]) expect([...dotKinds(nodesOf(raw))]).toEqual([]);
   });
 
   it("holds the dot kinds of each story of its own kinds, and no magnitude or decision kind", () => {

@@ -1,32 +1,12 @@
-"""Geodesic arc geometry + impossible-travel arc detection.
-
-Precomputes true WGS84 great-circle geodesics for the seeded fraud scenario so
-the frontend renders authoritative arc geometry (the client previously used a
-linear lng/lat interpolation, which is not a great circle). Detection thresholds
-mirror frontend/investigator/src/lib/arcs.ts exactly.
-"""
+"""Impossible travel between two swipes of one card, for the impossible-travel rule."""
 
 from __future__ import annotations
 
 import math
 from datetime import datetime
 
-from pyproj import Geod
-
-_GEOD = Geod(ellps="WGS84")
-
-# Mirror src/lib/arcs.ts thresholds.
 SPEED_THRESHOLD_MPH = 600.0
 MIN_IMPOSSIBLE_DISTANCE_MI = 500.0
-SEVERITY_SPAN_MPH = 600.0
-
-
-def densify_geodesic(
-    lon1: float, lat1: float, lon2: float, lat2: float, n_intermediate: int = 128
-) -> list[tuple[float, float]]:
-    """Return [start, ...n_intermediate geodesic points..., end] as (lng, lat)."""
-    inter = _GEOD.npts(lon1, lat1, lon2, lat2, n_intermediate)
-    return [(lon1, lat1), *[(lon, lat) for lon, lat in inter], (lon2, lat2)]
 
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -51,10 +31,9 @@ def _speed_mph(lat1, lon1, t1, lat2, lon2, t2) -> float:
     return dist / hours
 
 
-def detect_arcs(transactions: list[dict], n_intermediate: int = 128) -> list[dict]:
-    """Impossible-travel arcs with baked geodesic points. Mirrors src/lib/arcs.ts:
-    impossible = consecutive card-present pair, speed > 600mph AND dist >= 500mi.
-    The single most-severe impossible arc is the hero."""
+def detect_arcs(transactions: list[dict]) -> list[dict]:
+    """The impossible legs of one card: consecutive card-present pairs over 600 mph and 500 mi or
+    more apart. The fastest one is the hero."""
     cp = sorted(
         [t for t in transactions if t.get("is_card_present") == 1],
         key=lambda t: t["timestamp"],
@@ -79,19 +58,8 @@ def detect_arcs(transactions: list[dict], n_intermediate: int = 128) -> list[dic
             arcs.append(
                 {
                     "id": f'{prev["id"]}->{curr["id"]}',
-                    "kind": "impossible",
-                    "severity": max(
-                        0.0, min(1.0, (speed - SPEED_THRESHOLD_MPH) / SEVERITY_SPAN_MPH)
-                    ),
                     "implied_speed_mph": speed,
                     "is_hero": False,
-                    "points": densify_geodesic(
-                        prev["merchant_lng"],
-                        prev["merchant_lat"],
-                        curr["merchant_lng"],
-                        curr["merchant_lat"],
-                        n_intermediate,
-                    ),
                 }
             )
     if arcs:

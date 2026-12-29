@@ -1,0 +1,45 @@
+/* The right-click menu. Read after quiet.css. */
+
+/* One width, whatever the names in it. A list of records takes the width its names need. */
+:root[data-color] [data-tag-menu] > .chrome-zoom:not(:has([data-record-list])) { width: 272px !important; min-width: 272px !important; max-width: 272px !important; }
+/* The menu can lie over the Inspector, which has the same ground: a line and a shadow set it off. */
+:root[data-color] [data-tag-menu] .instrument { border-radius: 14px !important; box-shadow: 0 0 0 1px rgb(var(--text-rgb) / 0.5), 0 10px 28px rgb(0 0 0 / 0.35) !important; }
+
+/* The record's name and time. */
+:root[data-color] [data-tag-menu] [data-menu-head] { padding: 6px 8px 8px; }
+:root[data-color] [data-tag-menu] [data-menu-name] { font-size: 14.5px; font-weight: 600; line-height: 20px; }
+:root[data-color] [data-tag-menu] [data-menu-time] { font-size: 13px; }
+
+/* Pass, Fail and Waiting: one row of three equal parts, the held one filled. */
+:root[data-color] [data-tag-menu] [data-menu-decisions] { padding: 0 4px 6px; }
+:root[data-color] [data-tag-menu] [data-menu-decisions] [role="group"] { gap: 2px; padding: 2px; border-radius: 10px; box-shadow: inset 0 0 0 1px rgb(var(--text-rgb) / 0.18); }
+:root[data-color] [data-tag-menu] button[data-disposition] { flex: 1 1 0; justify-content: center; height: 34px; border: 0 !important; border-radius: 8px; font-size: 13.5px; color: var(--text) !important; }
+:root[data-color] [data-tag-menu] button[data-disposition] > svg { display: none; }
+:root[data-color] [data-tag-menu] button[data-disposition][aria-checked="true"] { font-weight: 650; background: rgb(var(--text-rgb) / 0.18) !important; }
+/* A pointed one is filled far lighter than the held one, so that pointing at it does not read as having chosen it. */
+:root[data-color] [data-tag-menu] button[data-disposition]:not([aria-checked="true"]):hover { background: rgb(var(--text-rgb) / 0.05); }
+/* The word on the fill takes the panel's colour: the pair that reads as the decision's words on the panel, turned round. On the yellow it is dark in both themes. */
+:root[data-color] [data-tag-menu] button[data-disposition="pass"][aria-checked="true"] { color: rgb(var(--panel-base)) !important; background: var(--verdict-pass-on-panel) !important; }
+:root[data-color] [data-tag-menu] button[data-disposition="fail"][aria-checked="true"] { color: rgb(var(--panel-base)) !important; background: var(--alarm-on-panel) !important; }
+:root[data-color] [data-tag-menu] button[data-disposition="wait"][aria-checked="true"] { color: #17191b !important; background: rgb(var(--verdict-wait-rgb)) !important; }
+
+/* Rows. */
+:root[data-color] [data-tag-menu] button[role^="menuitem"]:not([data-disposition]) { border-radius: 7px; }
+:root[data-color] [data-tag-menu] button[role^="menuitem"]:not([data-disposition]):hover { background: rgb(var(--text-rgb) / 0.08); }
+:root[data-color] [data-tag-menu] [data-menu-scroll] > button, :root[data-color] [data-tag-menu] [data-menu-paths] > button { height: 34px; }
+:root[data-color] [data-tag-menu] [data-menu-glyph] { display: none; }
+/* The arrow's ink starts 4 px inside its drawing: the margin brings it to the edge the other rows' text begins on. */
+:root[data-color] [data-tag-menu] [data-menu-back] > svg { margin-left: -3px; }
+
+/* The reasons: while the list is open, in a field one step lighter than the box. */
+:root[data-color] [data-tag-menu] [data-menu-reasons] { margin: 0 4px 6px; padding: 0 3px; border-radius: 9px; }
+:root[data-color] [data-tag-menu] [data-menu-reasons]:has([role="group"]) { padding: 3px; background: rgb(var(--text-rgb) / 0.06); }
+:root[data-color] [data-tag-menu] [data-menu-reasons] > div > div:first-child > span { display: none; }
+:root[data-color] [data-tag-menu] [data-menu-reasons] button { height: 34px; border: 0; }
+:root[data-color] [data-tag-menu] [data-menu-reasons] ul { max-height: 238px; }
+:root[data-color] [data-tag-menu] [data-menu-reasons] ul > li + li { margin-top: 0; }
+:root[data-color] [data-tag-menu] [data-menu-reasons] input { height: 34px; border-radius: 7px; }
+
+/* The second view's records. */
+:root[data-color] [data-tag-menu] [data-record-list] { max-height: 330px; }
+:root[data-color] [data-tag-menu] [data-record-list] > button { min-height: 44px; }

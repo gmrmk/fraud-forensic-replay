@@ -10,7 +10,7 @@ const RAW = [{
   rule: { id: "impossible-travel", label: "impossible-travel", kind: "geo-velocity" },
   subject_path_kind: "fraud", trigger_entity_ids: ["grocery", "lag1"],
   inputs: [], thresholds: [], verdict: "IMPOSSIBLE TRAVEL", decision: "DECLINE",
-  evidence: [{ label: "Currency", value: "NGN", entity_ref: "lag1" }], severity: 0.98,
+  severity: 0.98,
 }];
 
 describe("fetchDecisions", () => {
@@ -19,7 +19,7 @@ describe("fetchDecisions", () => {
     const out = await fetchDecisions();
     expect(out).toHaveLength(1);
     expect(out[0].subjectPathKind).toBe("fraud");
-    expect(out[0].evidence[0].entityRef).toBe("lag1");
+    expect(out[0].triggerEntityIds).toEqual(["grocery", "lag1"]);
   });
 
   it("rejects on a non-ok response instead of returning [] (D4)", async () => {

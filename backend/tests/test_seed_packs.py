@@ -1,9 +1,8 @@
-"""The helpers the five new pack generators share: `iso`, `numbered` and `write_pack`.
+"""The helpers the pack generators share: `iso`, `numbered` and `write_pack`.
 
-They are the three helpers `seed_platform.py` holds, with two changes the new packs need and
-the tests below pin: `numbered` takes its tie columns as an argument (most new kinds carry no
-`org_id`), and `iso` refuses a stamp with no zone (a naive stamp would take the machine's
-clock zone, which is a wall-clock dependency in seeded data)."""
+The tests below pin that `numbered` takes its tie columns as an argument (the kinds do not
+share them) and that `iso` refuses a stamp with no zone (a naive stamp would take the
+machine's clock zone, which is a wall-clock dependency in seeded data)."""
 
 from __future__ import annotations
 

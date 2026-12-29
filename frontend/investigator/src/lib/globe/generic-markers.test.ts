@@ -56,7 +56,12 @@ describe("genericFC", () => {
     const fc = genericFC([entities[0], entities[1]], [node("hop", "#00e5ff")]);
     expect(fc.features).toHaveLength(2);
     expect(fc.features[0].geometry).toEqual({ type: "Point", coordinates: [-95.34, 29.98] });
-    expect(fc.features[0].properties).toEqual({ id: "a", kind: "hop", color: "#00e5ff" });
+    expect(fc.features[0].properties).toEqual({ id: "a", kind: "hop", color: "#00e5ff", dim: 0 });
+  });
+
+  it("marks a record outside the open set, by its key", () => {
+    const fc = genericFC([entities[0], entities[1]], [], {}, new Map(), new Set(), new Set(["hop:b"]));
+    expect(fc.features.map((f) => f.properties?.dim)).toEqual([1, 0]);
   });
 
   it("falls back to the muted grey for a kind the schema does not declare", () => {
@@ -79,7 +84,7 @@ describe("genericFC", () => {
 
   it("a kind that declares none carries no scale, with or without maxima: its features are as before", () => {
     const fc = genericFC([entities[0]], [node("hop", "#00e5ff")], { hop: 100 });
-    expect(fc.features[0].properties).toEqual({ id: "a", kind: "hop", color: "#00e5ff" });
+    expect(fc.features[0].properties).toEqual({ id: "a", kind: "hop", color: "#00e5ff", dim: 0 });
   });
 
   it("skips an entity with no coordinates", () => {
@@ -135,47 +140,43 @@ describe("recolourGenericFC", () => {
 });
 
 describe("bindGenericMarkers", () => {
-  // A map that records delegated listeners (map.on(type, layerId, fn)) like maplibre does.
+  // A map that records listeners like maplibre does: delegated (map.on(type, layerId, fn)) and plain (map.on(type, fn)).
   function mockMap() {
-    const live: { type: string; layer: string; fn: (e: unknown) => void }[] = [];
+    const live: { type: string; layer?: string; fn: (e: unknown) => void }[] = [];
     const style = { cursor: "" };
     const map = {
-      on: (type: string, layer: string, fn: (e: unknown) => void) => {
-        const entry = { type, layer, fn };
+      on: (type: string, ...rest: [string, (e: unknown) => void] | [(e: unknown) => void]) => {
+        const entry = rest.length === 2 ? { type, layer: rest[0], fn: rest[1] } : { type, fn: rest[0] };
         live.push(entry);
         return { unsubscribe: () => live.splice(live.indexOf(entry), 1) };
+      },
+      off: (type: string, fn: (e: unknown) => void) => {
+        const i = live.findIndex((l) => l.type === type && l.fn === fn);
+        if (i >= 0) live.splice(i, 1);
       },
       getCanvas: () => ({ style }),
     } as unknown as maplibregl.Map;
     return { map, live, style };
   }
-  const click = (live: { type: string; fn: (e: unknown) => void }[], id: string) =>
-    live.find((l) => l.type === "click")!.fn({ features: [{ properties: { id } }] });
+  const handlers = { current: { transactions: [], logins: [], places: [], genericEntities: entities, navigate: vi.fn() } };
 
-  it("a halo click navigates to the clicked generic entity", () => {
-    const { map, live } = mockMap();
-    const navigate = vi.fn();
-    bindGenericMarkers(map, { current: { genericEntities: entities, navigate } });
-    expect(live.map((l) => l.layer)).toEqual(["ml-generic-halo", "ml-generic-halo", "ml-generic-halo"]);
-    click(live, "b");
-    expect(navigate).toHaveBeenCalledWith({ kind: "entity", entity: entities[1] });
-  });
-
-  it("ignores a click on an id it no longer holds, and reads the entities live", () => {
-    const { map, live } = mockMap();
-    const navigate = vi.fn();
-    const ref = { current: { genericEntities: [] as Entity[], navigate } };
-    bindGenericMarkers(map, ref);
-    click(live, "a");
-    expect(navigate).not.toHaveBeenCalled();
-    ref.current = { genericEntities: entities, navigate };
-    click(live, "a");
-    expect(navigate).toHaveBeenCalledTimes(1);
+  it("binds the one press of the dots and the pointer over the generic halo", () => {
+    const { map, live, style } = mockMap();
+    bindGenericMarkers(map, handlers);
+    expect(live.map((l) => (l.layer ? `${l.type} ${l.layer}` : l.type)).sort()).toEqual([
+      "click",
+      "mouseenter ml-generic-halo",
+      "mouseleave ml-generic-halo",
+    ]);
+    live.find((l) => l.type === "mouseenter")!.fn({});
+    expect(style.cursor).toBe("pointer");
+    live.find((l) => l.type === "mouseleave")!.fn({});
+    expect(style.cursor).toBe("");
   });
 
   it("the teardown it returns unsubscribes every listener (no stacking across basemap swaps)", () => {
     const { map, live } = mockMap();
-    const off = bindGenericMarkers(map, { current: { genericEntities: entities, navigate: vi.fn() } });
+    const off = bindGenericMarkers(map, handlers);
     off();
     expect(live).toEqual([]);
   });

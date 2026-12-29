@@ -6,7 +6,7 @@
  * variable, so the colour is resolved from the palette at layer creation and again on every repaint.
  *
  * The expected colours are literals, not read from the module under test: the text colours are the
- * palette's neutral text (#10151C light, #E6EAF0 dark; tokens.ts NEUTRAL_LIGHT and NEUTRAL_DARK) and the
+ * palette's neutral text (#17191B light, #F4F4F4 dark; tokens.ts NEUTRAL) and the
  * alarm colours are the values the layer's fill already carries in each cell
  * (MARKER-FRAMES.md section 1, and repaint.test.ts for dark neon).
  *
@@ -23,7 +23,7 @@ import type maplibregl from "maplibre-gl";
 // No test here may fetch the world file: the world layer is a spy.
 vi.mock("./worldBase", () => ({ attachWorldBase: vi.fn(() => vi.fn()) }));
 
-const TEXT = { light: "#10151c", dark: "#e6eaf0" } as const;
+const TEXT = { light: "#17191b", dark: "#f4f4f4" } as const;
 // The fraud branch of the fill expression in each cell tested here.
 const ALARM = {
   "light neon": "#c9221a",
@@ -54,8 +54,7 @@ function orderedMap() {
 }
 
 const deps = {
-  markerHandlersRef: { current: null },
-  pathsRef: { current: [] },
+  linesRef: { current: { coloured: [], grey: [] } },
 } as unknown as Parameters<typeof setupLayers>[1];
 
 const toRgb = (c: Color): string =>
@@ -109,7 +108,7 @@ describe("ml-auths-dot ring as the layer is created", () => {
     const paint = order.find((l) => l.id === "ml-auths-dot")!.paint as Paint;
     // A dot with no feature state keeps the 3 px ring (the width's full evaluation is pinned below).
     expect(ringWidth(paint["circle-stroke-width"], {})).toBe(3);
-    expect(paint["circle-stroke-opacity"]).toBe(1);
+    expect(evalPaint(paint["circle-stroke-opacity"], latest.paint_circle["circle-stroke-opacity"], {})).toBe(1);
     // The fill's fraud branch, as the evaluator reads its output colour (not only its condition).
     expect(fillColour(paint["circle-color"], 1)).toBe(rgb(ALARM[key]));
     expect(norm(paint["circle-stroke-color"])).toEqual(expected(ALARM[key], TEXT[theme]));
@@ -128,27 +127,21 @@ describe("ml-auths-dot ring as the layer is created", () => {
     expect(ring[1]).toEqual(fill[1]);
   });
 
-  // The ring comes with the dot. The dot's radius is
-  // 3 * land * sel; land is 0 for a fraud dot at or before its event time (landingScale), so the ring
-  // follows the same land term, with the same default of 1 for a feature with no land state.
-  describe("the ring's width follows the dot's land state", () => {
+  // The dot's radius is 3 * land * sel. Neither state is ever 0, so the dot is always drawn and its ring
+  // with it, in one width.
+  describe("the ring keeps its width whatever the dot's state", () => {
     const width = (state: Record<string, number>) => {
       const { map, order } = orderedMap();
       setupLayers(map, deps, resolvePalette("light", "neon"));
       return ringWidth((order.find((l) => l.id === "ml-auths-dot")!.paint as Paint)["circle-stroke-width"], state);
     };
-    it("land 0 (the dot is not drawn): no ring", () => expect(width({ land: 0 })).toBe(0));
-    it("land 0 with sel above 1: still no ring", () => expect(width({ land: 0, sel: 1.4 })).toBe(0));
     it("land 1: the 3 px ring", () => expect(width({ land: 1 })).toBe(3));
     it("a dot with no feature state: the 3 px ring", () => expect(width({})).toBe(3));
     it("a selected dot (sel above 1): keeps the 3 px ring, not scaled", () => {
       expect(width({ sel: 1.4 })).toBe(3);
       expect(width({ land: 1, sel: 1.4 })).toBe(3);
     });
-    it("mid landing (0 < land < 1) and the overshoot (land above 1): 3 px, a step at land 0 and not a scale", () => {
-      expect(width({ land: 0.5 })).toBe(3);
-      expect(width({ land: 1.1 })).toBe(3);
-    });
+    it("a stop that is landing (land above 1): 3 px, not scaled", () => expect(width({ land: 1.6 })).toBe(3));
   });
 
   it("the layers the pick does not name keep no stroke", () => {

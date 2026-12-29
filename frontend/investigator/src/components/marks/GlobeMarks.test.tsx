@@ -25,7 +25,7 @@ import { useSelection } from "../../store/selection";
 import { useSolo } from "../../store/solo";
 import { makeNode, makeNote } from "../../lib/notes/test-fixtures";
 import { markName, markTip, pileName, pileTip } from "../../lib/tooltip-words/marks";
-import { when } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import type { Entity } from "../../lib/entity";
 import type { Note } from "../../lib/notes/types";
 import type { RecordNode } from "../../lib/marks/types";
@@ -100,7 +100,7 @@ function state(over: { notes?: Note[]; nodes?: RecordNode[]; playhead?: number }
   useSchema.setState({ nodes: [] });
   usePivotData.setState({ entities: [] });
   useSolo.setState({ solo: null });
-  useNotesStore.setState({ scenario: SCENARIO, notes: over.notes ?? [], customCategories: [], skipped: 0, error: null });
+  useNotesStore.setState({ scenario: SCENARIO, notes: over.notes ?? [], customCategories: [], error: null });
   useMarksStore.setState({ scenario: SCENARIO, nodes: over.nodes ?? [], paths: [] });
 }
 
@@ -156,7 +156,7 @@ describe("GlobeMarks, the ring form", () => {
     expect(p.el.tagName).toBe("BUTTON");
     expect(p.el.getAttribute("aria-label")).toBe(NAME);
     expect(p.el.getAttribute("data-tip")).toBe(
-      ["Your mark on stop: Corner Store.", `Time: ${when(NOTE_TIME)}`, "Notes: 1", "You marked this WAITING."].join("\n"),
+      ["Your mark on stop: Corner Store.", `Time: ${moment(NOTE_TIME)}`, "Notes: 1", "You marked this WAITING."].join("\n"),
     );
   });
 
@@ -312,7 +312,7 @@ describe("GlobeMarks, the switches", () => {
   const authLookup = lookupFromContext({ ...CONTEXT, entities: [AUTH] });
   const authNode = (pinned: boolean) => makeNode({ record: { kind: "auth", id: "tx-1" }, pinned, disposition: "pass" });
 
-  it("with Authorizations off a reached auth record draws no marker, pinned or not (rows 10 and 8 while the pin does not win)", () => {
+  it("with Authorizations off a reached auth record draws its marker only when pinned", () => {
     state({ nodes: [authNode(false)] });
     useLayers.setState({ showAuths: false });
     const a = render(<GlobeMarks map={fakeMap()} lookup={authLookup} />);
@@ -321,7 +321,7 @@ describe("GlobeMarks, the switches", () => {
     state({ nodes: [authNode(true)] });
     useLayers.setState({ showAuths: false });
     render(<GlobeMarks map={fakeMap()} lookup={authLookup} />);
-    expect(live.markers).toHaveLength(0);
+    expect(live.markers).toHaveLength(2);
   });
 
   it("with Authorizations on the same record draws its marker", () => {
@@ -438,8 +438,8 @@ describe("marks on one place", () => {
     render(<GlobeMarks map={fakeMap()} lookup={l} />);
     const lines = pileTip({
       records: 5,
-      first: when(NOTE_TIME - 50000),
-      last: when(NOTE_TIME - 10000),
+      first: moment(NOTE_TIME - 50000),
+      last: moment(NOTE_TIME - 10000),
       counts: { pass: 2, fail: 1, wait: 1 },
       pinned: 1,
       unfolded: false,
@@ -447,10 +447,10 @@ describe("marks on one place", () => {
     expect(pileBtn().getAttribute("data-tip")).toBe(lines.join("\n"));
     fireEvent.click(pileBtn());
     const hou4 = columnOf().find((b) => b.getAttribute("data-mark") === KEY("hou-4")) as HTMLElement;
-    const own = markTip({ kindLabel: "stop", headline: "Place hou-4", time: when(NOTE_TIME - 20000), notes: 0, disposition: "none", category: null, pinned: true });
+    const own = markTip({ kindLabel: "stop", headline: "Place hou-4", time: moment(NOTE_TIME - 20000), notes: 0, disposition: "none", category: null, pinned: true });
     expect(hou4.getAttribute("data-tip")).toBe(own.join("\n"));
     expect(hou4.getAttribute("aria-label")).toBe(markName("stop", "Place hou-4"));
-    expect(pileBtn().getAttribute("data-tip")).toBe(pileTip({ records: 5, first: when(NOTE_TIME - 50000), last: when(NOTE_TIME - 10000), counts: { pass: 2, fail: 1, wait: 1 }, pinned: 1, unfolded: true }).join("\n"));
+    expect(pileBtn().getAttribute("data-tip")).toBe(pileTip({ records: 5, first: moment(NOTE_TIME - 50000), last: moment(NOTE_TIME - 10000), counts: { pass: 2, fail: 1, wait: 1 }, pinned: 1, unfolded: true }).join("\n"));
   });
 
   it("members 10 to 20 px apart join, the absorbed rings stay with no handle, and a member outside 44 by 16 stays single", () => {
@@ -764,7 +764,7 @@ describe("marks on one place", () => {
       render(<GlobeMarks map={fakeMap()} lookup={l} />);
       expect(piles()).toHaveLength(1);
       expect(pileBtn().querySelector('[data-part="pile"]')?.textContent).toBe(`${TIMES}2`);
-      const t = when(NOTE_TIME - 20000);
+      const t = moment(NOTE_TIME - 20000);
       const lines = pileTip({ records: 2, first: t, last: t, counts: { pass: 1, fail: 1, wait: 0 }, pinned: 0, unfolded: false });
       expect(lines).toContain(`Time: ${t}`);
       expect(pileBtn().getAttribute("data-tip")).toBe(lines.join("\n"));

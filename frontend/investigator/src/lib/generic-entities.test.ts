@@ -9,8 +9,8 @@ import { verdictNode } from "./verdict-fixtures";
 
 /**
  * A hand-built `DrawInputs` with nothing off and no investigator state: every kind and value on, no
- * filter field, Yours off, nothing pinned or marked, no selected record, Places and the pin's win off
- * (the pin's win is `PIN_WINS`, false until item 1). The playhead is free until a test sets it.
+ * filter field, Yours off, nothing pinned or marked, no selected record, Places and the pin's win off.
+ * The playhead is free until a test sets it.
  */
 function drawFixture(over: Partial<DrawInputs> = {}): DrawInputs {
   const untouched = (): RecordFacts => ({ pinned: false, disposition: "none", noted: false, inPath: false });

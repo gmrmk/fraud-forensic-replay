@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
 
-from rules.shared import Decision
+from rules.shared import Decision, _subject_card_rows
 
 
 def _ml_population_context(
@@ -46,39 +47,13 @@ def _eval_ml_anomaly(
     lazy so rules.py stays importable without the ML stack."""
     try:
         from ml import scorer
-        from ml.train import FEATURE_NAMES
 
         bundle = scorer.load_bundle_for_active()
     except Exception as e:  # noqa: BLE001 - any ml-layer absence degrades to no-op
         logging.getLogger(__name__).info("ml-anomaly unavailable, skipping: %s", e)
         return []
 
-    card_id = (focal or {}).get("card_id")
-    # Column list is a fixed literal, not user-supplied - safe to embed directly.
-    # Define it as a module constant so the pattern is not misread as an
-    # injection surface (ruff B608 / bandit S608 target dynamic interpolation;
-    # this is a known-fixed string).
-    if card_id:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT "
-                "id, timestamp, amount, merchant_name, merchant_lat, merchant_lng, "
-                "merchant_country, mcc, is_card_present, is_3ds, pos_entry_mode "
-                "FROM transactions WHERE card_id = ? ORDER BY timestamp, id",
-                (card_id,),
-            ).fetchall()
-        ]
-    else:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT "
-                "id, timestamp, amount, merchant_name, merchant_lat, merchant_lng, "
-                "merchant_country, mcc, is_card_present, is_3ds, pos_entry_mode "
-                "FROM transactions ORDER BY timestamp, id"
-            ).fetchall()
-        ]
+    rows = _subject_card_rows(conn, focal)
     scored = scorer.score_card(bundle, rows)
     if not scored:
         return []
@@ -99,37 +74,13 @@ def _eval_ml_anomaly(
     severity = round(pct / 100.0, 2) if pct is not None else round(min(0.99, top["score"]), 2)
 
     reasons = [r for r in scorer.contributions(bundle, top["vector"]) if r["contribution"] > 0][:4]
-    evidence: list[dict] = [
-        {
-            "label": "Top model factor" if i == 0 else f"Factor {i + 1}",
-            "value": f"{scorer.phrase_for(r['feature'])} ({r['feature']}={r['value']:.2f}) "
-            f"-> +{r['contribution']:.2f} log-odds",
-            "entity_ref": row["id"],
-        }
-        for i, r in enumerate(reasons)
-    ]
+    inputs: list[dict] = []
     if pct is not None:
-        evidence.append(
-            {
-                "label": "Population context",
-                "value": f"top {100.0 - pct:.1f}% of {total:,} scored transactions",
-                "entity_ref": row["id"],
-            }
-        )
-
-    inputs: list[dict] = [
-        {"label": "Scored transaction", "value": f"{row['merchant_name']} (${row['amount']:.0f})"},
-        {"label": "Model", "value": f"card-fraud scorecard {mv}"},
-        {"label": "Features", "value": f"{len(FEATURE_NAMES)} behavioral, risk_score excluded"},
-    ]
-    thresholds: list[dict] = [
-        {
-            "label": "Model score",
-            "actual": f"{top['score']:.3f}",
-            "bound": f"alert >= {alert:.3f}",
-            "breached": True,
-        },
-    ]
+        # Rounded down: 99.98 is "99.9%", never "100%".
+        rank = f"{math.floor(pct * 10) / 10:.1f}% of {total:,} transactions"
+        inputs.append({"label": "Scored higher than", "value": rank})
+    raised = ", ".join(dict.fromkeys(scorer.phrase_for(r["feature"]) for r in reasons))
+    inputs.append({"label": "What raised the score", "value": raised[:1].upper() + raised[1:]})
     return [
         Decision(
             id=f"decision:{rule['id']}:{row['id']}",
@@ -142,10 +93,9 @@ def _eval_ml_anomaly(
             subject_path_kind="fraud",
             trigger_entity_ids=[row["id"]],
             inputs=inputs,
-            thresholds=thresholds,
+            thresholds=[],
             verdict=rule.get("verdict", "MODEL ANOMALY"),
             decision=rule.get("decision", "REVIEW"),
-            evidence=evidence,
             severity=severity,
         )
     ]

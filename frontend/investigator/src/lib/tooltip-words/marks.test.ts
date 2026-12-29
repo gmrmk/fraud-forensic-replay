@@ -26,7 +26,7 @@ describe("markTip", () => {
       "Time: T",
       "Notes: 4",
       "You marked this FAIL.",
-      "Category: Shared key",
+      "Reason: Shared key",
       "Pinned.",
     ]);
   });
@@ -43,8 +43,8 @@ describe("markTip", () => {
   });
 
   it("prints no category unless the disposition is FAIL", () => {
-    expect(markTip({ ...full, disposition: "pass" })).not.toContain("Category: Shared key");
-    expect(markTip({ ...full, disposition: "none" })).not.toContain("Category: Shared key");
+    expect(markTip({ ...full, disposition: "pass" })).not.toContain("Reason: Shared key");
+    expect(markTip({ ...full, disposition: "none" })).not.toContain("Reason: Shared key");
   });
 
   it("prints a FAIL with no category without a category line", () => {

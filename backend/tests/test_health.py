@@ -3,7 +3,7 @@
 boot_id is process-stable but changes across restarts, so a client that
 cached an older value knows its world (active scenario, data) was reset.
 
-Readiness: /api/health pings the DB (SELECT 1);
+Readiness: /api/health reads the table transactions;
 a DB failure returns 503 so a load balancer / cold-start probe sees the
 backend as not-ready rather than falsely-live.
 """

@@ -10,6 +10,7 @@
  * data ends it); before rows exist it stays, and nothing narrows.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFoldedLanes } from "../../hooks/useFoldedLanes";
 import type { BarSize } from "../../lib/bar-size";
 import { caseStepEvents, trackNodes, type CaseStepEvent } from "../../lib/case-events";
 import type { Entity } from "../../lib/entity";
@@ -36,7 +37,6 @@ import { useSolo } from "../../store/solo";
 import { useTrackBy } from "../../store/track-by";
 import type { AccountEvent, LoginEvent, Transaction, Transfer } from "../../types";
 import { useOnMenu } from "../LayerRow";
-import { makePaint } from "./CaseTimelineLayer";
 
 const NO_ENTITIES: Entity[] = [];
 
@@ -51,7 +51,6 @@ export interface BarCase {
 
 /** What a row's dots need to draw and to speak. */
 export interface DotModel {
-  paint: (kind: string, alpha?: number | string) => string;
   onPanel: (kind: string) => string;
   kindFor: (kind: string) => string;
   kindLabel: (kind: string) => string;
@@ -69,10 +68,10 @@ export interface BarTracks {
   ticks: RowTick[];
   /** The named row that is alone: its key and its name; null when none is. */
   solo: { key: string; name: string } | null;
-  /** The lists the track and the day band draw: narrowed to the solo, or the case's own (the selected
+  /** The lists the track and the chart by day draw: narrowed to the solo, or the case's own (the selected
    *  record kept against the switches; the rows and the lanes read the strict lists, not these). */
   rows: BarCase;
-  /** The case narrowed by the Layers switches, before the solo: the today bucket reads it. */
+  /** The case narrowed by the Layers switches as the sums read it, before the solo: the day's figures come from it. */
   shownCase: BarCase;
   /** True while the Layers switches take at least one record out of the rows' lists (the strict narrowing,
    *  which loses the selected record too); false with nothing off. The rows' section leaves with it once no
@@ -138,16 +137,13 @@ export function useBarTracks(data: BarCase): BarTracks {
   // The lists that mark single records (the dots and ticks, the step keys, the kind lines, the counts)
   // keep the selected record against every switch, as the model's rule has it. The lists that sum over a
   // kind do not: the track's rows and the measure lanes are the model's function again with the selection
-  // cleared (the rows leave with the kind, selected record or not). A pinned
-  // record is no exception either: the pin's win (PIN_WINS) is still off, so it is hidden like any
-  // other record today, and `pinWins: false` here keeps it out of the sums once the win lands. With
-  // nothing off, or with no record selected, this is the lenient narrowing itself (null, or the same
-  // object), and with nothing off the model hands back its input, so nothing is rebuilt.
+  // cleared (the rows leave with the kind, selected record or not). A pinned record is no exception:
+  // the pin keeps its dot and mark elsewhere, and `pinWins: false` here keeps it out of the sums. With
+  // nothing off the model hands back its input, so nothing is rebuilt.
   const strictCtx = useMemo(() => {
-    if (show.selected === null && !show.pinWins) return shownCtx;
     const out = narrowByShown(wholeCtx, { ...show, selected: null, pinWins: false });
     return out === wholeCtx ? null : out;
-  }, [wholeCtx, show, shownCtx]);
+  }, [wholeCtx, show]);
   // The case as the sums read it, and whether that is the lenient case itself.
   const rowCtx = strictCtx ?? wholeCtx;
   const rowsAreShown = strictCtx === shownCtx;
@@ -157,8 +153,11 @@ export function useBarTracks(data: BarCase): BarTracks {
   const transfers = shownCtx ? shownCtx.transfers : wholeTr;
   const genericEntities = shownCtx ? shownCtx.entities : wholeGenericProp;
   const generic = genericEntities ?? NO_ENTITIES;
-  // The case before the solo, as the switches leave it: the today bucket reads it.
-  const shownCase = useMemo<BarCase>(() => ({ transactions, logins, accountEvents, transfers, genericEntities }), [transactions, logins, accountEvents, transfers, genericEntities]);
+  // The case before the solo, as the sums read it: the day's figures come from it.
+  const shownCase = useMemo<BarCase>(
+    () => ({ transactions: rowCtx.transactions, logins: rowCtx.logins, accountEvents: rowCtx.accountEvents, transfers: rowCtx.transfers, genericEntities: rowCtx.entities }),
+    [rowCtx],
+  );
 
   const allEvents = useMemo(
     () => caseStepEvents({ transactions, logins: logins ?? [], accountEvents: accountEvents ?? [], transfers: transfers ?? [], entities: generic }, nodes),
@@ -254,7 +253,6 @@ export function useBarTracks(data: BarCase): BarTracks {
     const hex: Record<string, string> = Object.fromEntries(drawn.map((n) => [n.kind, ink.get(n.kind)?.mark ?? n.palette]));
     const labels = new Map(nodes.map((n) => [n.kind, n.label || n.kind]));
     return {
-      paint: makePaint(hex),
       // An on-panel variable is a hex colour and is read directly (FIX-2026-11-20).
       onPanel: (kind) => (hex[kind] ? onMenu(hex[kind]) : `var(${kindOnPanelVar(kind)})`),
       kindFor: (kind) => (Object.prototype.hasOwnProperty.call(KIND_SLOT, kind) || genericKinds.includes(kind) ? kind : "auth"),
@@ -330,7 +328,7 @@ export function useBarTracks(data: BarCase): BarTracks {
     () => new Map([...linesOf].map(([id, v]) => [id, { ...v, open: openLanes.has(id) }] as const)),
     [linesOf, openLanes],
   );
-  const folded = useLayers((s) => s.collapsedLanes);
+  const folded = useFoldedLanes(inkedLanes);
   const depthPx = useMemo(() => {
     let px = kindsOpen ? kindsBlockPx(kindList.length) : 0;
     for (const [id, d] of laneLines) if (d.open && !folded.includes(id)) px += laneLinesPx(d.lines.length, true);
@@ -352,7 +350,7 @@ type FoldAim = { lane: string | null };
  * the stack opens the bar with that section open and moves nothing else; that button leaves the
  * page, so the focus goes to the section's control (the rows' or the lane's) once the bar is open.
  */
-export function useBarFold(listId: string, hasSections: boolean) {
+export function useBarFold(listId: string, hasSections: boolean, foldedLanes: readonly string[]) {
   const size = useLayers((s) => s.barSize);
   const setBarSize = useLayers((s) => s.setBarSize);
   const folded = size === "line";
@@ -381,13 +379,12 @@ export function useBarFold(listId: string, hasSections: boolean) {
   }, [setBarSize]);
   const openLane = useCallback(
     (id: string) => {
-      const layers = useLayers.getState();
-      if (layers.collapsedLanes.includes(id)) layers.toggleLane(id);
+      if (foldedLanes.includes(id)) useLayers.getState().toggleLane(id, foldedLanes);
       aim.current = { lane: id };
       setStack(false);
       setBarSize(before.current);
     },
-    [setBarSize],
+    [setBarSize, foldedLanes],
   );
 
   useEffect(() => {

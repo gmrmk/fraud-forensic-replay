@@ -9,6 +9,8 @@ import { usePlayhead } from "./store/playhead";
 import { useLayers } from "./store/layers";
 import { useSelection } from "./store/selection";
 import { useDecisionData } from "./store/decision-data";
+import { useMarksStore } from "./store/marks";
+import { makeNode } from "./lib/notes/test-fixtures";
 import type { ScenarioNode } from "./lib/scenarios";
 import type { LoginEvent, Transaction } from "./types";
 
@@ -16,8 +18,7 @@ import type { LoginEvent, Transaction } from "./types";
 // what the globe, the ticker, the paths and the card counts are given, and nothing else. Matches, the
 // Timeline's data (it narrows itself), the Layers menu's whole lists, the reached decisions and the
 // opening focus stay whole. App is mounted with its children replaced by stubs that record the props
-// they were given, so the test reads the arrays App passes and not the pixels. PIN_WINS is false
-// before item 1, so nothing here asserts that a pin keeps a record on.
+// they were given, so the test reads the arrays App passes and not the pixels.
 
 interface Rows {
   id: string;
@@ -60,7 +61,6 @@ vi.mock("./components/DataErrors", () => ({ DataErrors: () => null }));
 vi.mock("./components/SrAnnouncer", () => ({ SrAnnouncer: () => null }));
 vi.mock("./components/NarrativeLog", () => ({ NarrativeLog: () => null }));
 vi.mock("./components/pivot/PivotWindowsLayer", () => ({ PivotWindowsLayer: () => null }));
-vi.mock("./components/match/MatchesTable", () => ({ MatchesTable: () => null }));
 vi.mock("./components/inspector/AuthInspector", () => ({ AuthInspector: () => null }));
 vi.mock("./components/inspector/FraudInspector", () => ({ FraudInspector: () => null }));
 vi.mock("./components/inspector/LoginInspector", () => ({ LoginInspector: () => null }));
@@ -147,7 +147,6 @@ const decision = (id: string, trigger: string) => ({
   thresholds: [],
   verdict: "v",
   decision: "FLAG",
-  evidence: [],
   severity: 1,
 });
 
@@ -177,6 +176,7 @@ beforeEach(() => {
   useDecisionData.setState({ reached: [] });
   useLayers.setState({ showAuths: true, showLogins: true, hiddenKinds: [], hiddenValues: {}, yoursOn: false });
   useSelection.setState({ selected: null });
+  useMarksStore.setState({ scenario: "layers-test", nodes: [] });
   usePlayhead.setState({ playhead: 0, minTime: 0, maxTime: 0, windowMin: 0, windowMax: 0, opening: null });
   useSchema.getState().setActive("layers-test", CARD_NODES);
 });
@@ -258,8 +258,9 @@ describe("App: what the switches do not narrow", () => {
   });
 
   it("feeds Matches, the windows and the notes' lookup from the whole case", () => {
-    expect(appSource).toMatch(/<MatchesTable context=\{matchContext\}/);
-    expect(appSource).toMatch(/<PivotWindowsLayer map=\{mapInstance\} decisions=\{decisions\} context=\{matchContext\}/);
+    // The list's Matches reads the case from the pivot store, which holds the whole of it.
+    expect(appSource).toMatch(/setPivotData\(caseRows\)/);
+    expect(appSource).toMatch(/<PivotWindowsLayer map=\{mapInstance\} context=\{matchContext\}/);
     expect(appSource).toMatch(/lookupFromContext\(matchContext\)/);
   });
 });
@@ -299,6 +300,24 @@ describe("App: the selected record stays in the lists while its kind is off", ()
     await layers({ showAuths: false });
     act(() => useSelection.getState().clear());
     expect(ids(seen.globe?.transactions)).toEqual([]);
+  });
+});
+
+describe("App: a pinned record stays while its kind is off", () => {
+  const pin = (kind: string, id: string) => makeNode({ scenario: "layers-test", record: { kind, id }, pinned: true });
+
+  it("keeps the pinned swipe, the pinned sign-in and the pinned manifest record, and nothing else of their kinds", async () => {
+    useSchema.getState().setActive("layers-test", [...CARD_NODES, WIDGET]);
+    useMarksStore.setState({ nodes: [pin("fraud", "f1"), pin("login", "l1"), pin("widget", "w1")] });
+    render(<App />);
+    await waitFor(() => expect(seen.globe?.transactions).toHaveLength(4));
+    await waitFor(() => expect(ids(seen.stack?.tickerItems)).toEqual([...ALL_TICKER, "w1"].sort()));
+    await layers({ showAuths: false, showLogins: false, hiddenKinds: ["widget"] });
+    expect(ids(seen.globe?.transactions)).toEqual(["f1"]);
+    expect(ids(seen.globe?.logins)).toEqual(["l1"]);
+    expect(ids(seen.globe?.genericEntities)).toEqual(["w1"]);
+    const ticker = ids(seen.stack?.tickerItems);
+    expect(ticker).toEqual(["e1", "f1", "l1", "w1", "x1", "x2"]);
   });
 });
 

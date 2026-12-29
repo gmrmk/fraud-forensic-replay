@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 import { useTheme } from "../store/theme";
-import { THEMES, COLOR_MODES, type ColorMode, type Theme } from "../theme/axes";
+import { THEMES, COLOR_MODES, DEFAULT_COLOR, type ColorMode, type Theme } from "../theme/axes";
 import { Panel, Eyebrow } from "./ui";
+import { tip } from "./ui/Tip";
 import { TextSizeRow } from "./TextSizeRow";
+import { AboutCredits } from "./MapCredit";
 
 const RAMP_VARS = ["--r0", "--r1", "--r2", "--r3", "--r4", "--alarm"] as const;
 
+/** A scheme's name in the list. The one the app opens in is called Default there; the address and the stored
+ *  choice keep its own name. */
+const schemeName = (c: ColorMode) => {
+  const name = c === DEFAULT_COLOR ? "default" : c;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+
 /**
  * Appearance flyout: a gear trigger over a transient opaque popover that holds the theme
- * toggle, the colour mode select and a live palette preview, and nothing else (the map's
- * layers and paths have their own menus). The popover is closed by default, so it costs no
+ * toggle, the colour mode select, a live palette preview and, under About, the map's credits
+ * (the map's layers and paths have their own menus). The popover is closed by default, so it costs no
  * screen space at rest. A press outside it, focus moving to an element outside it, or Escape
  * closes it, and Escape returns focus to the gear. The gear is a fixed 37 px square, the height
  * of the top bar's text controls, and its root wraps it exactly so the menu lines up with it.
@@ -76,6 +85,7 @@ export function ThemeSwitcher() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
+        {...tip(["Appearance", "Theme, colours and text size."])}
         // A fixed square, the height of the bar's text controls (the bar stretches its items, so
         // the four stay one height). The size is fixed rather than h-full with aspect-square
         // because a width derived from the height does not widen the root div, which would stay
@@ -95,9 +105,8 @@ export function ThemeSwitcher() {
           className="absolute right-0 top-full z-50 mt-2 outline-none"
         >
           <Panel material="instrument" radius="md" className="w-[176px]">
-            {/* The scroller is this inner div, never the Panel: the instrument's grain
-                child is absolutely placed over the panel box and would scroll away. */}
-            <div className="p-2.5 max-h-[calc(var(--vh-c)_-_var(--bottom-stack-c)_-_64px)] overflow-y-auto">
+            {/* The scroller is this inner div, never the Panel, so the panel's edge and corners stand still. */}
+            <div className="p-2.5 max-h-[calc(var(--vh-c)_-_var(--bottom-stack-c)_-_64px)] overflow-y-auto foot-cue">
             <Eyebrow tone="muted">Appearance</Eyebrow>
 
             {/* Dark / Light segmented toggle */}
@@ -134,7 +143,7 @@ export function ThemeSwitcher() {
               ))}
             </div>
 
-            {/* 6-mode color select */}
+            {/* The colour mode select */}
             <select
               aria-label="Color mode"
               value={color}
@@ -153,7 +162,7 @@ export function ThemeSwitcher() {
             >
               {COLOR_MODES.map((c: ColorMode) => (
                 <option key={c} value={c}>
-                  {c}
+                  {schemeName(c)}
                 </option>
               ))}
             </select>
@@ -182,6 +191,9 @@ export function ThemeSwitcher() {
                 />
               ))}
             </div>
+
+            <Eyebrow as="div" className="mt-3 mb-2">About</Eyebrow>
+            <AboutCredits />
             </div>
           </Panel>
         </div>

@@ -6,7 +6,7 @@
  * (~225 mi), Houston→Lagos (~6700 mi at ~693 mph), zero/inf edge cases,
  * and the four formatTimeDelta granularities.
  */
-import { HOU_TZ } from "./houston-day";
+import { isDeclined } from "./declined";
 
 /** Haversine great-circle distance in MILES between two [lat, lng]
  *  pairs. Math.PI/180 conversions inlined; uses Earth's mean radius
@@ -71,32 +71,6 @@ export function formatTimeDelta(ms: number): string {
   return `${days}d ${restHr}h`;
 }
 
-/** The one format an Inspector row prints a timestamp in: a weekday, a month and day, a middle dot, a
- *  time with a or p, CDT (for example Tue May 26, dot, 9:23p CDT), in Houston time. Shared by the Posted
- *  row and the From Date row. The dot is built from its code point so that no non-ASCII is typed here. */
-export function formatTs(iso: string): string {
-  const d = new Date(iso);
-  const wkday = d.toLocaleDateString("en-US", {
-    weekday: "short",
-    timeZone: HOU_TZ,
-  });
-  const month = d.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: HOU_TZ,
-  });
-  const time = d
-    .toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-      timeZone: HOU_TZ,
-    })
-    .replace(" AM", "a")
-    .replace(" PM", "p");
-  return `${wkday} ${month} ${String.fromCharCode(0xb7)} ${time} CDT`;
-}
-
 // Type import is deferred to bottom to avoid forcing every importer of
 // the simple math helpers above to also pull in Transaction.
 import type { Transaction } from "../types";
@@ -108,8 +82,6 @@ export interface Baseline {
   avgDailyAuths: number;
   /** Top 3 merchants by transaction count. */
   topMerchants: { name: string; count: number }[];
-  /** Top 3 categories by transaction count. */
-  topCategories: { category: string; count: number }[];
 }
 
 /** Compute a 30-day rolling baseline for the given card, ending at
@@ -136,11 +108,10 @@ export function computeBaseline(
       avgDailySpend: 0,
       avgDailyAuths: 0,
       topMerchants: [],
-      topCategories: [],
     };
   }
 
-  const totalSpend = window.reduce((s, t) => s + t.amount, 0);
+  const totalSpend = window.reduce((s, t) => (isDeclined(t) ? s : s + t.amount), 0);
   const avgDailySpend = totalSpend / 30;
   const avgDailyAuths = window.length / 30;
 
@@ -156,17 +127,5 @@ export function computeBaseline(
     .sort((a, b) => b.count - a.count)
     .slice(0, 3);
 
-  const categoryCounts = new Map<string, number>();
-  for (const t of window) {
-    categoryCounts.set(
-      t.category,
-      (categoryCounts.get(t.category) ?? 0) + 1
-    );
-  }
-  const topCategories = Array.from(categoryCounts.entries())
-    .map(([category, count]) => ({ category, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 3);
-
-  return { avgDailySpend, avgDailyAuths, topMerchants, topCategories };
+  return { avgDailySpend, avgDailyAuths, topMerchants };
 }

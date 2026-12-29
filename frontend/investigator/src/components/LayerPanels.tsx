@@ -10,14 +10,16 @@ import { useSoloIds } from "../hooks/useSoloIds";
 import { useLayers } from "../store/layers";
 import { useDrawInputs, useMarksStore, useRecordFacts } from "../store/marks";
 import { usePivotData } from "../store/pivot-data";
-import { usePlayhead } from "../store/playhead";
 import {
   EMPTY_VALUE,
-  FACET_LABEL,
+  NOT_LOADED,
   YOURS_LABEL,
   facetWords,
   kindSwitchWords,
+  loginsWords,
   moreWords,
+  placesWords,
+  timezoneWords,
   valueSwitchWords,
   valuesFoldWords,
   yoursFoldWords,
@@ -28,8 +30,7 @@ import { YOURS_FACETS, type YoursFacet } from "../lib/marks/types";
 // The shared small drawings (model B's, landed): the lens, the pin and the disposition glyphs, and the ink.
 import { DispositionGlyph, MARK_INK, MarkGlyph } from "./marks/glyphs";
 import { TONE_STYLE } from "./verdict/tone-style";
-import { cardLine, deviceLine } from "../lib/case-summary";
-import { formatTimeDelta } from "../lib/entities";
+import { StopDisc } from "./paths/StopDisc";
 import { FieldRow, FocusButton } from "./ui";
 import { tip } from "./ui/Tip";
 import { KeyRow, LayerSwitch, useOnMenu } from "./LayerRow";
@@ -45,21 +46,24 @@ import type {
 // transaction in NICE Actimize / Falcon / FICO. The MCC is the universal
 // handle; the English gloss is decoration.
 const CATEGORY_LABEL: Record<string, string> = {
-  groceries: "5411 · Grocery",
-  gas: "5541 · Service Stn",
-  fast_food: "5814 · Fast Food",
-  restaurant: "5812 · Eating Place",
-  coffee: "5814 · Coffee",
-  warehouse: "5300 · Wholesale",
-  pharmacy: "5912 · Drug Store",
-  department: "5311 · Department",
-  subscription: "5815 · Digital Goods",
-  kids_activity: "8351 · Child Care",
-  auto_service: "7538 · Auto Service",
-  work_lodging: "7011 · Lodging",
-  online_retail: "5942 · Online Retail",
-  rideshare: "4121 · Rideshare",
-  travel_agency: "4722 · Travel Agency",
+  groceries: "5411 Grocery",
+  grocery: "5411 Grocery",
+  fitness: "7997 Fitness",
+  gas: "5541 Service Stn",
+  fast_food: "5814 Fast Food",
+  restaurant: "5812 Eating Place",
+  coffee: "5814 Coffee",
+  warehouse: "5300 Wholesale",
+  pharmacy: "5912 Drug Store",
+  department: "5311 Department",
+  subscription: "Subscriptions",
+  kids_activity: "8351 Child Care",
+  auto_service: "7538 Auto Service",
+  work_lodging: "7011 Lodging",
+  online_retail: "5942 Online Retail",
+  rideshare: "4121 Rideshare",
+  travel_agency: "4722 Travel Agency",
+  cash_advance: "6011 Cash Advance",
 };
 
 const LOGIN_OUTCOME_LABEL: Record<LoginOutcome, string> = {
@@ -82,17 +86,15 @@ const OUTCOME_TONE: Record<LoginOutcome, string> = {
 };
 
 interface Props {
-  /** Full sets (for the "/ N" denominators + summary lines). */
-  transactions: Transaction[];
-  logins: LoginEvent[];
-  places: Place[];
-  /** Not read here: the paths a case offers are PathPanel's (see offeredPathKinds). */
+  /** Full sets (for the "/ N" denominators). A set that is null did not load, and its row says so. */
+  transactions: Transaction[] | null;
+  logins: LoginEvent[] | null;
+  places: Place[] | null;
+  /** Not read here: the paths of the data stand on the side Paths of the left list. */
   transfers: Transfer[];
   /** Playhead-filtered sets (for the visible-count numerators + breakdowns). */
   visibleTransactions: Transaction[];
   visibleLogins: LoginEvent[];
-  /** Surfaces the auth count as "ERR" when the initial fetch failed. */
-  loadError: string | null;
   /** Manifest-declared kinds of a non-bank pack (sign-ins, key events, usage ...). */
   genericByKind?: Record<string, Entity[]>;
   /** The manifest-kind records the solo and the switches keep; only they, and a placed decision whose events the solo keeps, count as reached. Absent, every record counts. */
@@ -113,7 +115,7 @@ function facetGlyph(f: YoursFacet): ReactNode {
   return <span />;
 }
 
-/** The last row of a cut value list: `<n> more`, which lists the rest in place. Mono 10 px, muted. */
+/** The last row of a cut list: `<n> more`, which lists the rest in place. Mono 10 px, muted. */
 function MoreRow({ n, onPress }: { n: number; onPress: () => void }) {
   return (
     <FocusButton
@@ -130,15 +132,17 @@ function MoreRow({ n, onPress }: { n: number; onPress: () => void }) {
 /**
  * LayerPanels - the body of the Layers menu, on the menu's one opaque surface (no panel shell).
  * Authorizations, Places and Logins are switch rows (a square, a label, a count); Authorizations
- * and Logins also carry a chevron that unfolds their details (the card line and merchant table,
- * the device line and login outcomes), folded at first. Each manifest-declared kind with records is a
- * switch; one that declares a filter also opens into one switch per value of its field (a long list is
- * cut at seven with a row for the rest). A kind with no record stays a key row. While the marks store
- * holds a story, a Dispositions switch is the first row (the lens, `touched / all`, disabled while it is off
- * and nothing is touched); its chevron opens six facet switches (Pinned, PASS, FAIL, WAITING, Noted, In a
- * path) and a hairline follows. The Time zones switch is the last row, under a hairline when a row sits
- * above it, with its note and credit. Coloured text reads the on-panel colours. Toggles and playhead bounds come from their
- * stores. The path switches are PathPanel's.
+ * and Logins also carry a chevron that unfolds their details (the merchant table, the login
+ * outcomes), folded at first. A kind that did not load says so in place of its count. Each
+ * manifest-declared kind with records is a switch; one that declares a filter also opens into one
+ * switch per value of its field. A long list, of values or of merchant categories, is cut at seven
+ * with a row for the rest. A kind with no record stays a key row. While the marks store holds a
+ * story, a Dispositions switch is the first row (the circle of a stop, and
+ * `touched / all`, disabled while it is off and nothing is touched); once something is touched its
+ * chevron opens six facet switches (Pinned, PASS, FAIL, WAITING, Noted, In a path), and a hairline
+ * follows. The Time zones switch is the last row, under a hairline when a row sits above it.
+ * Coloured text reads the on-panel colours. Toggles come from their store. The path switches stand
+ * on the side Paths of the left list.
  */
 export function LayerPanels({
   transactions,
@@ -146,12 +150,9 @@ export function LayerPanels({
   places,
   visibleTransactions,
   visibleLogins,
-  loadError,
   genericByKind,
   soloEntities,
 }: Props) {
-  const minTime = usePlayhead((s) => s.minTime);
-  const maxTime = usePlayhead((s) => s.maxTime);
   const schemaNodes = useSchema((s) => s.nodes);
   // The counts are the one function's (lib/marks/draw): reached and shown over all, so they follow the
   // switches and the playhead together.
@@ -230,7 +231,9 @@ export function LayerPanels({
     return next;
   };
   const regionId = useId();
-  const noteId = useId();
+  const [allCategories, setAllCategories] = useState(false);
+  // The more row goes with its press, so the focus moves to the table it was in.
+  const categoryTable = useRef<HTMLDivElement>(null);
   // The kind whose more row was just pressed: the focus moves to its eighth value once the rest is drawn,
   // and the mark is cleared, so no other change moves the focus.
   const focusEighthOf = useRef<string | null>(null);
@@ -252,16 +255,18 @@ export function LayerPanels({
     }
   };
 
-  // A pack without card, login or place data (platform access) shows none of those rows.
-  // Authorizations stays up on a load error so its ERR shows.
-  const hasAuths = transactions.length > 0 || loadError != null;
-  const hasLogins = logins.length > 0;
+  // A pack without card, login or place data (platform access) shows none of those rows. A kind that
+  // did not load keeps its row, so that it is not taken for a case without it.
+  const authsLost = transactions === null;
+  const hasAuths = authsLost || transactions.length > 0;
+  const hasLogins = logins === null || logins.length > 0;
+  const hasPlaces = places === null || places.length > 0;
   // Rows without a chevron keep its column, so every count ends at one edge.
   const listed = (g: GenericCount): boolean => g.total > 0 && g.filter !== null && g.values.length > 0;
   const gutter = hasAuths || hasLogins || hasStory || generic.some(listed);
   // The hairline above Time zones separates it from the rows above; with none, it would be a
   // rule under nothing.
-  const hasRowAbove = hasAuths || places.length > 0 || hasLogins || generic.length > 0;
+  const hasRowAbove = hasAuths || hasPlaces || hasLogins || generic.length > 0;
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -270,6 +275,8 @@ export function LayerPanels({
     }
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
   }, [visibleTransactions]);
+  // Cut as a value list is: eight or fewer are all listed.
+  const categoriesCut = categoryCounts.length > 8 && !allCategories;
 
   const outcomeCounts = useMemo(() => {
     const counts = new Map<LoginOutcome, number>();
@@ -298,24 +305,23 @@ export function LayerPanels({
             mixed={yoursOn && YOURS_FACETS.some((f) => !yoursFacets[f])}
             onToggle={toggleYours}
             color={MARK_INK}
-            glyph={<MarkGlyph name="lens" />}
+            glyph={<StopDisc n={null} facts={{ disposition: "none", notes: [] }} size="list" />}
             count={`${yoursNumbers.touched} / ${yoursNumbers.all}`}
             disabled={!yoursOn && yoursNumbers.touched === 0}
             tipLines={yoursWords(yoursNumbers.touched, yoursOn)}
             gutter={gutter}
-            details={{
-              open: yoursOpen,
-              onToggle: () => setYoursOpen((o) => !o),
-              id: yoursId,
-              tipLines: yoursFoldWords(yoursOpen),
-            }}
+            details={
+              yoursNumbers.touched > 0
+                ? { open: yoursOpen, onToggle: () => setYoursOpen((o) => !o), id: yoursId, tipLines: yoursFoldWords(yoursOpen) }
+                : undefined
+            }
           />
-          {yoursOpen && (
+          {yoursOpen && yoursNumbers.touched > 0 && (
             <div id={yoursId} className="pl-[17px]">
               {YOURS_FACETS.map((f) => (
                 <LayerSwitch
                   key={f}
-                  label={FACET_LABEL[f]}
+                  label={facetWords(f)[0]}
                   on={yoursFacets[f]}
                   onToggle={() => toggleFacet(f)}
                   color={MARK_INK}
@@ -339,74 +345,66 @@ export function LayerPanels({
             on={showAuths}
             onToggle={toggleAuths}
             color="var(--r1-on-panel)"
-            count={loadError ? "ERR" : `${visibleTransactions.length} / ${transactions.length}`}
-            countSpoken={loadError ? "load error" : undefined}
-            countTone={loadError ? "var(--alarm-on-panel)" : undefined}
-            details={{ open: open.auths, onToggle: () => fold("auths"), id: authsId }}
+            count={authsLost ? NOT_LOADED : `${visibleTransactions.length} / ${transactions.length}`}
+            countTone={authsLost ? "var(--alarm-on-panel)" : undefined}
+            gutter={gutter}
+            details={authsLost ? undefined : { open: open.auths, onToggle: () => fold("auths"), id: authsId }}
           />
-          {open.auths && (
-            <div id={authsId} className={DETAILS_INDENT}>
-              <div className="font-mono text-[11px] text-muted">{cardLine(transactions)}</div>
-              <div className="mt-0.5 text-[10px] tracking-widest text-dim">
-                {maxTime > minTime ? formatTimeDelta(maxTime - minTime) : "-"}
-              </div>
-              {/* Every category is listed; the menu's own scroller handles a tall menu. */}
-              <div className="mt-1">
-                {categoryCounts.map(([cat, n]) => (
-                  <FieldRow
-                    key={cat}
-                    label={CATEGORY_LABEL[cat] ?? cat}
-                    value={n}
-                    valueTier="mono"
-                  />
-                ))}
-              </div>
+          {open.auths && !authsLost && (
+            <div
+              id={authsId}
+              ref={categoryTable}
+              tabIndex={-1}
+              className={`${DETAILS_INDENT} rounded-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent`}
+            >
+              {(categoriesCut ? categoryCounts.slice(0, 7) : categoryCounts).map(([cat, n]) => (
+                <FieldRow key={cat} label={CATEGORY_LABEL[cat] ?? cat} value={n} />
+              ))}
+              {categoriesCut && (
+                <MoreRow
+                  n={categoryCounts.length - 7}
+                  onPress={() => {
+                    categoryTable.current?.focus();
+                    setAllCategories(true);
+                  }}
+                />
+              )}
             </div>
           )}
         </>
       )}
 
       {/* Places context: an ambient switch, no detail rows */}
-      {places.length > 0 && (
-        <>
-          <LayerSwitch
-            label="Places · Context"
-            on={showPlaces}
-            onToggle={togglePlaces}
-            color="var(--text-muted)"
-            count={String(places.length)}
-            gutter={gutter}
-          />
-          {showPlaces && (
-            <div className="pb-1 pl-[17px] text-[10px] tracking-widest text-dim">
-              Memorial · 8km radius
-            </div>
-          )}
-        </>
+      {hasPlaces && (
+        <LayerSwitch
+          label="Places nearby"
+          tipLines={placesWords()}
+          on={showPlaces}
+          onToggle={togglePlaces}
+          color="var(--text-muted)"
+          count={places === null ? NOT_LOADED : String(places.length)}
+          countTone={places === null ? "var(--alarm-on-panel)" : undefined}
+          gutter={gutter}
+        />
       )}
 
       {hasLogins && (
         <>
           <LayerSwitch
             label="Logins"
-            tipLines={kindSwitchWords("Logins")}
+            tipLines={logins === null ? kindSwitchWords("Logins") : loginsWords(new Set(logins.map((l) => l.device_fp)).size)}
             on={showLogins}
             onToggle={toggleLogins}
             color="var(--r2-on-panel)"
-            count={`${visibleLogins.length} / ${logins.length}`}
-            details={{ open: open.logins, onToggle: () => fold("logins"), id: loginsId }}
+            count={logins === null ? NOT_LOADED : `${visibleLogins.length} / ${logins.length}`}
+            countTone={logins === null ? "var(--alarm-on-panel)" : undefined}
+            gutter={gutter}
+            details={logins === null ? undefined : { open: open.logins, onToggle: () => fold("logins"), id: loginsId }}
           />
-          {open.logins && (
+          {open.logins && logins !== null && (
             <div id={loginsId} className={DETAILS_INDENT}>
-              <div className="font-mono text-[11px] text-muted">{deviceLine(logins)}</div>
               {outcomeCounts.map(([outcome, n]) => (
-                <FieldRow
-                  key={outcome}
-                  label={LOGIN_OUTCOME_LABEL[outcome]}
-                  value={n}
-                  valueTier="mono"
-                  valueTone={OUTCOME_TONE[outcome]}
-                />
+                <FieldRow key={outcome} label={LOGIN_OUTCOME_LABEL[outcome]} value={n} valueTone={OUTCOME_TONE[outcome]} />
               ))}
             </div>
           )}
@@ -415,7 +413,7 @@ export function LayerPanels({
 
       {/* Manifest-declared kinds: a kind with records is a switch (reached / total by the one function);
           one that declares a filter opens into one switch per value. A kind with no record stays a key
-          row. A kind that draws a path has its path switch in the Paths menu. */}
+          row. A kind that draws a path has its path switch on the Paths side of the left list. */}
       {generic.map((g) => {
         if (g.total === 0) {
           return <KeyRow key={g.kind} label={g.label} color={onMenu(ink.get(g.kind)?.mark ?? g.palette)} count={`${g.visible} / ${g.total}`} gutter={gutter} />;
@@ -483,31 +481,15 @@ export function LayerPanels({
 
       {hasRowAbove && <div className="my-1.5" style={{ borderTop: "1px solid var(--hairline)" }} />}
 
-      {/* Day/night + UTC-offset-band overlay. The note and credit always show: they
-          describe the layer (data-integrity rule; license in
-          public/data/timezones.LICENSE.txt). The note also describes the switch. */}
+      {/* Day/night + UTC-offset-band overlay. Its data's credit stands in the settings menu. */}
       <LayerSwitch
         label="Time zones"
+        tipLines={timezoneWords()}
         on={showTimezone}
         onToggle={toggleTimezone}
         color="var(--text-muted)"
         gutter={gutter}
-        describedBy={noteId}
       />
-      <div className="pb-0.5 pl-[17px]">
-        <div id={noteId} className="text-dim" style={{ fontSize: 10, lineHeight: 1.35 }}>
-          Day/night · standard UTC offsets, no DST
-        </div>
-        <a
-          href="https://github.com/treyerl/timezones"
-          target="_blank"
-          rel="noreferrer"
-          className="text-dim underline transition-colors hover:text-accent"
-          style={{ fontSize: 10 }}
-        >
-          treyerl/timezones · MIT<span className="sr-only"> (opens in a new tab)</span>
-        </a>
-      </div>
     </div>
   );
 }

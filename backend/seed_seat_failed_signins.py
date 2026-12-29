@@ -349,8 +349,8 @@ def _decision(rows: dict[str, list[Row]], incident: str, steady: str, name: str,
         if r["seat_id"] == steady and r["timestamp"] == busiest["timestamp"]
     )
     note = (
-        f"{failure['attempts']} failed sign-ins on the {HOSTING_TYPE} network inside "
-        f"{failure['window_min']} minutes, then 1 sign-in and 1 credential grant with a lifetime "
+        f"{failure['attempts']} failed logins on the {HOSTING_TYPE} network inside "
+        f"{failure['window_min']} minutes, then 1 login and 1 credential grant with a lifetime "
         f"of {grant['lifetime_h']} hours. {len(seat_resets)} limit resets in {int(span)} minutes. "
         f"{busiest['requests']:,} requests in the busiest hour, against {beside['requests']:,} "
         f"on {other} in the same hour."

@@ -12,7 +12,7 @@ import type { NotesFile } from "../notes/types";
  * paths. Every answer is `unknown` data: the store checks it before it is kept or drawn.
  */
 export interface MarksBacking {
-  /** Resolves `{ nodes, paths, failCategories, skipped }`. */
+  /** Resolves `{ nodes, paths, failCategories }`. */
   list(scenario: string): Promise<unknown>;
   /**
    * Resolves the stored node. With `ifUnsettled` false the three fields are written and `settled` is

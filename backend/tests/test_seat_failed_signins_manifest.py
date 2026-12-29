@@ -65,7 +65,7 @@ def test_the_manifest_declares_eight_file_backed_kinds_places_on_six_and_no_rule
     manifest, raw
 ):
     assert manifest.id == "seat-failed-signins"
-    assert manifest.label == "Platform · failed sign-ins, then a grant"
+    assert manifest.label == "Platform, failed logins before a grant"
     assert manifest.kinds == list(sp.KINDS)
     assert all(n["source"] == "json" for n in manifest.nodes)
     assert manifest.db_path.exists() and manifest.db_path.name == "seat-failed-signins.db"
@@ -155,7 +155,7 @@ def test_the_sections_of_each_changed_kind_are_the_two_a_record_shows(raw):
     assert sections["signin"] == [
         {
             "id": "sign-in",
-            "label": "Sign-in",
+            "label": "Login",
             "fields": [
                 "seat_id",
                 "outcome",

@@ -7,15 +7,15 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { tip } from "../../ui/Tip";
 import { headTabWords } from "../../../lib/tooltip-words/head";
-import { remaining, when, when24 } from "../../../lib/time-words";
+import { remaining } from "../../../lib/time-words";
 import type { TimelineProjector } from "../../../lib/timeline-projector";
-import { useClockForm } from "../../../store/clock-form";
+import { useMoment } from "../../../hooks/useMoment";
 import { usePlayhead } from "../../../store/playhead";
 
-/** The tab's width and height in px. The longest clock, 19 characters at 6.32 px, is 120 px. */
-export const HEAD_TAB_WIDTH_PX = 128;
+/** The tab's width and height in px: the longest clock, with the arrow beside it, fits in it. */
+export const HEAD_TAB_WIDTH_PX = 164;
 const TAB_H = 16;
-/** The room the arrow takes beside the text: 120 + 7 is inside the 128. */
+/** The room the arrow takes beside the text. */
 export const HEAD_TAB_ARROW_PX = 7;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -32,7 +32,7 @@ export interface HeadTabProps {
 
 export function HeadTab({ project, maxTime, noun, onGrab }: HeadTabProps) {
   const playhead = usePlayhead((s) => s.playhead);
-  const h24 = useClockForm((s) => s.h24);
+  const clock = useMoment();
   // How far the pointer stands from the line, in px, while the tab is held; null when it is not.
   const grip = useRef<number | null>(null);
   const [held, setHeld] = useState(false);
@@ -40,6 +40,9 @@ export function HeadTab({ project, maxTime, noun, onGrab }: HeadTabProps) {
   const before = at < 0;
   const after = at > 100;
   const centre = clamp(at, 0, 100);
+  const text = clock(playhead);
+
+  if (maxTime <= 0) return null; // no data yet: the rail keeps its room
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const rail = e.currentTarget.parentElement?.getBoundingClientRect();
@@ -88,7 +91,7 @@ export function HeadTab({ project, maxTime, noun, onGrab }: HeadTabProps) {
         whiteSpace: "nowrap",
         fontVariantNumeric: "tabular-nums",
         backgroundColor: "rgb(var(--text-rgb))",
-        color: "rgb(var(--glass-tint))",
+        color: "rgb(var(--panel-base))",
         borderRadius: 2,
         cursor: held ? "grabbing" : "grab",
         userSelect: "none",
@@ -101,7 +104,10 @@ export function HeadTab({ project, maxTime, noun, onGrab }: HeadTabProps) {
           {"‹"}
         </span>
       ) : null}
-      <span data-head-tab-text>{h24 ? when24(playhead) : when(playhead)}</span>
+      <span data-head-tab-text>{text}</span>
+      {/* The text is centred, so a one digit hour takes the room of the second digit too: then the day
+          stands still from hour to hour. */}
+      {/\D\d:/.test(text) ? <span data-head-tab-digit style={{ width: "1ch" }} /> : null}
       {after ? (
         <span data-head-tab-arrow aria-hidden="true" style={{ width: HEAD_TAB_ARROW_PX, textAlign: "center" }}>
           {"›"}

@@ -40,7 +40,7 @@ export function trackNodes(nodes: readonly ScenarioNode[]): ScenarioNode[] {
 }
 
 /** The manifest kinds the track draws as dots: the track's kinds less those that draw as bars. The
- *  step keys, the day band and the ticker read the same set. */
+ *  step keys, the chart by day and the ticker read the same set. */
 export const dotKinds = (nodes: readonly ScenarioNode[]): Set<string> =>
   new Set(trackNodes(nodes).filter((n) => !n.magnitude).map((n) => n.kind));
 

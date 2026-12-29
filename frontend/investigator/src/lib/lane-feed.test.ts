@@ -6,7 +6,6 @@
 import { describe, expect, it } from "vitest";
 import { manifestRowToEntity } from "./adapters/manifest-row";
 import { buildCaseLanes, laneDeclarations, laneEntities } from "./lane-feed";
-import { buildLanes } from "./timeline-lanes";
 import type { ScenarioLane, ScenarioNode } from "./scenarios";
 import type { Transaction, Transfer } from "../types";
 
@@ -83,12 +82,6 @@ describe("a lane declared over concrete kinds", () => {
     const absent: ScenarioLane = { ...spend, id: "none", field: "no_such_field" };
     const lanes = buildCaseLanes(nodes, feed([tx(0, 10)], [absent, spend]), [absent, spend]);
     expect(lanes.map((l) => l.id)).toEqual(["case-spend"]);
-  });
-
-  it("with no solo is the lane list buildLanes gives", () => {
-    const entities = feed([tx(0, 10), tx(1, 70)], [spend, rank]);
-    expect(buildCaseLanes(nodes, entities, [spend, rank])).toEqual(buildLanes(nodes, entities, [spend, rank]));
-    expect(buildCaseLanes(nodes, entities, [spend, rank], null)).toEqual(buildLanes(nodes, entities, [spend, rank]));
   });
 
   it("a node's own lane keeps the node's kind as its id, so a saved fold still holds", () => {

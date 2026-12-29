@@ -17,16 +17,18 @@ describe("notes words, pinned to the design", () => {
   it("M: the menu and the file", () => {
     expect(W.MENU_BUTTON).toBe("Notes");
     expect(W.ADD_ROW).toEqual({ visible: "Add a note", name: "Add a note at the playhead." });
-    expect(W.addRowValueLines("Mon Jun 8 · 5:00p", null)).toEqual(["Playhead time: Mon Jun 8 · 5:00p."]);
+    expect(W.addRowValueLines("Mon, Jun 8 at 5:00 PM", null)).toEqual(["Playhead time: Mon, Jun 8 at 5:00 PM."]);
     expect(W.addRowValueLines("T", { kind: "auth", headline: "Corner Store" })).toEqual([
       "Playhead time: T.",
       "Record to link: auth: Corner Store.",
     ]);
     expect(W.LIST_NAME).toBe("Notes in this scenario");
-    expect(W.EMPTY_LINES).toEqual(["This scenario has no notes yet.", "Press N on the Timeline to add a note."]);
     expect(W.STATIC_LINES).toEqual(["Notes last for this visit.", "Save them to a file to keep them."]);
     expect(W.SAVE_FILE).toEqual({ name: "Save notes to a file.", tip: "The file holds the text of your notes." });
-    expect(W.LOAD_FILE).toEqual({ name: "Load notes from a file.", tip: "A note in the file replaces the note with the same ID." });
+    expect(W.LOAD_FILE).toEqual({ name: "Load notes from a file.", tip: "A note in the file replaces the same note here. The app asks before it replaces other words." });
+    expect(W.REPLACE_ASK.line(1)).toBe("1 note has other words here than in the file.");
+    expect(W.REPLACE_ASK.line(3)).toBe("3 notes have other words here than in the file.");
+    expect([W.REPLACE_ASK.replace, W.REPLACE_ASK.keep]).toEqual(["Replace the words here.", "Keep them and load the rest."]);
     expect(W.fileResult.loaded(3)).toBe("Loaded 3 notes.");
     expect(W.fileResult.notFile).toBe("The file is not a notes file.");
     expect(W.fileResult.tooLarge).toBe("The file is too large.");
@@ -42,7 +44,7 @@ describe("notes words, pinned to the design", () => {
   });
 
   it("E1 to E5: the window, colour, category, PASS or FAIL, text", () => {
-    expect(W.noteWindowName("5:00p")).toBe("Note, 5:00p");
+    expect(W.noteWindowName("5:00 PM")).toBe("Note, 5:00 PM");
     expect(W.COLOUR_GROUP).toBe("Colour");
     expect(W.colourName(3)).toBe("Colour 3");
     expect(W.colourTip(3)).toEqual(["This is note colour 3 of 6.", "It follows the active palette."]);
@@ -74,7 +76,8 @@ describe("notes words, pinned to the design", () => {
 
   it("E7: the hint says what the guard does not stop; the safety review's change 6 adds that it catches mistakes, not a person who hides a number", () => {
     expect(W.HINT.lines).toEqual(["Do not type card data.", "The editor refuses card numbers only."]);
-    expect(W.HINT.tip).toEqual([
+    expect(W.HINT.field).toEqual([
+      "Do not type card data.",
       "The editor refuses a number that looks like a card number.",
       "It catches a mistake. It does not stop a person who hides a number on purpose.",
       "It does not check a number written in words.",
@@ -86,11 +89,11 @@ describe("notes words, pinned to the design", () => {
   it("E8, E9: the link and the buttons", () => {
     expect(W.LINK.line("auth", "Corner Store")).toBe("Linked record: auth: Corner Store");
     expect(W.LINK.remove).toEqual({
-      name: "Remove the link.",
+      name: "Remove link",
       tip: ["Remove the link to the record.", "The note then shows on the Timeline only."],
     });
     expect(W.LINK.missing).toBe("The linked record is not in the data.");
-    expect(W.BUTTONS).toEqual({ save: "Save the note.", delete: "Delete the note.", edit: "Edit the note." });
+    expect(W.BUTTONS).toEqual({ save: "Save note", delete: "Delete note", edit: "Edit note" });
   });
 
   it("E10, E11, E12: the status line, the close prompt, the delete prompt", () => {
@@ -98,22 +101,26 @@ describe("notes words, pinned to the design", () => {
       saved: "Saved.",
       savedVisit: "Saved for this visit.",
       unsaved: "Changes are not saved.",
+      changed: "The stored note has changed. Press Save again to keep this version.",
+      deleted: "The note is no longer stored. Press Save again to keep it.",
+      changedDelete: "The stored note has changed. Press Delete again to delete it.",
       card: "The note has a number that looks like a card number. Remove it, then save.",
       tooLong: "The note is too long. The limit is 4,000 characters.",
-      noAnswer: "The backend did not answer. The note is not saved. Press Save to try again.",
-      refused: "The backend refused the note. Check the text and the category.",
+      noAnswer: "Not saved. Press Save to try again.",
+      notDeleted: "Not deleted. Press Delete to try again.",
+      refused: "Not saved. Check the text and the category.",
       limit: "This scenario holds 1,000 notes. That is the limit.",
     });
-    expect(W.CLOSE).toEqual({ ask: "This note has changes that are not saved.", save: "Save", discard: "Discard", cancel: "Cancel" });
+    expect(W.CLOSE).toEqual({ ask: "Save the changes?", save: "Save", discard: "Discard", cancel: "Cancel" });
     expect(W.DELETE).toEqual({ ask: "Delete this note? This action is permanent.", confirm: "Delete", keep: "Keep" });
   });
 
   it("T1, G1, I1: the marks and the Inspector rows", () => {
-    expect(W.markName("Question", "Seen at the terminal.", "5:00p")).toBe("Open note: Question, Seen at the terminal., 5:00p");
-    expect(W.markTip({ category: "Question", label: "L", time: "5:00p", decision: "none", link: null })).toEqual([
+    expect(W.markName("Question", "Seen at the terminal.", "5:00 PM")).toBe("Open note: Question, Seen at the terminal., 5:00 PM");
+    expect(W.markTip({ category: "Question", label: "L", time: "5:00 PM", decision: "none", link: null })).toEqual([
       "Your note, category Question.",
       "L",
-      "Time: 5:00p",
+      "Time: 5:00 PM",
     ]);
     expect(W.markTip({ category: "C", label: "L", time: "T", decision: "pass", link: { kind: "auth", headline: "H" } })).toEqual([
       "Your note, category C.",
@@ -123,7 +130,6 @@ describe("notes words, pinned to the design", () => {
       "Linked record: auth: H",
     ]);
     expect(W.markTip({ category: "C", label: "L", time: "T", decision: "fail", link: null })[3]).toBe("You marked this FAIL.");
-    expect(W.globeMarkName("Note", "L", "auth", "H")).toBe("Open note: Note, L, linked to auth: H");
     expect(W.INSPECTOR_ROWS).toEqual({
       title: "Your note",
       category: "Category",
@@ -136,8 +142,8 @@ describe("notes words, pinned to the design", () => {
 });
 
 describe("the right-click menu piece: the note window's doors (PLAN-tag-menu part 7)", () => {
-  it("ADD_ON_RECORD is the record window's button, named by the longer sentence", () => {
-    expect(W.ADD_ON_RECORD).toEqual({ visible: "Add a note", name: "Add a note on this record." });
+  it("ADD_ON_RECORD is the record window's field, named by the longer sentence", () => {
+    expect(W.ADD_ON_RECORD).toEqual({ visible: "Write a note", name: "Write a note on this record." });
     expect(W.ADD_ON_RECORD.name.startsWith(W.ADD_ON_RECORD.visible)).toBe(true);
     // At most three words past the visible part, one sentence.
     const rest = W.ADD_ON_RECORD.name.slice(W.ADD_ON_RECORD.visible.length).trim().replace(/\.$/, "");
@@ -158,7 +164,7 @@ describe("the right-click menu piece: the note window's doors (PLAN-tag-menu par
 describe("the rules the design says the words meet", () => {
   const SENTENCE = /[^.?!]+[.?!]/g;
   const strings = collect([
-    W.EMPTY_LINES, W.STATIC_LINES, W.SAVE_FILE, W.LOAD_FILE, W.CATEGORY_ADD, W.CATEGORY, W.DECISION, W.FORMATS, W.HINT,
+    W.STATIC_LINES, W.SAVE_FILE, W.LOAD_FILE, W.REPLACE_ASK, W.CATEGORY_ADD, W.CATEGORY, W.DECISION, W.FORMATS, W.HINT,
     W.LINK.remove, W.LINK.missing, W.STATUS, W.CLOSE, W.DELETE, W.colourTip(1), W.ADD_ROW, W.ADD_ON_RECORD, W.SAVE_TIP,
   ]);
 

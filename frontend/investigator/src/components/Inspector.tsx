@@ -8,8 +8,16 @@ import type { EntityMatch } from "../lib/matches";
 import { ManifestFieldsSection } from "./inspector/ManifestFieldsSection";
 import { KindIcon } from "./inspector/LibraryIcon";
 import { useStoryInk } from "../store/kind-ink";
+import { useTheme } from "../store/theme";
+import type { ColorMode, Theme } from "../theme/axes";
+import { legibleOnPanel } from "../theme/legibility";
+import { PALETTES, inspectorSurfaceOf } from "../theme/tokens";
 import { Panel } from "./ui";
 import { RecordWindowOpener } from "./record-window/RecordWindowOpener";
+import { linkFromSelected } from "./notes/record-lookup";
+import { canonicalKind } from "../lib/marks/types";
+import { OPENER } from "../lib/tooltip-words/record-window";
+import { openTagMenuFrom } from "../store/tag-menu";
 
 /** The Inspector's heading takes its kind's palette colour as text. The entity palette (shared with
  *  the other windows) names the raw slot class; on this panel that colour reads under 4.5 in several
@@ -25,6 +33,11 @@ function headingTextClass(paletteClass: string): string {
   const raw = /^text-(accent|identity|elevated|signal)$/.exec(paletteClass);
   return raw ? ON_INSPECTOR_TEXT[raw[1]] : paletteClass;
 }
+/** A fixed colour is a light one and reads about 1.5 on a light panel: the same hue, stepped until it reads there. */
+function fixedInk(paletteClass: string, theme: Theme, color: ColorMode): { color: string } | undefined {
+  const hex = /^text-\[(#[0-9a-f]{6})\]$/i.exec(paletteClass)?.[1];
+  return hex ? { color: legibleOnPanel(hex, inspectorSurfaceOf(PALETTES[theme][color])) } : undefined;
+}
 
 /** Right-side Inspector panel. Slides in when a marker is selected;
  *  null/hidden otherwise. Registry-based dispatch (Spec 2 redesign
@@ -35,6 +48,8 @@ export function Inspector() {
   const selected = useSelection((s) => s.selected);
   const clear = useSelection((s) => s.clear);
   const storyInk = useStoryInk();
+  const theme = useTheme((s) => s.theme);
+  const color = useTheme((s) => s.color);
 
   if (!selected) return null;
 
@@ -44,6 +59,7 @@ export function Inspector() {
   const palette = paletteFor(selected as unknown as EntityMatch);
   // A story's own kind takes the resolver's text ink (store/kind-ink.ts); a slot kind takes the word's class.
   const storyText = storyInk.get(entity.kind)?.text;
+  const fixed = fixedInk(palette.textClass, theme, color);
 
   // A kind with a bespoke (curated) renderer shows ONLY that body; a kind with
   // no bespoke renderer falls back to the generic schema-dump below. Never both
@@ -69,16 +85,26 @@ export function Inspector() {
       // ResizeObserver first fires.
       className="chrome-zoom absolute top-3 right-3 z-20 w-80 flex flex-col max-h-[calc(var(--vh-c)_-_var(--bottom-stack-c)_-_19px)]"
     >
-      <div className="px-3 py-2 border-b border-panel-border-strong flex items-center justify-between gap-2">
+      <div
+        data-inspector-head
+        className="px-3 py-2 border-b border-panel-border-strong flex items-center justify-between gap-2"
+        // The right-click door: the menu for the selected record, with the lens button as the focus's
+        // way back. A selected note is no record, so nothing opens and the browser's own menu stays.
+        onContextMenu={(e) => {
+          const link = linkFromSelected(selected);
+          if (link === null) return;
+          openTagMenuFrom(e, [{ kind: canonicalKind(link.kind), id: link.id }], "inspector", e.currentTarget.querySelector<HTMLElement>(`button[aria-label="${OPENER.name}"]`));
+        }}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <TargetButton entity={selected as unknown as EntityMatch} variant="chrome" />
           <RecordWindowOpener />
           <KindIcon
             kind={entity.kind}
             className={storyText === undefined ? headingTextClass(palette.textClass) : undefined}
-            style={storyText === undefined ? undefined : { color: storyText }}
+            style={storyText === undefined ? fixed : { color: storyText }}
           />
-          <span className={`font-mono text-[10px] uppercase tracking-ultra ${headingTextClass(palette.textClass)} truncate`}>
+          <span style={fixed} className={`font-mono text-[10px] uppercase tracking-ultra ${headingTextClass(palette.textClass)} truncate`}>
             Inspector
           </span>
         </div>

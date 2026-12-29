@@ -1,6 +1,4 @@
 -- Fraud Forensic Replay - canonical schema.
--- Core tables: customers, accounts, cards, transactions, plus rules_fired,
--- biometric_events, alerts.
 
 PRAGMA foreign_keys = ON;
 
@@ -143,18 +141,4 @@ CREATE TABLE IF NOT EXISTS ml_scores (
   score            REAL NOT NULL,
   score_percentile REAL NOT NULL,
   PRIMARY KEY (entity_id, model_version)
-);
-
--- Impossible-travel arcs. Baked at seed time from the detected
--- transaction pairs, with TRUE WGS84 great-circle geometry precomputed in
--- Python (backend/arcs.py via pyproj) so the frontend renders authoritative
--- geodesics rather than a client-side linear approximation. points_json is a
--- JSON array of [lng, lat] pairs (deck/maplibre order). The live API reads
--- this table directly - no geodesic dependency at request time.
-CREATE TABLE IF NOT EXISTS arcs (
-  id           TEXT PRIMARY KEY,
-  kind         TEXT NOT NULL,
-  severity     REAL NOT NULL,
-  is_hero      INTEGER NOT NULL DEFAULT 0,
-  points_json  TEXT NOT NULL
 );

@@ -13,7 +13,6 @@ import { useNavigation } from "../store/navigation";
 import { useSelection } from "../store/selection";
 import { usePlayhead } from "../store/playhead";
 import { useSchema } from "../store/schema";
-import { useMatches } from "../store/matches";
 import type { ScenarioNode } from "./scenarios";
 
 const shipmentNode: ScenarioNode = {
@@ -79,13 +78,6 @@ describe("generic entity variant", () => {
   it("entityLngLat is the entity's coords, null when coordless", () => {
     expect(entityLngLat({ kind: "entity", entity: shipment })).toEqual({ lng: -95.5262, lat: 29.7371 });
     expect(entityLngLat({ kind: "entity", entity: refund })).toBeNull();
-  });
-
-  it("Matches opened from a generic entity takes its own kind as the window palette kind", () => {
-    useSelection.getState().selectEntity(shipment);
-    useMatches.getState().open("card_token", "tok-414720******4729");
-    expect(useMatches.getState().active).toMatchObject({ mode: "field", parentKind: "shipment" });
-    useMatches.getState().close();
   });
 
   it("paletteFor takes the node's manifest colour, not the place fallback", () => {

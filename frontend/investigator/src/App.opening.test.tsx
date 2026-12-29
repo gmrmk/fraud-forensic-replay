@@ -7,6 +7,9 @@ import { usePlayhead } from "./store/playhead";
 import { useSelection } from "./store/selection";
 import { useNavigation } from "./store/navigation";
 import { useSchema } from "./store/schema";
+import { useDataPaths } from "./store/data-paths";
+import { useDecisionData } from "./store/decision-data";
+import { useLayers } from "./store/layers";
 import { selectionId } from "./lib/case-events";
 import type { ScenarioHome, ScenarioNode } from "./lib/scenarios";
 
@@ -25,6 +28,8 @@ const live = vi.hoisted(() => ({
   rows: {} as Record<string, unknown[]>,
   // Reads held back until the test lets them go (see `hold`): a url that matches waits for its promise.
   gates: [] as { match: RegExp; wait: Promise<void> }[],
+  fanLookup: null as unknown,
+  notesLookup: null as unknown,
 }));
 
 vi.mock("./components/MapRecovery", () => ({ RecoveringGlobeMap: () => null }));
@@ -56,14 +61,24 @@ vi.mock("./components/DataErrors", () => ({ DataErrors: () => null }));
 vi.mock("./components/SrAnnouncer", () => ({ SrAnnouncer: () => null }));
 vi.mock("./components/NarrativeLog", () => ({ NarrativeLog: () => null }));
 vi.mock("./components/pivot/PivotWindowsLayer", () => ({ PivotWindowsLayer: () => null }));
-vi.mock("./components/match/MatchesTable", () => ({ MatchesTable: () => null }));
+vi.mock("./components/globe-fan/CrowdFan", () => ({
+  CrowdFan: ({ lookup }: { lookup: unknown }) => {
+    live.fanLookup = lookup;
+    return null;
+  },
+}));
 vi.mock("./components/inspector/AuthInspector", () => ({ AuthInspector: () => null }));
 vi.mock("./components/inspector/FraudInspector", () => ({ FraudInspector: () => null }));
 vi.mock("./components/inspector/LoginInspector", () => ({ LoginInspector: () => null }));
 vi.mock("./components/inspector/PlaceInspector", () => ({ PlaceInspector: () => null }));
 vi.mock("./components/inspector/AccountEventInspector", () => ({ AccountEventInspector: () => null }));
 vi.mock("./components/inspector/TransferInspector", () => ({ TransferInspector: () => null }));
-vi.mock("./components/notes-menu/NotesMenu", () => ({ NotesMenu: () => null }));
+vi.mock("./components/notes-menu/NotesMenu", () => ({
+  NotesMenu: ({ lookup }: { lookup: unknown }) => {
+    live.notesLookup = lookup;
+    return null;
+  },
+}));
 vi.mock("./components/ThemeSwitcher", () => ({ ThemeSwitcher: () => null }));
 vi.mock("./components/timeline/usePlaybackDriver", () => ({ usePlaybackDriver: () => {} }));
 vi.mock("./components/MapCredit", () => ({ MapCredit: () => null }));
@@ -106,7 +121,6 @@ const rule = (trigger: string) => ({
   thresholds: [],
   verdict: "ACCOUNT TAKEOVER",
   decision: "FLAG",
-  evidence: [],
   severity: 0.9,
 });
 const login = (id: string, h: number) => ({
@@ -149,7 +163,7 @@ beforeEach(() => {
   );
   useSelection.getState().clear();
   useNavigation.setState({ panTarget: null, zoomTarget: null, pulseEntityId: null });
-  usePlayhead.setState({ playhead: 0, minTime: 0, maxTime: 0, windowMin: 0, windowMax: 0, opening: null, isPlaying: false });
+  usePlayhead.setState({ playhead: 0, minTime: 0, maxTime: 0, windowMin: 0, windowMax: 0, opening: null, isPlaying: false, moved: false });
   useSchema.getState().setActive("pack", NODES);
 });
 afterEach(() => {
@@ -162,6 +176,7 @@ describe("App: a pack whose case is a manifest decision opens into it", () => {
     await waitFor(() => expect(selectedId()).toBe("p2"));
     expect(usePlayhead.getState().playhead).toBe(ms(2));
     expect(usePlayhead.getState().playhead).toBeLessThan(usePlayhead.getState().maxTime);
+    expect(usePlayhead.getState().moved).toBe(false); // the opening's own move is not a person's
   });
 
   it("does not move the camera: the map opened on the scenario's home", async () => {
@@ -257,6 +272,31 @@ describe("App: records that arrive late do not move the playhead off the opening
     expect(selectedId()).toBe("lg-ato");
   });
 
+  it("an opening on the last case row so far stays there when later kinds land", async () => {
+    live.scenario = { id: "pack", nodes: NODES, home: HOME, focal: FOCAL };
+    live.rows = { ...OVERLAY_ROWS, ...CASE_ROWS };
+    live.decisions = [rule("lg-last")];
+    const release = hold(GENERIC_ENTITIES);
+    await mounted();
+    await waitFor(() => expect(selectedId()).toBe("lg-last"));
+    expect(usePlayhead.getState().playhead).toBe(usePlayhead.getState().maxTime);
+    await act(async () => release());
+    await waitFor(() => expect(usePlayhead.getState().maxTime).toBe(ms(4)));
+    expect(usePlayhead.getState().playhead).toBe(ms(2));
+  });
+
+  it("an opening on the last record of the kinds so far stays there when later case rows land", async () => {
+    live.scenario = { id: "pack", nodes: NODES, home: HOME, focal: FOCAL };
+    live.rows = { ping: OVERLAY_ROWS.ping, alert: [{ ...OVERLAY_ROWS.alert[0], at: T(2), ev: ["p1", "p2"] }], "/api/logins": [login("lg-late", 5)] };
+    const release = hold(/\/api\/logins/);
+    await mounted();
+    await waitFor(() => expect(selectedId()).toBe("p2"));
+    expect(usePlayhead.getState().playhead).toBe(usePlayhead.getState().maxTime);
+    await act(async () => release());
+    await waitFor(() => expect(usePlayhead.getState().maxTime).toBe(ms(5)));
+    expect(usePlayhead.getState().playhead).toBe(ms(2));
+  });
+
   it("with no focus to fire the playhead ends at the end of all the data, the case rows first", async () => {
     const plain = NODES.slice(0, 2); // no decision node: nothing for the overlay focus to stand on
     live.scenario = { id: "pack", nodes: plain, home: HOME, focal: FOCAL };
@@ -286,5 +326,118 @@ describe("App: records that arrive late do not move the playhead off the opening
     await waitFor(() => expect(selectedId()).toBe("lg-ato"));
     await settle();
     expect(usePlayhead.getState().playhead).toBe(ms(1));
+  });
+});
+
+// The first move by a person ends the opening, however late the read it waits for.
+describe("App: a person who acts before the opening keeps what they placed", () => {
+  const FOCAL = { card_id: "c", account_id: "acct-1" };
+  const CASE_ROWS = { "/api/logins": [login("lg-ato", 1), login("lg-last", 2)] };
+  const GENERIC_ENTITIES = /\/api\/entities\?kind=/;
+  const at = () => usePlayhead.getState().playhead;
+
+  /** Mounts with the rule decisions still loading; `arrive` lets them land. */
+  async function waiting() {
+    live.loaded = false;
+    const view = render(<App />);
+    await settle();
+    return async () => {
+      live.loaded = true;
+      live.decisions = [rule("p1")];
+      view.rerender(<App />);
+      await settle();
+    };
+  }
+
+  it("End, which puts the playhead where it already stands, ends the opening", async () => {
+    const arrive = await waiting();
+    act(() => usePlayhead.getState().setPlayhead(ms(4)));
+    await arrive();
+    expect(at()).toBe(ms(4));
+    expect(selectedId()).toBeNull();
+  });
+
+  it("a record opened by a press that moves no time stays open, and a closed one stays closed", async () => {
+    const arrive = await waiting();
+    act(() => useSelection.getState().selectLogin(login("lg-mine", 3) as never));
+    act(() => useSelection.getState().clear());
+    await arrive();
+    expect(selectedId()).toBeNull();
+    expect(at()).toBe(ms(4));
+  });
+
+  it("End pressed before the opening still goes with the end when later records arrive", async () => {
+    live.scenario = { id: "pack", nodes: NODES, home: HOME, focal: FOCAL };
+    live.rows = { ...OVERLAY_ROWS, ...CASE_ROWS };
+    live.loaded = false;
+    const release = hold(GENERIC_ENTITIES);
+    await mounted();
+    await settle();
+    act(() => usePlayhead.getState().setPlayhead(ms(2)));
+    await act(async () => release());
+    await settle();
+    expect(at()).toBe(ms(4));
+  });
+
+  it("a zoom made before later records arrive stays", async () => {
+    live.scenario = { id: "pack", nodes: NODES.slice(0, 2), home: HOME, focal: FOCAL };
+    live.rows = { ...OVERLAY_ROWS, ...CASE_ROWS };
+    const release = hold(GENERIC_ENTITIES);
+    await mounted();
+    await settle();
+    const zoom: [number, number] = [ms(1) + 60_000, ms(1) + 600_000];
+    act(() => usePlayhead.getState().setWindow(...zoom));
+    await act(async () => release());
+    await settle();
+    const s = usePlayhead.getState();
+    expect([s.windowMin, s.windowMax, s.maxTime, s.playhead]).toEqual([...zoom, ms(3), ms(3)]);
+  });
+
+  it("a time set on the generic kinds' span stays when the case rows land after them", async () => {
+    live.scenario = { id: "pack", nodes: NODES.slice(0, 2), home: HOME, focal: FOCAL };
+    live.rows = { ...OVERLAY_ROWS, ...CASE_ROWS };
+    const release = hold(/\/api\/logins/);
+    await mounted();
+    await settle();
+    act(() => usePlayhead.getState().setPlayhead(ms(2)));
+    await act(async () => release());
+    await settle();
+    expect(usePlayhead.getState().minTime).toBe(ms(1));
+    expect(at()).toBe(ms(2));
+  });
+
+  it("an opening that fired on the generic kinds stays when the case rows land after them", async () => {
+    live.scenario = { id: "pack", nodes: NODES, home: HOME, focal: FOCAL };
+    live.rows = { ...OVERLAY_ROWS, ...CASE_ROWS };
+    const release = hold(/\/api\/logins/);
+    await mounted();
+    await waitFor(() => expect(selectedId()).toBe("p2"));
+    await act(async () => release());
+    await settle();
+    expect(at()).toBe(ms(2));
+  });
+});
+
+// What the left list and the fan read is put in their stores by App: the case's words and records, whole.
+describe("App: what it hands to the left list and the fan", () => {
+  afterEach(() => act(() => useLayers.setState({ showLogins: true })));
+
+  it("hands on the manifest's words for matches, every decision, the data's paths and the notes' lookup", async () => {
+    const matches = { holders: [{ field: "device_fp", one: "device", many: "devices" }], own: ["account_id"] };
+    live.scenario = { id: "pack", nodes: NODES, home: HOME, focal: { card_id: "c", account_id: "acct-1" }, matches };
+    live.rows = { ...OVERLAY_ROWS, "/api/logins": [login("lg-1", 1), login("lg-2", 2)] };
+    live.decisions = [rule("p1")];
+    await mounted();
+    await settle();
+    expect(useSchema.getState().matchNouns).toEqual(matches);
+    expect(useDecisionData.getState().all).toBe(live.decisions);
+    expect(live.fanLookup).toBe(live.notesLookup);
+    const kinds = (paths: readonly { kind: string }[]) => paths.map((p) => p.kind);
+    await waitFor(() => expect(kinds(useDataPaths.getState().paths)).toContain("login"));
+    expect(useDataPaths.getState().paths.every((p) => p.scenario === "pack")).toBe(true);
+    // Switched off in Layers: the globe cannot draw it, and the whole story still has it.
+    await act(async () => useLayers.setState({ showLogins: false }));
+    expect(kinds(useDataPaths.getState().paths)).not.toContain("login");
+    expect(kinds(useDataPaths.getState().all)).toContain("login");
   });
 });

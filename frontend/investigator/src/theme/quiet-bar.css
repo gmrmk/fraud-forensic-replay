@@ -1,0 +1,7 @@
+/* The names of the bar's sections and the circles of a path in it. Read after quiet.css. */
+
+/* A section of the bar is named as every heading is, with a capital on each word. A row shown alone keeps its own name. */
+:root[data-color] :is([data-magnitude-node], [data-magnitude-label], [data-lane-small]:not([data-lane-small-whose]) [data-lane-small-name], [data-track-header] > :first-child, [data-small-open]) { text-transform: capitalize !important; }
+
+/* The pill that stands for several stops on the track is as bold as the circle beside it. */
+:root[data-color] [data-stop-plate="timeline"] { font-weight: 700; }

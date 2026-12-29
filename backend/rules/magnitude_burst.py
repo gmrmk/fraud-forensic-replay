@@ -92,31 +92,30 @@ def bursts(rows: list[dict], rule: dict) -> list[Decision]:
             )
         history[group].append((at, value))
 
-    out: list[Decision] = []
+    runs: list[tuple[object, list[dict]]] = []
     for subject, buckets in hot.items():
         run: list[dict] = []
         for b in buckets:
             if run and b["at"] - run[-1]["at"] != BUCKET:
                 if len(run) >= min_run:
-                    out.append(_decision(rule, subject, run))
+                    runs.append((subject, run))
                 run = []
             run.append(b)
         if len(run) >= min_run:
-            out.append(_decision(rule, subject, run))
-    return sorted(out, key=lambda d: d.evidence[0]["value"])
+            runs.append((subject, run))
+    runs.sort(key=lambda r: r[1][0]["at"])  # in the order of their first hours
+    return [_decision(rule, subject, run) for subject, run in runs]
 
 
 def _decision(rule: dict, subject: object, run: list[dict]) -> Decision:
-    first, last = run[0]["row"], run[-1]["row"]
     prefix = rule.get("unit_prefix", "")
-    value_label = rule.get("value_label", "Value")
+    value_word = rule.get("value_label", "Value").lower()
     peak = max(run, key=lambda b: b["value"] / b["baseline"])
     peak_multiple = peak["value"] / peak["baseline"]
     peak_value = max(b["value"] for b in run)
     total = sum(b["value"] for b in run)
-    hours = float(rule["baseline_hours"])
     return Decision(
-        id=f"decision:{rule['id']}:{first['id']}",
+        id=f"decision:{rule['id']}:{run[0]['row']['id']}",
         rule={
             "id": rule["id"],
             "label": rule.get("label", rule["id"]),
@@ -128,44 +127,28 @@ def _decision(rule: dict, subject: object, run: list[dict]) -> Decision:
         # event the rule queued, and shows the finding on any record that is a trigger.
         trigger_entity_ids=[b["row"]["id"] for b in run],
         inputs=[
+            {"label": f"Total {value_word}", "value": f"{prefix}{total:,.2f}"},
             {"label": rule.get("subject_label", "Subject"), "value": str(subject)},
-            {"label": "Run", "value": f"{len(run)} hour{'s' if len(run) != 1 else ''}"},
-            {"label": "Peak", "value": f"{peak_multiple:.0f} times the baseline"},
-            {"label": "Total", "value": f"{prefix}{total:,.2f}"},
         ],
         thresholds=[
             {
-                "label": "Peak multiple of the baseline",
-                "actual": f"{peak_multiple:.0f}",
-                "bound": f">= {float(rule['multiple']):.0f}",
-                "breached": True,
+                "label": "Highest hour",
+                "actual": f"{peak_multiple:.0f} times the usual {prefix}{peak['baseline']:,.2f}",
+                "bound": f"{float(rule['multiple']):.0f} times or more",
             },
             {
-                "label": "Consecutive hours",
-                "actual": str(len(run)),
-                "bound": f">= {int(rule['min_run'])}",
-                "breached": True,
-            },
-            {
-                "label": f"Peak {value_label.lower()}",
+                "label": f"Highest hourly {value_word}",
                 "actual": f"{prefix}{peak_value:,.2f}",
-                "bound": f">= {prefix}{float(rule['floor']):,.2f}",
-                "breached": True,
+                "bound": f"{prefix}{float(rule['floor']):,.2f} or more",
+            },
+            {
+                "label": "Hours in a row",
+                "actual": str(len(run)),
+                "bound": f"{int(rule['min_run'])} or more",
             },
         ],
         verdict=rule.get("verdict", "BURST"),
         decision=rule.get("decision", "REVIEW"),
-        evidence=[
-            {"label": "First hour", "value": first["timestamp"], "entity_ref": first["id"]},
-            {"label": "Last hour", "value": last["timestamp"], "entity_ref": last["id"]},
-            {
-                "label": "Baseline",
-                "value": (
-                    f"{prefix}{run[0]['baseline']:,.2f} per hour "
-                    f"(median of the prior {hours:.0f} hours)"
-                ),
-            },
-        ],
         severity=float(rule.get("severity", 0.8)),
     )
 

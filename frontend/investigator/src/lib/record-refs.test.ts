@@ -193,7 +193,7 @@ describe("resolveRefs, the five built-in kinds", () => {
     const [yes] = resolveRefs("tx-bad", ["fraud"], builtIn, labelled);
     expect(yes?.kind).toBe("fraud");
     expect(yes?.kindLabel).toBe("Fraud");
-    expect(yes?.name).toBe("$580.40 · Tidewater Trust Bank ATM");
+    expect(yes?.name).toBe("$580.40 at Tidewater Trust Bank ATM");
     expect(resolveRefs("tx-bad", ["auth"], builtIn, labelled)).toEqual([null]);
   });
 
@@ -288,7 +288,7 @@ describe("resolveRefs, the account story's behavioral kinds", () => {
     expect(r?.match).toEqual({ kind: "transfer", transfer });
     expect(r?.kind).toBe("transfer");
     expect(r?.kindLabel).toBe("Transfer");
-    expect(r?.name).toBe("$22.50 · tamsinmere");
+    expect(r?.name).toBe("tamsinmere $22.50");
   });
 
   it("falls back to the kind's own name when no node carries a label", () => {

@@ -1,6 +1,6 @@
 // frontend/investigator/src/lib/tooltip-words/bar.ts
-// The sentences the Timeline's own frame says about itself: the case strip on the one line, the control that clears a row that is alone, and the
-// part a fold opens. Each returns the lines for `tip()`: what the thing is first, then its values.
+// The sentences the Timeline's own frame says about itself: the chart of the whole case on the folded bar, the control that clears a row that is
+// alone, and the part a fold opens. Each returns the lines for `tip()`: what the thing is first, then its values.
 // A tooltip never says what to conclude. The noun for a node, the row's name and the two times are
 // arguments, so no word of one pack is written here. Every sentence is new.
 //
@@ -21,16 +21,16 @@
  *  R3 R9: a noun phrase of two words, with its article. */
 export const BAR_PART = "the Timeline";
 
-/** The case strip on the one line. `noun` is the app's word for one node ("event"), in the
+/** The chart of the whole case on the folded bar. `noun` is the app's word for one node ("event"), in the
  *  singular; the plural is that word with an "s", which is right for a regular noun and is the
  *  limit of this function. `from` and `to` are the first and last moments of the case, in the
  *  clock's form and written by the caller. */
-export function caseStripWords(noun: string, from: string, to: string): string[] {
+export function wholeCaseWords(noun: string, from: string, to: string): string[] {
   return [
     // A title: a name, no full stop.
     "The whole case",
-    // R3 R4 R6 R7 R8 R9: simple present, active, 11 words.
-    `Each slice counts the ${noun}s in one part of the case.`,
+    // R3 R4 R6 R7 R8 R9: simple present, active, 8 words.
+    `Each step counts the ${noun}s of one day.`,
     // R3 R4 R6 R7 R8 R9: simple present, active, 5 words and the 2 times.
     `The case runs from ${from} to ${to}.`,
   ];
@@ -56,3 +56,7 @@ export function soloClearName(name: string): string {
 export function soloClearWords(name: string): string[] {
   return [aloneLine(name), PRESS_LINE];
 }
+
+/** "14 events, 4 in red": what a day's step counts. */
+export const dayCountWords = (count: number, severe: number): string =>
+  `${count} ${count === 1 ? "event" : "events"}${severe > 0 ? `, ${severe} in red` : ""}`;

@@ -6,7 +6,9 @@
  * unfolds the marks as a column of full single plates ABOVE it, one row each, placed out of flow so the
  * marker, and so the plate, does not move; a second press, or Escape, folds them again. A press on a
  * member opens that record's window (tethered to the record's place, no spot of its own), folds the pile
- * and leaves keyboard focus on the pile button; the window returns focus there when it closes.
+ * and leaves keyboard focus on the pile button; the window returns focus there when it closes. A
+ * right-click on a member opens that record's menu, and one on the pile's button opens the menu on all the
+ * pile's records; the column stays as it is and no window opens.
  *
  * The layer decides which marks make a pile (`globeLayout`) and builds every word; this file draws what
  * it is given. Whether the pile is unfolded is the layer's state, handed in as `unfolded` with the
@@ -15,9 +17,8 @@
  * globe.
  *
  * What this file does not do: it holds no words, no rule of which marks join, no projection and no
- * camera listener (the layer folds a pile when a camera move ends), and no right-click behaviour (a pile
- * holds several records, so it has no door of its own). A member of the column is a plain button, not a
- * `PlateMarker`. It exports a component only (the refresh rule).
+ * camera listener (the layer folds a pile when a camera move ends). A member of the column is a plain button,
+ * not a `PlateMarker`. It exports a component only (the refresh rule).
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,6 +29,7 @@ import type { PileFace } from "./mark-piles";
 import { MarkPlate } from "./MarkPlate";
 import type { RecordLookup } from "../notes/record-lookup";
 import { openRecordWindow } from "../../store/marks";
+import { openTagMenuFrom } from "../../store/tag-menu";
 import { popoutOpened } from "../../lib/window-focus";
 import type { Disposition, RecordRef } from "../../lib/marks/types";
 
@@ -148,6 +150,7 @@ export function GlobePile(props: GlobePileProps) {
           e.stopPropagation();
           onToggle(pileKey);
         }}
+        onContextMenu={(e) => openTagMenuFrom(e, members.map((m) => m.record), "plate")}
       >
         <MarkPlate lens={lens} notes={0} disposition="none" pinned={face.pinned} dim={face.dim} open={face.open} pile={{ records: face.records, glyphs: face.glyphs }} />
       </button>
@@ -167,6 +170,8 @@ export function GlobePile(props: GlobePileProps) {
               e.stopPropagation();
               openMember(m.key);
             }}
+            // This member's own menu, with its plate as the opener; the column stays as it is.
+            onContextMenu={(e) => openTagMenuFrom(e, [m.record], "plate")}
           >
             <MarkPlate lens notes={m.notes} disposition={m.disposition} pinned={m.pinned} dim={m.dim} open={m.open} />
           </button>

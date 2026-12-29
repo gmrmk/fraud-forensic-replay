@@ -17,7 +17,7 @@ const LOGIN_NODE: ScenarioNode = {
 };
 
 beforeEach(() => {
-  useSchema.setState({ nodes: [], scenarioId: null, rows: undefined, fields: undefined, lanes: undefined });
+  useSchema.setState({ nodes: [], scenarioId: null, rows: undefined, fields: undefined, lanes: undefined, matchNouns: null });
 });
 
 describe("useSchema", () => {
@@ -25,6 +25,23 @@ describe("useSchema", () => {
     useSchema.getState().setNodes([LOGIN_NODE]);
     expect(useSchema.getState().nodeFor("login")?.primary).toBe("device_fp");
     expect(useSchema.getState().nodeFor("nope")).toBeUndefined();
+  });
+
+  describe("matchNouns", () => {
+    const matches = { holders: [{ field: "card_id", one: "card", many: "cards" }], own: ["card_id"] };
+
+    it("holds the manifest's words for who holds a value once they are checked", () => {
+      useSchema.getState().setActive("fixture", [LOGIN_NODE], { matches });
+      expect(useSchema.getState().matchNouns).toEqual(matches);
+    });
+
+    it("is null for a malformed value, and for a pack that declares none", () => {
+      useSchema.getState().setActive("fixture", [LOGIN_NODE], { matches: { holders: "cards" } });
+      expect(useSchema.getState().matchNouns).toBeNull();
+      useSchema.getState().setActive("fixture", [LOGIN_NODE], { matches });
+      useSchema.getState().setActive("bare", [LOGIN_NODE]);
+      expect(useSchema.getState().matchNouns).toBeNull();
+    });
   });
 
   describe("setActive and the manifest's root keys", () => {
@@ -63,9 +80,9 @@ describe("useSchema", () => {
     });
 
     // The keys are optional, so a type check cannot see the app drop them: the app's one call is read.
-    it("the app seeds the store with the active manifest's rows, fields and lanes", () => {
+    it("the app seeds the store with the active manifest's rows, fields, lanes and match words", () => {
       const app = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../App.tsx"), "utf8");
-      expect(app).toMatch(/setActive\(\s*s\.id,\s*s\.nodes,\s*\{\s*rows: s\.rows,\s*fields: s\.fields,\s*lanes: s\.lanes\s*\}\s*\)/);
+      expect(app).toMatch(/setActive\(\s*s\.id,\s*s\.nodes,\s*\{\s*rows: s\.rows,\s*fields: s\.fields,\s*lanes: s\.lanes,\s*matches: s\.matches\s*\}\s*\)/);
     });
 
     it("setNodes leaves them alone", () => {

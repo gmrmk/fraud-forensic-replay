@@ -12,14 +12,19 @@ function decision(id: string): Decision {
     thresholds: [],
     verdict: "ACCOUNT TAKEOVER",
     decision: "STEP-UP",
-    evidence: [],
     severity: 0.9,
   };
 }
 
 describe("useDecisionData store", () => {
   beforeEach(() => {
-    useDecisionData.setState({ reached: [] });
+    useDecisionData.setState({ reached: [], all: [] });
+  });
+
+  it("holds every decision of the story beside the reached ones", () => {
+    useDecisionData.getState().setAll([decision("d-1"), decision("d-2")]);
+    expect(useDecisionData.getState().all.map((d) => d.id)).toEqual(["d-1", "d-2"]);
+    expect(useDecisionData.getState().reached).toEqual([]);
   });
 
   it("starts empty", () => {

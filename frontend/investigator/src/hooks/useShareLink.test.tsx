@@ -21,6 +21,15 @@ import { BAR_SIZE_KEY } from "../lib/bar-size";
 import { manifestRowToEntity } from "../lib/adapters/manifest-row";
 import type { BootFocusRows } from "../lib/boot-focus";
 import type { ScenarioNode } from "../lib/scenarios";
+import type { Decision } from "../lib/decisions";
+import { useDataPaths } from "../store/data-paths";
+import { useDecisionData } from "../store/decision-data";
+import { useLeftList } from "../store/left-list";
+import { useMarksStore } from "../store/marks";
+import { useMatches } from "../store/matches";
+import { usePivotData } from "../store/pivot-data";
+import { litList, useStripCount } from "../store/strip-count";
+import { usePathSession } from "../components/paths/path-session";
 
 const node: ScenarioNode = { kind: "stop", label: "Stop", palette: "#fff", source: "json", coords: null, timestamp: "at", primary: "${id}" };
 const T0 = Date.parse("2026-06-08T00:00:00Z");
@@ -71,7 +80,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(window.history, "replaceState");
   localStorage.clear();
-  usePlayhead.setState({ minTime: 0, maxTime: 0, windowMin: 0, windowMax: 0, playhead: 0, isPlaying: false, isScrubbing: false, markA: null, markB: null, opening: null });
+  usePlayhead.setState({ minTime: 0, maxTime: 0, windowMin: 0, windowMax: 0, playhead: 0, isPlaying: false, isScrubbing: false, markA: null, markB: null, opening: null, moved: false });
   useSelection.setState({ selected: null });
   useSchema.setState({ nodes: [node], scenarioId: "pack-x", rows: undefined, fields: undefined });
   useTheme.setState({ theme: "dark", color: "neon" });
@@ -95,6 +104,15 @@ describe("opening on a link", () => {
     expect(selectedId()).toBe("s2");
     const s = usePlayhead.getState();
     expect([s.playhead, s.markA, s.markB]).toEqual([T0 + 3 * HOUR, T0 + HOUR, T0 + 4 * HOUR]);
+  });
+
+  it("a record that loads after a person has moved the time takes back neither the time nor the list", () => {
+    const view = render(<Probe link={{ sel: "s2" }} rows={NONE} />);
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    act(() => usePlayhead.getState().setPlayhead(T0 + HOUR));
+    view.rerender(<Probe link={{ sel: "s2" }} rows={rows} />);
+    expect(selectedId()).toBeNull();
+    expect(usePlayhead.getState().playhead).toBe(T0 + HOUR);
   });
 
   it("a selection with no time opens at the record's own time", () => {
@@ -435,6 +453,17 @@ describe("the address bar", () => {
     expect(replace()).not.toHaveBeenCalled();
   });
 
+  it("is written again when the last bounds move a time that was written under narrower ones", () => {
+    // The map comes between the case's rows and its decisions, which end later: the first write holds the linked time cut to the rows' end.
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    render(<Probe link={{ playhead: T0 + 27 * HOUR }} rows={rows} map={fakeMap()} />);
+    settle();
+    expect(written()).toMatchObject({ playhead: T0 + 24 * HOUR });
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 48 * HOUR));
+    settle();
+    expect(written()).toMatchObject({ playhead: T0 + 27 * HOUR });
+  });
+
   it("is not written before the active scenario is known, so a boot that re-selects the scenario keeps its link", () => {
     useSchema.setState({ scenarioId: null });
     boot();
@@ -566,5 +595,216 @@ describe("adoptLinkScenario", () => {
     expect(localStorage.getItem("ffr.scenario")).toBe("card-fraud");
     adoptLinkScenario({ scenario: "platform-access" });
     expect(localStorage.getItem("ffr.scenario")).toBe("platform-access");
+  });
+});
+
+describe("the switches of Layers in the address", () => {
+  const signin: ScenarioNode = { ...node, kind: "signin", label: "Sign-in", filter: { field: "network_type", label: "Network" } };
+  const DEFAULTS = { showAuths: true, showLogins: true, showPlaces: false, showTimezone: false, hiddenKinds: [], hiddenValues: {} };
+  const settle = () => act(() => void vi.advanceTimersByTime(400));
+  beforeEach(() => {
+    useSchema.setState({ nodes: [node, signin] });
+    useLayers.setState(DEFAULTS);
+  });
+  afterEach(() => useLayers.setState(DEFAULTS));
+
+  it("sets a link's switches once the manifest is known, and writes them back", () => {
+    useSchema.setState({ scenarioId: null });
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    const link: ShareLink = { off: ["auths", "stop", "signin:vpn"], on: ["zones"] };
+    render(<Probe link={link} rows={rows} />);
+    expect(useLayers.getState().showAuths).toBe(true);
+    act(() => useSchema.setState({ scenarioId: "pack-x" }));
+    expect(useLayers.getState()).toMatchObject({ showAuths: false, showTimezone: true, hiddenKinds: ["stop"], hiddenValues: { signin: ["vpn"] } });
+    settle();
+    expect(written()).toMatchObject(link);
+  });
+
+  it("writes a switch as it is flipped, and takes it out again at the default", () => {
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    render(<Probe link={{}} rows={rows} />);
+    act(() => useLayers.getState().toggleKind("stop"));
+    settle();
+    expect(written().off).toEqual(["stop"]);
+    act(() => useLayers.getState().toggleKind("stop"));
+    settle();
+    expect(address()).not.toMatch(/[?&](off|on)=/);
+  });
+
+  it("does not write for a change that is no switch of Layers", () => {
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    render(<Probe link={{}} rows={rows} />);
+    act(() => useLayers.setState({ barSize: "open" }));
+    act(() => useLayers.getState().togglePath("stop"));
+    settle();
+    expect(replace()).not.toHaveBeenCalled();
+  });
+});
+
+describe("the open Matches, the path, the side and the count of the strip", () => {
+  const AT = new Date(T0 + 2 * HOUR).toISOString();
+  const transactions = [{ id: "tx-1", timestamp: AT, mcc: "5812" }] as unknown as BootFocusRows["transactions"];
+  const seeded: BootFocusRows = { ...NONE, transactions };
+  const dataPath = (value: string) => ({ id: `data:login:${value}`, scenario: "pack-x", seq: 0, name: value, stops: [], kind: "login", countries: [], miles: null });
+  const paths = [dataPath("a"), dataPath("b")];
+  const saved = { id: "path-1", scenario: "pack-x", seq: 1, name: "Mine", stops: [] };
+  const decision = { id: "decision:r:1" } as unknown as Decision;
+  const settle = () => act(() => void vi.advanceTimersByTime(400));
+  const walked = () => litList(useStripCount.getState(), useMatches.getState().active ?? usePathSession.getState().picked);
+  const openRows = () => {
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    usePivotData.setState({ transactions });
+    return render(<Probe link={{}} rows={seeded} />);
+  };
+
+  beforeEach(() => {
+    useMatches.setState({ active: null });
+    useLeftList.setState({ side: null, folded: false });
+    usePathSession.setState({ picked: null, shown: null, hidden: [] });
+    useDataPaths.setState({ paths, all: paths });
+    useMarksStore.setState({ paths: [] });
+    useDecisionData.setState({ all: [] });
+    usePivotData.setState({ transactions: [], logins: [], accountEvents: [], transfers: [], entities: [] });
+    useStripCount.setState({ list: "events", under: null });
+    useLayers.setState({ pathKinds: { login: false } });
+  });
+
+  it("opens the linked Matches once the rows hold the value, and only once", () => {
+    const link: ShareLink = { match: { field: "mcc", value: "5812" }, walk: "decisions" };
+    const view = render(<Probe link={link} rows={NONE} />);
+    expect(useMatches.getState().active).toBeNull();
+    view.rerender(<Probe link={link} rows={seeded} />);
+    expect(useMatches.getState().active).toMatchObject({ mode: "field", field: "mcc", value: "5812" });
+    // The count is taken under the Matches that opened, or the strip would fall back to the events.
+    expect(walked()).toBe("decisions");
+    act(() => useMatches.getState().close());
+    view.rerender(<Probe link={link} rows={{ ...seeded }} />);
+    expect(useMatches.getState().active).toBeNull();
+  });
+
+  it("opens nothing for a value the case does not hold, and leaves what is already open", () => {
+    // A link is untrusted, so a name every object carries is no attribute either.
+    for (const field of ["mcc", "constructor", "toString"]) render(<Probe link={{ match: { field, value: "0000" } }} rows={seeded} />);
+    expect(useMatches.getState().active).toBeNull();
+    act(() => useMatches.getState().open("mcc", "1111"));
+    render(<Probe link={{ match: { field: "mcc", value: "5812" } }} rows={seeded} />);
+    expect(useMatches.getState().active).toMatchObject({ value: "1111" });
+  });
+
+  it("opens the linked rule once the story has its decision", () => {
+    render(<Probe link={{ rule: decision.id }} rows={seeded} />);
+    expect(useMatches.getState().active).toBeNull();
+    act(() => useDecisionData.setState({ all: [decision] }));
+    expect(useMatches.getState().active).toEqual({ mode: "rule", decisionId: decision.id });
+  });
+
+  it("picks the linked path of the data and switches its line on, that line alone", () => {
+    render(<Probe link={{ path: "data:login:a" }} rows={seeded} />);
+    expect(usePathSession.getState().picked).toBe("data:login:a");
+    expect(useLayers.getState().pathKinds.login).toBe(true);
+    expect(usePathSession.getState().hidden).toEqual(["data:login:b"]);
+    expect(useLeftList.getState().side).toBe("paths");
+  });
+
+  it("leaves a line that is already on, and the side the link names", () => {
+    useLayers.setState({ pathKinds: { login: true } });
+    render(<Probe link={{ path: "data:login:a", side: "yours" }} rows={seeded} />);
+    expect(usePathSession.getState().picked).toBe("data:login:a");
+    expect(useLayers.getState().pathKinds.login).toBe(true);
+    expect(usePathSession.getState().hidden).toEqual([]);
+    expect(useLeftList.getState().side).toBe("yours");
+  });
+
+  it("picks a saved path once it is read, and drops an id no path has", () => {
+    usePathSession.setState({ hidden: ["path-1"] });
+    render(<Probe link={{ path: "path-1" }} rows={seeded} />);
+    expect(usePathSession.getState().picked).toBeNull();
+    act(() => useMarksStore.setState({ paths: [saved] }));
+    expect(usePathSession.getState()).toMatchObject({ picked: "path-1", shown: "path-1", hidden: [] });
+
+    usePathSession.setState({ picked: null });
+    useLeftList.setState({ side: null });
+    render(<Probe link={{ path: "data:login:gone" }} rows={seeded} />);
+    expect(usePathSession.getState().picked).toBeNull();
+    expect(useLeftList.getState().side).toBeNull();
+  });
+
+  it("sets the linked side and count at once", () => {
+    render(<Probe link={{ side: "yours", walk: "stops" }} rows={NONE} />);
+    expect(useLeftList.getState().side).toBe("yours");
+    expect(walked()).toBe("stops");
+  });
+
+  it("writes the open Matches, and drops the key when they close", () => {
+    openRows();
+    act(() => useMatches.getState().open("mcc", "5812"));
+    settle();
+    expect(written().match).toEqual({ field: "mcc", value: "5812" });
+    act(() => useMatches.getState().openRule(decision.id));
+    settle();
+    expect(written()).toMatchObject({ rule: decision.id });
+    expect(written().match).toBeUndefined();
+    act(() => useMatches.getState().close());
+    settle();
+    expect(written().rule).toBeUndefined();
+  });
+
+  it("writes the picked path, and the side only where it is not what a first visit shows", () => {
+    openRows();
+    act(() => useLeftList.getState().setSide("story"));
+    settle();
+    expect(written().side).toBeUndefined();
+    act(() => useLeftList.getState().setSide("paths"));
+    settle();
+    expect(written().side).toBe("paths");
+    act(() => usePathSession.getState().pick("data:login:a"));
+    settle();
+    expect(written().path).toBe("data:login:a");
+    // The path opens the link on Paths by itself.
+    expect(written().side).toBeUndefined();
+    // A link with a path opens on Paths, so the other side has to be said.
+    act(() => useLeftList.getState().setSide("story"));
+    settle();
+    expect(written().side).toBe("story");
+    act(() => usePathSession.getState().pick(null));
+    act(() => useLeftList.getState().setSide("yours"));
+    settle();
+    expect(written().path).toBeUndefined();
+    expect(written().side).toBe("yours");
+  });
+
+  it("writes no side for Paths in a story without a history, where it is the first side", () => {
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    render(<Probe link={{}} rows={rows} />);
+    act(() => useLeftList.getState().setSide("paths"));
+    settle();
+    expect(address()).not.toContain("side=");
+  });
+
+  it("writes the count the arrows walk while it is not the one that lights by itself", () => {
+    openRows();
+    act(() => useStripCount.getState().pick("decisions", null));
+    settle();
+    expect(written().walk).toBe("decisions");
+    // A picked path lights its stops by itself.
+    act(() => usePathSession.getState().pick("data:login:a"));
+    settle();
+    expect(written().walk).toBeUndefined();
+    act(() => useStripCount.getState().pick("events", "data:login:a"));
+    settle();
+    expect(written().walk).toBe("events");
+    // Matches that open take the arrows to their own count.
+    act(() => useMatches.getState().open("mcc", "5812"));
+    settle();
+    expect(written().walk).toBeUndefined();
+  });
+
+  it("puts a new shape key before the open Matches, where the full write puts it", () => {
+    act(() => usePlayhead.getState().setBounds(T0, T0 + 24 * HOUR));
+    window.location.search = "?scenario=pack-x&match=mcc&value=5812&side=yours";
+    render(<Probe link={{}} rows={rows} />);
+    act(() => useMapMode.getState().setShape("flat"));
+    expect(address()).toBe("?scenario=pack-x&map=flat&match=mcc&value=5812&side=yours");
+    window.location.href = "http://localhost/";
   });
 });

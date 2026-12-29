@@ -4,8 +4,6 @@ import { Panel, Pill } from "./ui";
 export interface TopMenuProps {
   /** The trigger's text, and the dialog's accessible name. */
   label: string;
-  /** Panel width: 256 px (wide) or 176 px (narrow). */
-  width: "wide" | "narrow";
   /** Rendered only while the menu is open. */
   children: ReactNode;
   /** Shows the `.foot-cue` shade at the scroller's foot while more lies below (index.css); none when the menu fits. */
@@ -19,7 +17,7 @@ export interface TopMenuProps {
  * opening one menu close another, by pointer and by keyboard. Focus moves to the dialog
  * when it opens. Nothing listens for keys.
  */
-export function TopMenu({ label, width, children, footCue }: TopMenuProps): ReactElement {
+export function TopMenu({ label, children, footCue }: TopMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -82,10 +80,9 @@ export function TopMenu({ label, width, children, footCue }: TopMenuProps): Reac
           <Panel
             material="instrument"
             radius="md"
-            className={width === "wide" ? "w-[256px]" : "w-[176px]"}
+            className="w-[256px]"
           >
-            {/* The scroller is this inner div, never the Panel: the instrument's grain
-                child is absolutely placed over the panel box and would scroll away. */}
+            {/* The scroller is this inner div, never the Panel, so the panel's edge and corners stand still. */}
             <div
               className={`px-2.5 py-2 max-h-[calc(var(--vh-c)_-_var(--bottom-stack-c)_-_64px)] overflow-y-auto${footCue ? " foot-cue" : ""}`}
             >

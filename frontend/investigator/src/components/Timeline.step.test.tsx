@@ -82,7 +82,7 @@ describe("step and mark keys on the case timeline", () => {
     fireEvent.keyDown(track(), { key: "m" });
     usePlayhead.setState({ playhead: MS0 + HOUR + 252_000 });
     fireEvent.keyDown(track(), { key: "m" });
-    expect(container.querySelector("[data-marks-readout]")!.textContent).toBe("A to B · 4 min 12 s");
+    expect(container.querySelector("[data-marks-readout]")!.textContent).toBe("A to B, 4 min 12 s");
     fireEvent.keyDown(track(), { key: "m" }); // the playhead sits on B
     expect(usePlayhead.getState().markB).toBeNull();
     expect(container.querySelector("[data-marks-readout]")).toBeNull();

@@ -58,8 +58,8 @@ describe("App: the top row", () => {
     const tag = appSource.match(/<Eyebrow[^>]*>Fraud Forensic Replay/)?.[0] ?? "";
     expect(tag).toMatch(/\bmin-w-0\b/);
     expect(tag).toMatch(/\btruncate\b/);
-    // the whole name stays in a tooltip
-    expect(appSource).toMatch(/\{\.\.\.tip\(\["Fraud Forensic Replay"\]\)\}/);
+    // The name stands there once, in full.
+    expect(appSource.match(/Fraud Forensic Replay/g)).toHaveLength(1);
   });
 
   it("tells the row when the Inspector is open, from the selection", () => {

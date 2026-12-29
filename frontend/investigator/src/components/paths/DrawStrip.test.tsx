@@ -96,11 +96,11 @@ describe("DrawStrip: frame and chips (T29)", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("with a draft of no stop, is a group named for the path with the lens, the name and three buttons", () => {
+  it("with a draft of no stop, is a group named for the path with its name, no glyph before it, and three buttons", () => {
     draw("Path 3");
     render(<DrawStrip returnFocus={() => {}} />);
     const group = strip("Drawing Path 3");
-    expect(group.querySelector('svg[data-glyph="lens"]')).not.toBeNull();
+    expect(group.querySelector("svg[data-glyph]")).toBeNull();
     expect(within(group).getByText("Path 3")).toBeTruthy();
     for (const label of ["Add stop", "Done", "Cancel"]) expect(within(group).getByRole("button", { name: label }), label).toBeTruthy();
     expect(group.querySelectorAll("[data-chip]")).toHaveLength(0);
@@ -654,21 +654,17 @@ describe("DrawStrip: the band and the sources (T8 and T10, test 32)", () => {
     expect(ruleOf("\n.path-strip-band {")).not.toContain("font-size");
   });
 
-  it("index.css has the band's two other rules:the Narrative panel folded (44 px) and not drawn (0), told by its toggle's label", () => {
-    const folded = ruleOf(':root:has(button[aria-label="Open the narrative"]) .path-strip-band {');
+  it("index.css has the band's other rule: the list folded (44 px), told by the list's own state", () => {
+    const folded = ruleOf(':root:has(aside[data-list="folded"]) .path-strip-band {');
     expect(folded).toContain("44px");
     expect(folded).not.toContain("288px");
-    const none = ruleOf(':root:not(:has(button[aria-label$="the narrative"])) .path-strip-band {');
-    expect(none).toContain("calc(0px - var(--strip-at))");
-    expect(none).not.toContain("288px");
   });
 
   it("the twins the band reads stay where its numbers expect them", () => {
     expect(narrativeSource).toContain("left-3");
     expect(narrativeSource).toContain("w-[288px]");
     expect(narrativeSource).toContain("244px");
-    expect(narrativeSource).toContain('"Open the narrative"');
-    expect(narrativeSource).toContain('"Fold the narrative"');
+    expect(narrativeSource).toContain('data-list={collapsed ? "folded" : "open"}');
     expect(inspectorSource).toContain("w-80");
     expect(appSource).toContain("col-start-1");
     expect(appSource).toContain("top-row-menu");

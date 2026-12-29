@@ -163,6 +163,12 @@ describe("magnitudeBars with a lane declaration", () => {
     expect(magnitudeBars(rows.slice(0, 2), decl)).toEqual([{ t: T, value: 40 }]);
   });
 
+  it("a sum leaves a refused row out and a largest value keeps it", () => {
+    const with_ = [...rows, { ...entity("r", "crate", { cost: 100, grade: 99 }, T + 6_000), refused: true }];
+    expect(magnitudeBars(with_, decl)).toEqual(magnitudeBars(rows, decl));
+    expect(magnitudeBars(with_, { ...decl, field: "grade", aggregate: "max" })[0]).toEqual({ t: T, value: 99 });
+  });
+
   it("max gives the largest value of the hour", () => {
     expect(magnitudeBars(rows, { ...decl, field: "grade", aggregate: "max" })).toEqual([
       { t: T, value: 90 },

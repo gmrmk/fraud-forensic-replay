@@ -1,5 +1,5 @@
 /**
- * The note window's place in the workspace store: it opens pinned (a glance or a trace must not
+ * The note window's place in the workspace store: it opens pinned (a glance must not
  * evict unsaved text), it opens once for one saved note, and closeWindow checks a dirty flag.
  */
 import { describe, it, expect, beforeEach } from "vitest";
@@ -28,7 +28,7 @@ describe("note windows in the pivot store", () => {
     expect(w.anchor).toEqual({ type: "screen", x: 120, y: 90 });
   });
 
-  it("a glance or a trace does not evict a note window, even when it is unpinned", () => {
+  it("a glance does not evict a note window, even when it is unpinned", () => {
     const id = st().openNote({ seed: SEED }, { x: 10, y: 10 });
     st().togglePinned(id); // the person unpins it
     st().setNoteDirty(id, true);
@@ -97,7 +97,7 @@ describe("note windows in the pivot store", () => {
   });
 
   it("closeWindow still closes the other kinds of window without a question", () => {
-    st().openTrace("d1", { x: 1, y: 1 });
+    st().openGlance({ kind: "place", place: { id: "p", name: "P", category: "c", lat: 0, lng: 0 } }, { x: 1, y: 1 });
     const id = st().windows[0].id;
     st().closeWindow(id);
     expect(st().windows).toHaveLength(0);

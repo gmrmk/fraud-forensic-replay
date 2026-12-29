@@ -24,7 +24,7 @@ const kindLabel = (k: string): string => LABELS[k] ?? k;
 let serial = 0;
 /** An event `h` hours after the window's start, which is 2 days after the case's. */
 const tick = (kind: string, h: number): RowTick => ({
-  id: `${kind}-${serial++}`, kind, label: `${kind} ${h}`, secondary: "", facts: [], t: MIN + 2 * DAY + h * HOUR, session: null, challengeVar: null, newDevice: false, blocked: false,
+  id: `${kind}-${serial++}`, kind, label: `${kind} ${h}`, secondary: "", facts: [], t: MIN + 2 * DAY + h * HOUR, challengeVar: null, newDevice: false, blocked: false,
 });
 const CASE: RowTick[] = [...[1, 2, 3, 4, 5].map((h) => tick("scan", h)), ...[6, 7].map((h) => tick("key", h))];
 const ONE_KIND: RowTick[] = [1, 2, 3].map((h) => tick("scan", h));
@@ -60,7 +60,6 @@ function Harness({ ticks = CASE, alone, open: start = false, rail = true, nameCo
                   slot={slot}
                   grids={[]}
                   prominence={0.5}
-                  paint={() => "#3366cc"}
                   onPanel={() => "#3366cc"}
                   kindFor={(k) => k}
                   kindLabel={kindLabel}
@@ -123,7 +122,7 @@ describe("the Timeline's depth, closed", () => {
 
   it("reads the whole case on the rail with the word Total", () => {
     const { container } = render(<Harness />);
-    expect(control(container).textContent).toContain("Total Events: 7");
+    expect(control(container).getAttribute("aria-label")).toContain("Total Events: 7.");
   });
 });
 
@@ -186,7 +185,7 @@ describe("a row that is alone", () => {
     const alone = CASE.filter((t) => t.kind === "scan").slice(0, 2);
     const clicked: string[] = [];
     const { container } = render(<Harness open alone={alone} onActivate={(id) => clicked.push(id)} />);
-    expect(control(container).textContent).toContain("Total Events: 2");
+    expect(control(container).getAttribute("aria-label")).toContain("Total Events: 2.");
     const lines = lineBlock(container) as HTMLElement;
     expect([...lines.querySelectorAll("[data-kind-count]")].map((c) => c.textContent)).toEqual(["2", "0"]);
     const copies = [...lines.querySelectorAll<HTMLElement>("[data-row-dot]")];

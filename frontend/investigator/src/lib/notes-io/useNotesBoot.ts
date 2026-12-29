@@ -4,7 +4,8 @@
  *  2. the scenario's notes, then its marks (nodes, paths, Fail categories), load once the scenario is known,
  *     and then the PASS or FAIL that notes saved moves to their records;
  *  3. the Inspector gets its read-only renderer for the kind "note";
- *  4. on the static site, the page asks before it unloads while notes or marks are not in a file.
+ *  4. on the static site, the page asks before it unloads while notes or marks are not in a file, or
+ *     while a record's window holds words that are not stored.
  * The effects run in this order, so the backing is set before the first load.
  */
 import { useEffect } from "react";
@@ -15,6 +16,7 @@ import { IS_STATIC_BUILD } from "../build-flags";
 import { entityRendererRegistry } from "../entity";
 import { useMarksStore } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
+import { usePivotStore } from "../../store/pivot";
 import { useSchema } from "../../store/schema";
 
 export function useNotesBoot(): void {
@@ -26,6 +28,7 @@ export function useNotesBoot(): void {
       isStatic: IS_STATIC_BUILD,
       getNotes: () => useNotesStore.getState().notes,
       getMarks: () => marksOf(useMarksStore.getState()),
+      holdsWords: () => usePivotStore.getState().windows.some((w) => w.kind === "note" && w.inside !== undefined && w.dirty),
     });
   }, []);
 

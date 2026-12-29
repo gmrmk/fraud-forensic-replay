@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from rules.shared import Decision, _change_phrase, _gap_runs, _minutes_between
+from rules.shared import Decision, _gap_runs, _longest_gap
 
 _ACV_WINDOW_MIN = 120.0  # changes chained within 2h = one compromise episode
 _ACV_MIN_COUNT = 2  # a single profile change is routine, never a finding
@@ -84,33 +84,17 @@ def _eval_account_change_velocity(
 
     degree = "high" if len(burst) >= _ACV_HIGH_COUNT else "elevated"
     last = burst[-1]
-    span_min = _minutes_between(burst[0]["timestamp"], last["timestamp"])
-    inputs = [
-        {"label": "Changes", "value": " · ".join(_change_phrase(r) for r in burst)},
-        {"label": "Window", "value": f"{span_min:.0f} min"},
-        {"label": "Session", "value": str(burst[0].get("session_id") or "-")},
-    ]
     thresholds = [
         {
-            "label": "Change count",
+            "label": "Changes",
             "actual": str(len(burst)),
-            "bound": f">= {_ACV_MIN_COUNT} within {_ACV_WINDOW_MIN:.0f}-min gaps",
-            "breached": True,
+            "bound": f"{_ACV_MIN_COUNT} or more",
         },
         {
-            "label": "Compromise degree",
-            "actual": degree,
-            "bound": f"high at >= {_ACV_HIGH_COUNT}",
-            "breached": degree == "high",
+            "label": "Longest gap",
+            "actual": _longest_gap(burst),
+            "bound": f"{_ACV_WINDOW_MIN:.0f} min or less",
         },
-    ]
-    evidence = [
-        {
-            "label": f"Change {i + 1}",
-            "value": f"{_change_phrase(r)} ({r['timestamp']})",
-            "entity_ref": r["id"],
-        }
-        for i, r in enumerate(burst)
     ]
     return [
         Decision(
@@ -123,11 +107,10 @@ def _eval_account_change_velocity(
             },
             subject_path_kind="account_event",
             trigger_entity_ids=[r["id"] for r in burst],
-            inputs=inputs,
+            inputs=[],
             thresholds=thresholds,
             verdict=rule.get("verdict", "COMPROMISE VELOCITY"),
             decision=rule.get("decision", "STEP-UP"),
-            evidence=evidence,
             severity=_ACV_SEVERITY[degree],
         )
     ]

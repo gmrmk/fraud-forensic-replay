@@ -37,7 +37,6 @@ vi.mock("./components/DataErrors", () => ({ DataErrors: () => null }));
 vi.mock("./components/SrAnnouncer", () => ({ SrAnnouncer: () => null }));
 vi.mock("./components/NarrativeLog", () => ({ NarrativeLog: () => null }));
 vi.mock("./components/pivot/PivotWindowsLayer", () => ({ PivotWindowsLayer: () => null }));
-vi.mock("./components/match/MatchesTable", () => ({ MatchesTable: () => null }));
 vi.mock("./components/inspector/AuthInspector", () => ({ AuthInspector: () => null }));
 vi.mock("./components/inspector/FraudInspector", () => ({ FraudInspector: () => null }));
 vi.mock("./components/inspector/LoginInspector", () => ({ LoginInspector: () => null }));

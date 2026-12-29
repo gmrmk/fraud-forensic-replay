@@ -4,17 +4,18 @@
  * centred on the record's time; the plate is held whole inside both ends of the track (`timelineLeft`).
  * The layer builds every prop once for a view, so a playhead tick re-renders only a mark whose own
  * state changed (the comparator reads the tooltip lines by their text and the callback by identity;
- * the layer keeps the callback stable).
+ * the layer keeps the callbacks stable).
  *
  * The Timeline plate always leads with the lens, so there is no `lens` prop and the plate's left edge
  * sits `GLYPH_ORIGIN_PX` before the anchor. A press opens the record's window and is not a press on
- * the track: it starts no scrub.
+ * the track: it starts no scrub. A right-click, or the menu key, hands the record's key and the event
+ * to `onContext`; the layer opens the record's menu from it (this file prevents nothing itself).
  *
  * What this file does not do: it holds no words (the layer passes the name and the lines), no store
  * and no clock, and it draws the globe's plate nowhere (that is `GlobeMarks`). It exports a component
  * only (the refresh rule).
  */
-import { memo } from "react";
+import { memo, type MouseEvent } from "react";
 import { tip } from "../ui/Tip";
 import { GLYPH_ORIGIN_PX, PLATE_PAD_PX, plateWidth, timelineLeft } from "./geometry";
 import { MarkPlate } from "./MarkPlate";
@@ -47,6 +48,8 @@ interface Props {
   /** A member of an unfolded column: it stacks above the first row's plates and the page's labels. */
   lifted?: boolean;
   onOpen: (recordKey: string, clientX: number) => void;
+  /** A right-click (or the menu key) on the mark: the key and the event; the caller opens the menu and prevents the page's own. */
+  onContext: (recordKey: string, e: MouseEvent<HTMLElement>) => void;
 }
 
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a === b || a.join("\n") === b.join("\n");
@@ -64,11 +67,12 @@ function same(a: Props, b: Props): boolean {
     a.open === b.open &&
     (a.rowPx ?? 0) === (b.rowPx ?? 0) &&
     !!a.lifted === !!b.lifted &&
-    a.onOpen === b.onOpen
+    a.onOpen === b.onOpen &&
+    a.onContext === b.onContext
   );
 }
 
-export const TimelineMark = memo(function TimelineMark({ recordKey, pct, name, lines, notes, disposition, pinned, dim, open, rowPx, lifted, onOpen }: Props) {
+export const TimelineMark = memo(function TimelineMark({ recordKey, pct, name, lines, notes, disposition, pinned, dim, open, rowPx, lifted, onOpen, onContext }: Props) {
   const width = plateWidth({ lens: true, notes, disposition, pinned });
   return (
     <button
@@ -83,6 +87,7 @@ export const TimelineMark = memo(function TimelineMark({ recordKey, pct, name, l
         e.stopPropagation();
         onOpen(recordKey, e.clientX);
       }}
+      onContextMenu={(e) => onContext(recordKey, e)}
       // z 8 is above the lines and figures of the rows under the track (z 5 to 7), as the note diamond;
       // hover lifts it to 10. Both are classes: an inline z-index would beat the hover class.
       // A flex container, so the plate's top is the button's content top (a block's line box would

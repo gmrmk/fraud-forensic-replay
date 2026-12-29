@@ -1,16 +1,12 @@
 import { Target } from "lucide-react";
 import { useNavigation } from "../../store/navigation";
 import type { EntityMatch } from "../../lib/matches";
+import { tip } from "../ui/Tip";
 
 interface Props {
   entity: EntityMatch;
   variant: "chrome" | "row";
 }
-
-// Inline rgba for cyan tint - Tailwind hex tokens (`accent: "#00e5ff"`)
-// block the /N opacity modifier. Established workaround pattern across
-// PivotBadge, PivotPopover, DetailWindow, WindowFrame.
-const BG_DEFAULT: React.CSSProperties = { backgroundColor: "rgba(0, 229, 255, 0.10)" };
 
 const SIZE_CLASS: Record<Props["variant"], string> = {
   chrome: "w-6 h-[22px]",
@@ -38,10 +34,10 @@ export function TargetButton({ entity, variant }: Props) {
         e.stopPropagation();
         navigate(entity);
       }}
-      style={BG_DEFAULT}
-      className={`inline-flex items-center justify-center border border-accent/50 rounded-[2px] text-accent cursor-pointer flex-shrink-0 hover:bg-accent/20 hover:shadow-[0_0_0_2px_rgba(0,229,255,0.18)] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent transition ${SIZE_CLASS[variant]}`}
+      // The icon alone. Its colour is the one made to be read on a panel.
+      className={`inline-flex items-center justify-center rounded-[2px] text-[color:var(--r1-on-panel)] cursor-pointer flex-shrink-0 hover:bg-accent/20 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors ${SIZE_CLASS[variant]}`}
       aria-label="Go to this event on the map"
-      title="Go to this event on the map"
+      {...tip(["Go to this event on the map"])}
     >
       <Target size={ICON_SIZE[variant]} strokeWidth={2} />
     </button>

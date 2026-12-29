@@ -2,7 +2,7 @@
 // The camera's room above the open bar, as a hook (the camera zooms out to fit). While the bar is open the map's bottom padding follows
 // the measured `--bottom-stack-h`, and, when the caller turns the fit on, the camera zooms out
 // until the whole disk stands between the top of the screen and the top of the bottom stack,
-// centred, with no margin. It acts only while the camera is at the zoom it opened on or the zoom
+// centred, with no margin, down to a smallest globe. It acts only while the camera is at the zoom it opened on or the zoom
 // this code set, never zooms in, and fits again when the stack or the window changes. A fake map stands in
 // for MapLibre; the disk's figures are measured: 651.6, 683 and 564 px across, and 0.784 and 1.348 levels for 300 and 420 px of bar.
 import { afterEach, describe, expect, it } from "vitest";
@@ -43,10 +43,11 @@ type FakeMap = BarPaddingMap & {
 
 /** A map with the calls the hook makes. The globe's numbers follow the camera as MapLibre's do:
  *  the world is 512 px wide at zoom 0 and the camera's distance is 1.5 times the canvas height. */
-function fakeMap(opts: { zoom?: number; lat?: number; height?: number } = {}) {
+function fakeMap(opts: { zoom?: number; lat?: number; lng?: number; height?: number } = {}) {
   let zoom = opts.zoom ?? 2;
   let height = opts.height ?? 720;
   let lat = opts.lat ?? 42;
+  let lng = opts.lng ?? 0;
   const listeners = new Map<string, Set<(ev: object) => void>>();
   const pads: Pad[] = [];
   const zooms: number[] = [];
@@ -56,22 +57,28 @@ function fakeMap(opts: { zoom?: number; lat?: number; height?: number } = {}) {
   const jumpCalls: { center: [number, number]; zoom: number; eventData?: object }[] = [];
   const map: FakeMap = {
     getZoom: () => zoom,
-    getCenter: () => ({ lat }),
+    getCenter: () => ({ lng, lat }),
+    // The flat map: 4 px to a degree at zoom 2, the centre in the middle of what the padding leaves.
+    project: ([x, y]: [number, number]) => {
+      const p = pads.at(-1) ?? { left: 0, right: 0, bottom: 0 };
+      return { x: (1440 + p.left - p.right) / 2 + (x - lng) * 2 ** zoom, y: (height - p.bottom) / 2 - (y - lat) * 2 ** zoom };
+    },
     setZoom: (z: number) => {
       zoom = z;
+      lng /= 2; // on the flat map the library moves the centre toward 0 as it zooms out
       zooms.push(z);
       emit("moveend"); // the hook's own move ends too: it must not start a loop
     },
     jumpTo: (o: { center: [number, number]; zoom: number }, eventData?: object) => {
       jumpCalls.push({ ...o, eventData });
-      lat = o.center[1];
+      [lng, lat] = o.center;
       zoom = o.zoom;
       emit("moveend", { ...eventData });
     },
     setPadding: (p: Pad) => {
       pads.push(p);
     },
-    getCanvas: () => ({ clientHeight: height }),
+    getCanvas: () => ({ clientHeight: height, clientWidth: 1440 }),
     transform: {
       get worldSize() {
         return 512 * 2 ** zoom;
@@ -106,6 +113,11 @@ function fakeMap(opts: { zoom?: number; lat?: number; height?: number } = {}) {
     },
     resize: (h: number) => {
       height = h;
+    },
+    /** The turn to the flat map: the library shifts the centre, lifts the zoom and ends no move. */
+    turnFlat: (toLng: number, toZoom: number) => {
+      lng = toLng;
+      zoom = toZoom;
     },
     /** The disk's diameter now, by the figures written out in the test. */
     across: () => {
@@ -218,6 +230,13 @@ describe("installBarPadding: the fit", () => {
     setStack(5);
     await waitFor(() => expect(f.map.getZoom()).toBe(2));
     expect(f.zooms.every((z) => z <= 2)).toBe(true);
+  });
+
+  it("stops at a disk 300 px across when the stack leaves less, so the labels and dots stay apart", () => {
+    setStack(478);
+    const f = fakeMap({ zoom: 2, lat: 20, height: 720 });
+    installBarPadding(f.map, { open: true, fit: true });
+    expect(f.across()).toBeCloseTo(300, 0);
   });
 
   it("never zooms in: a stack too small to crop the disk leaves the zoom where it opened", () => {
@@ -446,6 +465,88 @@ describe("installBarPadding: dispose", () => {
     setStack(420);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(f.pads).toHaveLength(pads);
+  });
+});
+
+describe("the story on the flat map", () => {
+  const places: [number, number][] = [[-95.5, 30], [3.5, 6]];
+  const middle = (f: ReturnType<typeof fakeMap>) => (f.map.project(places[0]).x + f.map.project(places[1]).x) / 2;
+
+  it("stands in the middle between the panels, also after the zoom, a panel or the bar has changed", () => {
+    const f = fakeMap({ height: 900, lng: -40 });
+    let panels = { left: 412, right: 0 };
+    const bar = installBarPadding(f.map, { open: true, fit: true, story: () => ({ places, ...panels }) });
+    expect(middle(f)).toBeCloseTo((412 + 1440) / 2, 0);
+    panels = { left: 412, right: 332 };
+    setStack(420);
+    bar.apply();
+    expect(f.map.getZoom()).toBeLessThan(2);
+    expect(middle(f)).toBeCloseTo((412 + 1440 - 332) / 2, 0);
+    expect(f.pads.at(-1)?.bottom).toBe(420);
+    panels = { left: 0, right: 332 };
+    f.map.jumpTo({ center: [0, 20], zoom: 2 }, { [HOME_MOVE]: true });
+    expect(middle(f)).toBeCloseTo((1440 - 332) / 2, 0);
+  });
+
+  it("is left where a person has moved the map, until the next opening", () => {
+    const f = fakeMap();
+    let panels = { left: 412, right: 0 };
+    const bar = installBarPadding(f.map, { open: false, fit: false, story: () => ({ places, ...panels }) });
+    const pads = f.pads.length;
+    f.pan(10);
+    panels = { left: 412, right: 332 };
+    bar.apply();
+    expect(f.pads).toHaveLength(pads);
+  });
+
+  it("is centred when the button turns the globe flat, though the turn itself moves the camera", () => {
+    const flat = { open: false, fit: false, story: () => ({ places, left: 412, right: 332 }) };
+    const f = fakeMap({ lng: -40 });
+    const bar = installBarPadding(f.map, { open: false, fit: false });
+    f.turnFlat(-21, 2.1);
+    bar.update(flat);
+    expect(middle(f)).toBeCloseTo((412 + 1440 - 332) / 2, 0);
+    const moved = fakeMap({ lng: -40 });
+    const other = installBarPadding(moved.map, { open: false, fit: false });
+    moved.pan(10);
+    moved.turnFlat(-21, 2.1);
+    other.update(flat);
+    expect(moved.pads).toEqual([]);
+  });
+
+  it("gives the sides back when the map turns to the globe, and needs a place", () => {
+    const f = fakeMap();
+    const bar = installBarPadding(f.map, { open: false, fit: false, story: () => ({ places, left: 412, right: 0 }) });
+    expect(f.pads.at(-1)?.left).toBeGreaterThan(0);
+    bar.update({ open: false, fit: false });
+    expect(f.pads.at(-1)).toEqual({ top: 0, left: 0, right: 0, bottom: 0 });
+    const none = fakeMap();
+    installBarPadding(none.map, { open: false, fit: false, story: () => ({ places: [], left: 412, right: 0 }) });
+    expect(none.pads).toEqual([]);
+  });
+
+  it("keeps the centre it opened on, between the panels or as it was, where its middle would show fewer of its places", () => {
+    const f = fakeMap({ zoom: 4, lng: -95.5 });
+    installBarPadding(f.map, { open: false, fit: false, story: () => ({ places, left: 412, right: 332 }) });
+    expect(f.map.project(places[0]).x).toBeCloseTo((412 + 1440 - 332) / 2, 0);
+    const wide = fakeMap();
+    // The last three stand in the room's width at the middle only, but under the window's edge.
+    const edges: [number, number][] = [[-175, 0], [-170, 0], [174, 0], [110, -80], [112, -80], [114, -80]];
+    installBarPadding(wide.map, { open: false, fit: false, story: () => ({ places: edges, left: 0, right: 332 }) });
+    expect(wide.pads).toEqual([]);
+  });
+
+  it("comes back from the globe as a person left it", () => {
+    setStack(420);
+    const flat = { open: true, fit: true, story: () => ({ places, left: 412, right: 0 }) };
+    const f = fakeMap({ height: 900, lng: -40 });
+    const bar = installBarPadding(f.map, flat);
+    f.pan(60);
+    const before = [f.map.getZoom(), f.map.project(places[0]).x];
+    bar.update({ open: true, fit: true });
+    expect(f.pads.at(-1)?.left).toBe(0);
+    bar.update(flat);
+    expect([f.map.getZoom(), f.map.project(places[0]).x]).toEqual(before);
   });
 });
 

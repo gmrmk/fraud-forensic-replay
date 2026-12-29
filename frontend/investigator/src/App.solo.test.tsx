@@ -25,8 +25,9 @@ interface Seen {
   stack: { transactions: Rows[]; logins: Rows[]; accountEvents: Rows[]; transfers: Rows[]; tickerItems: Rows[] } | null;
   menus: { transactions: Rows[]; visibleTransactions: Rows[]; visibleLogins: Rows[]; logins: Rows[] } | null;
   decisions: unknown[];
+  failed: Record<string, string | null>;
 }
-const seen = vi.hoisted<Seen>(() => ({ globe: null, stack: null, menus: null, decisions: [] }));
+const seen = vi.hoisted<Seen>(() => ({ globe: null, stack: null, menus: null, decisions: [], failed: {} }));
 
 vi.mock("./components/MapRecovery", () => ({
   RecoveringGlobeMap: (p: NonNullable<Seen["globe"]>) => {
@@ -56,11 +57,15 @@ vi.mock("./components/ui", async (original) => ({
 vi.mock("./components/Inspector", () => ({ Inspector: () => null }));
 vi.mock("./components/ScenarioSwitcher", () => ({ ScenarioSwitcher: () => null }));
 vi.mock("./components/StalenessBanner", () => ({ StalenessBanner: () => null }));
-vi.mock("./components/DataErrors", () => ({ DataErrors: () => null }));
+vi.mock("./components/DataErrors", () => ({
+  DataErrors: (p: { failed: Record<string, string | null> }) => {
+    seen.failed = p.failed;
+    return null;
+  },
+}));
 vi.mock("./components/SrAnnouncer", () => ({ SrAnnouncer: () => null }));
 vi.mock("./components/NarrativeLog", () => ({ NarrativeLog: () => null }));
 vi.mock("./components/pivot/PivotWindowsLayer", () => ({ PivotWindowsLayer: () => null }));
-vi.mock("./components/match/MatchesTable", () => ({ MatchesTable: () => null }));
 vi.mock("./components/inspector/AuthInspector", () => ({ AuthInspector: () => null }));
 vi.mock("./components/inspector/FraudInspector", () => ({ FraudInspector: () => null }));
 vi.mock("./components/inspector/LoginInspector", () => ({ LoginInspector: () => null }));
@@ -141,7 +146,6 @@ const decision = (id: string, trigger: string) => ({
   thresholds: [],
   verdict: "v",
   decision: "FLAG",
-  evidence: [],
   severity: 1,
 });
 
@@ -294,5 +298,39 @@ describe("App: what a solo does not narrow", () => {
   it("feeds reachedDecisions and the opening focus from the unfiltered entitiesByKind", () => {
     expect(appSource).toMatch(/reachedDecisions\(decisions, playhead, entitiesByKind\)/);
     expect(appSource).toMatch(/bootFocusEntity\(decisions, caseRows, entitiesByKind, maxTime\)/);
+  });
+});
+
+describe("App: a read that fails is said, never shown as none", () => {
+  it.each([
+    ["/api/transfers", "Transfers"],
+    ["/api/account_events", "Account events"],
+  ])("%s answering 500 keeps the rest of the case and names %s", async (path, what) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input).split("?")[0];
+        return { ok: url !== path, status: url === path ? 500 : 200, json: async () => DATA[url] ?? [] };
+      }),
+    );
+    render(<App />);
+    await waitFor(() => expect(seen.failed[what]).toBe(`${path} HTTP 500`));
+    expect(ids(seen.globe?.transactions)).toEqual(["a1", "f1", "f2", "f3"]);
+    expect(seen.failed["Scenario data"]).toBeNull();
+  });
+
+  it.each([
+    ["/api/transactions", { transactions: null, logins: null, places: null }],
+    ["/api/places", { places: null }],
+  ])("%s answering 500 gives the menu null for what did not load", async (path, nulls) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input).split("?")[0];
+        return { ok: url !== path, status: url === path ? 500 : 200, json: async () => DATA[url] ?? [] };
+      }),
+    );
+    render(<App />);
+    await waitFor(() => expect(seen.menus).toMatchObject(nulls));
   });
 });

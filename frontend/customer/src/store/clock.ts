@@ -23,10 +23,10 @@ export function startClockPolling(intervalMs = 160): () => void {
 }
 
 /** The playhead relay in static builds (the investigator's static adapter publishes on it). */
-export const CLOCK_CHANNEL = "ffr-clock";
+const CLOCK_CHANNEL = "ffr-clock";
 
 /** The part of BroadcastChannel this module uses. */
-export interface ClockChannel {
+interface ClockChannel {
   onmessage: ((event: { data: unknown }) => void) | null;
   postMessage(message: unknown): void;
   close(): void;

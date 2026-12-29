@@ -149,8 +149,8 @@ describe("LayerSwitch", () => {
   });
 
   it("names the toggle by its label and the spoken count together without a name", () => {
-    render(<LayerSwitch {...base} count="144 / 144" />);
-    expect(screen.getByRole("button", { name: "Authorizations 144 of 144" })).toBeTruthy();
+    render(<LayerSwitch {...base} count="3 / 144" />);
+    expect(screen.getByRole("button", { name: "Authorizations 3 of 144" })).toBeTruthy();
   });
 
   it("names the region the chevron controls only while the details are open", () => {
@@ -161,14 +161,6 @@ describe("LayerSwitch", () => {
     expect(fold().hasAttribute("aria-controls")).toBe(false);
     rerender(<LayerSwitch {...base} details={{ open: true, onToggle: () => {}, id: "region-9" }} />);
     expect(fold().getAttribute("aria-controls")).toBe("region-9");
-  });
-
-  it("points the toggle's aria-describedby at describedBy, and sets none without it", () => {
-    const { unmount } = render(<LayerSwitch {...base} describedBy="note-1" />);
-    expect(toggleButton().getAttribute("aria-describedby")).toBe("note-1");
-    unmount();
-    render(<LayerSwitch {...base} />);
-    expect(toggleButton().hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("keeps the fill of the square and the dot under forced colours", () => {
@@ -197,13 +189,22 @@ describe("spoken counts", () => {
   };
 
   it("a switch row hides its visible count and follows it with the count in words", () => {
-    const { container } = render(<LayerSwitch {...base} count="144 / 144" />);
+    const { container } = render(<LayerSwitch {...base} count="3 / 144" />);
     const { visible, spoken } = spans(container);
-    expect(visible.textContent).toBe("144 / 144");
+    expect(visible.textContent).toBe("3 / 144");
     expect(visible.getAttribute("aria-hidden")).toBe("true");
     expect(spoken.classList.contains("sr-only")).toBe(true);
-    expect(spoken.textContent).toBe("144 of 144");
+    expect(spoken.textContent).toBe("3 of 144");
     expect(spoken.classList.contains("tabular-nums")).toBe(false);
+  });
+
+  it.each(["144 / 144", "0 / 0"])("says %s as one number, on screen and aloud", (count) => {
+    for (const row of [<LayerSwitch {...base} count={count} />, <KeyRow label="Shipment" color="red" count={count} />]) {
+      const { container, unmount } = render(row);
+      const { visible, spoken } = spans(container);
+      expect([visible.textContent, spoken.textContent]).toEqual([count.split(" ")[0], count.split(" ")[0]]);
+      unmount();
+    }
   });
 
   it("a switch row speaks countSpoken when it is given", () => {
@@ -220,11 +221,6 @@ describe("spoken counts", () => {
     expect(visible.getAttribute("aria-hidden")).toBe("true");
     expect(spoken.classList.contains("sr-only")).toBe(true);
     expect(spoken.textContent).toBe("2 of 3");
-  });
-
-  it("a key row speaks countSpoken when it is given", () => {
-    const { container } = render(<KeyRow label="Shipment" color="red" count="2 / 3" countSpoken="two reached" />);
-    expect(spans(container).spoken.textContent).toBe("two reached");
   });
 
   it("a count with no slash is spoken as it is", () => {

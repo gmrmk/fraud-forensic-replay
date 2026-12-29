@@ -7,6 +7,7 @@ Idempotent - CREATE TABLE IF NOT EXISTS lets re-runs be safe.
 from __future__ import annotations
 
 import sqlite3
+from contextvars import ContextVar
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +15,8 @@ DB_PATH = PROJECT_ROOT / "data" / "replay.db"
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
 _active_db_path: Path = DB_PATH
+# The database that one request reads from start to end, whatever is switched meanwhile.
+_pinned_db: ContextVar[Path | None] = ContextVar("pinned_db", default=None)
 
 
 def set_active_db(path: Path) -> None:
@@ -24,17 +27,25 @@ def set_active_db(path: Path) -> None:
     _active_db_path = Path(path)
 
 
+def pin_active_db() -> None:
+    """Hold the current active database for the rest of this context."""
+    _pinned_db.set(_active_db_path)
+
+
 def get_active_db() -> Path:
-    """The current active-DB target connect() falls back to (the value last set
-    by set_active_db). A read-only accessor over module state -- lets callers and
-    tests observe the swap target without reaching into the private global."""
-    return _active_db_path
+    """The database connect() falls back to: the one pinned for this request, else the value
+    last set by set_active_db."""
+    return _pinned_db.get() or _active_db_path
 
 
 def connect(db_path: Path | None = None) -> sqlite3.Connection:
-    path = db_path or _active_db_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    """A path the caller names is created when it is not there. Without one this is a read of the
+    active database, which must exist: a file made by a read would pass for an empty story."""
+    if db_path:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+    else:
+        conn = sqlite3.connect(f"{get_active_db().resolve().as_uri()}?mode=rw", uri=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -48,7 +59,7 @@ def init_db(db_path: Path | None = None) -> None:
     ADD COLUMN, hence the per-statement try/except pattern."""
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     migrations_dir = Path(__file__).resolve().parent / "migrations"
-    conn = connect(db_path)
+    conn = connect(db_path or get_active_db())
     try:
         conn.executescript(schema_sql)
         if migrations_dir.exists():

@@ -6,7 +6,8 @@ export type ColorMode =
   | "deuteranopia"
   | "protanopia"
   | "tritanopia"
-  | "monochrome";
+  | "monochrome"
+  | "quiet";
 
 export const THEMES: readonly Theme[] = ["dark", "light"];
 export const COLOR_MODES: readonly ColorMode[] = [
@@ -16,9 +17,9 @@ export const COLOR_MODES: readonly ColorMode[] = [
   "protanopia",
   "tritanopia",
   "monochrome",
+  "quiet",
 ];
 export const DEFAULT_THEME: Theme = "dark";
-// Default to the vivid "neon" ramp (bright cyan auth / amber / vivid red) so the
-// app reads boldly in dark on first load. "rainbow" is the muted/editorial
-// alternative, selectable via the switcher.
-export const DEFAULT_COLOR: ColorMode = "neon";
+// The scheme the app opens in, "Default" in the picker. All seven share one design; the six others are a choice
+// of colours in Appearance, and a choice once made is kept. index.html names the same scheme, so the first paint has it too.
+export const DEFAULT_COLOR: ColorMode = "quiet";

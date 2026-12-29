@@ -21,7 +21,7 @@ The kill chain expresses the FULL canon signature with realistic spacing: the
 last precursor is the real $47 Tamsinmere to Jamie K. (Day 25, the phish's hook); the
 phish itself is bank-unobservable and lives in the manifest annotations, not a
 row; ~48h of silence later the attacker logs in CLEAN (challenge_passed with the
-phished OTP - Google's 350k-hijacking study: SMS challenges stop as few as 10% of
+phished OTP - a study of 350,000 hijackings: SMS challenges stop as few as 10% of
 phishing-rooted takeovers; the never-seen device is the tell) from a Frankfurt
 datacenter exit, then email change (+7 min), payee add (+9 min), a $4,200 wire
 (+13 min), and a $3,800 wire 30 minutes later that ships BLOCKED with
@@ -91,8 +91,8 @@ def _tamsinmere(step: int, payee: str, amount: float) -> dict:
 
 
 def _baseline(day: int) -> list[dict]:
-    """One day of Priya's PROFILES rhythm. Weekday: phone login, coffee, Nevgate
-    commute pair. Weekly anchors: Wed Lathemere Cafe + Gormvale Provisions; Sun Fiskhaven Market
+    """One day of Priya's PROFILES rhythm. Weekday: phone login, coffee. Mon/Wed/Fri:
+    Nevgate commute pair (her profile: 4-6 rides a week), the bike otherwise. Weekly anchors: Wed Lathemere Cafe + Gormvale Provisions; Sun Fiskhaven Market
     + laptop session; Fri/Sat dinners; Sat pharmacy."""
     wd = _weekday(day)
     out: list[dict] = []
@@ -108,6 +108,7 @@ def _baseline(day: int) -> list[dict]:
             out.append(
                 _purchase(_at(day, 7, 45), "coffee_houston", "5814", _texture(day, 0, 5.75, 2.0), 1)
             )
+    if wd in (0, 2, 4):
         out.append(
             _purchase(_at(day, 8, 35), "rideshare_nevgate", "4121", _texture(day, 2, 11.50, 6.0), 0)
         )
@@ -225,7 +226,13 @@ def build_priya_readback() -> list[dict]:
     day, place, mcc, amount = _PILATES
     items.append(_purchase(_at(day, 8, 0), place, mcc, amount, 0))
     for day, hh, mm, payee, amount in _TAMSINMERE_TRANSFERS:
-        items.append(_tamsinmere(_at(day, hh, mm), payee, amount))
+        sent = _at(day, hh, mm)
+        session = f" session=sess-{sent:05d}"
+        # Money is sent from a signed-in session: her phone, two minutes before.
+        sign_in, transfer = _login_phone(sent - 2), _tamsinmere(sent, payee, amount)
+        sign_in["value"] += session
+        transfer["value"] += session
+        items.extend([sign_in, transfer])
     items.extend(_kill_chain())
     items.sort(key=lambda i: i["step"])
     return items

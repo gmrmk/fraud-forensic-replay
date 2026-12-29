@@ -32,8 +32,9 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
-  // The tooltip state lives in a module-level store: send it home between tests.
+  // The tooltip state lives in a module-level store: send it home between tests. The map can hide only its own.
   act(() => {
+    showTipAt({ x: 0, y: 0 }, ["Reset"]);
     showTipAt(null);
   });
   vi.useRealTimers();
@@ -49,6 +50,14 @@ describe("tip()", () => {
   it("drops blank and absent lines, and returns nothing when none is left", () => {
     expect(tip(["Title", "", null, undefined, false, "  "])["data-tip"]).toBe("Title");
     expect(tip(["", null])).toEqual({});
+  });
+});
+
+describe("TipLayer and a person's marks", () => {
+  it("writes them as the buttons do, never in capitals", () => {
+    render(<TipLayer />);
+    act(() => showTipAt({ x: 40, y: 60 }, ["PASS or FAIL is your own mark.", "You marked WAITING: 2"]));
+    expect(layer()?.textContent).toBe("Pass or Fail is your own mark.You marked Waiting: 2");
   });
 });
 
@@ -595,6 +604,14 @@ describe("showTipAt", () => {
     expect(layer()?.textContent).toContain("A map mark");
     act(() => showTipAt(null));
     expect(layer()).toBeNull();
+  });
+
+  it("null leaves the tooltip of an element", () => {
+    render(<Harness />);
+    act(() => showTipAt({ x: 100, y: 100 }, ["A map mark"]));
+    act(() => showTipOn(el("a")));
+    act(() => showTipAt(null));
+    expect(layer()?.textContent).toContain("Thing A");
   });
 
   it("does not take the pointer, so the map keeps its hover", () => {

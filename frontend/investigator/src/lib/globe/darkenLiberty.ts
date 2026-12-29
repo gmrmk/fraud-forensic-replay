@@ -72,7 +72,9 @@ export function applyDarkLiberty(map: MapLibreMap): void {
     if (id.startsWith("ml-")) continue; // our own data layers (markers/heat/tz/ocean-base)
 
     if (l.type === "raster") {
-      set(id, "raster-opacity", 0); // natural_earth low-zoom relief is light land - hide it
+      // The low-zoom relief is light land. Hidden, not see-through: MapLibre fetches the pictures
+      // of a see-through layer all the same.
+      map.setLayoutProperty(id, "visibility", "none");
       continue;
     }
     if (l.type === "symbol") {
@@ -102,6 +104,8 @@ export function applyDarkLiberty(map: MapLibreMap): void {
     }
     if (isRoad(l)) {
       set(id, l.type === "line" ? "line-color" : "fill-color", roadColor(id));
+      // A fill pattern outranks the fill colour, and liberty draws its patterns for the light map.
+      if (l.type === "fill" && l.paint?.["fill-pattern"] !== undefined) set(id, "fill-pattern", null);
       continue;
     }
     if (/boundary/.test(id)) {
@@ -125,6 +129,8 @@ export function applyDarkLiberty(map: MapLibreMap): void {
     if (l.type === "fill") {
       set(id, "fill-color", AREA);
       set(id, "fill-outline-color", AREA);
+      // As for the road areas: the pattern would hide the colour.
+      if (l.paint?.["fill-pattern"] !== undefined) set(id, "fill-pattern", null);
     } else if (l.type === "line") {
       set(id, "line-color", AREA);
     }

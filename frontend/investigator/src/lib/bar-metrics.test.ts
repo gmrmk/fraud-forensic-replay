@@ -18,7 +18,7 @@ import {
 } from "./bar-metrics";
 import { COLOR_MODES, THEMES } from "../theme/axes";
 import type { ColorMode, Theme } from "../theme/axes";
-import { compositeOver, contrastRatio } from "../theme/legibility";
+import { contrastRatio } from "../theme/legibility";
 import { hexToRgb01 } from "../theme/to-rgb";
 import { PALETTES } from "../theme/tokens";
 import type { ThemePalette } from "../theme/tokens";
@@ -87,7 +87,7 @@ describe("layout numbers", () => {
 });
 
 // The ring: section 11, Accessibility, first Must. Every focus ring on the bar clears 3:1 in the
-// twelve cells (six colour modes, two themes) on the surface it sits on, and uses one focus
+// fourteen cells (seven colour modes, two themes) on the surface it sits on, and uses one focus
 // token, not the raw --r1-rgb.
 describe("BAR_FOCUS_RING", () => {
   function triplet01(t: string): [number, number, number] {
@@ -95,13 +95,9 @@ describe("BAR_FOCUS_RING", () => {
     return [r, g, b];
   }
 
-  // The surface under the ring: the glass tint at the glass fill over the theme's own ground
-  // (dark: #0B0E13, light: the near-white map). This reproduces the review's raw-ring figures to
-  // two places (checked below), so it is the surface the review measured on. Limit: a map
-  // brighter than the theme's ground, such as white behind the dark theme, is not a view the app
-  // draws and is not tested here.
-  function glassSurface(p: ThemePalette): [number, number, number] {
-    return compositeOver(triplet01(p.material.glassTint), p.material.glassFill, hexToRgb01(p.neutral.bg));
+  // The surface under the ring: the bar's panel is opaque, so nothing of the map shows through.
+  function panelSurface(p: ThemePalette): [number, number, number] {
+    return triplet01(p.material.panelBase);
   }
 
   // The colour a Tailwind ring utility resolves to in a palette: accent is --r1-rgb, signal is
@@ -121,7 +117,7 @@ describe("BAR_FOCUS_RING", () => {
 
   function ratio(name: string, theme: Theme, mode: ColorMode): number {
     const p = PALETTES[theme][mode];
-    return contrastRatio(ringColour(name, p), glassSurface(p));
+    return contrastRatio(ringColour(name, p), panelSurface(p));
   }
 
   const ringName = /focus-visible:ring-([a-z-]+)(?:\s|$)/.exec(BAR_FOCUS_RING ?? "")?.[1] ?? "";
@@ -133,19 +129,12 @@ describe("BAR_FOCUS_RING", () => {
     expect(ringName).not.toBe("accent"); // the raw --r1-rgb
   });
 
-  it("reproduces the review's figures for the raw accent ring, so the surface is the one it measured", () => {
-    expect(ratio("accent", "light", "neon")).toBeCloseTo(2.6, 1);
-    expect(ratio("accent", "dark", "deuteranopia")).toBeCloseTo(1.44, 1);
-    expect(ratio("accent", "dark", "protanopia")).toBeCloseTo(1.44, 1);
-    expect(ratio("accent", "dark", "tritanopia")).toBeCloseTo(2.46, 1);
-  });
-
   it("fails the raw accent ring in neon light and in deuteranopia dark", () => {
     expect(ratio("accent", "light", "neon")).toBeLessThan(3);
     expect(ratio("accent", "dark", "deuteranopia")).toBeLessThan(3);
   });
 
-  it("clears 3:1 in all twelve cells", () => {
+  it("clears 3:1 in all fourteen cells", () => {
     const cells: string[] = [];
     for (const theme of THEMES) {
       for (const mode of COLOR_MODES) {
@@ -154,7 +143,7 @@ describe("BAR_FOCUS_RING", () => {
         expect(r, `${theme}/${mode}`).toBeGreaterThanOrEqual(3);
       }
     }
-    expect(cells).toHaveLength(12);
+    expect(cells).toHaveLength(14);
   });
 });
 

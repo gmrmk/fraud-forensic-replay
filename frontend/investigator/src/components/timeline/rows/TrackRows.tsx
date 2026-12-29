@@ -22,9 +22,9 @@ import { amount, nodeBrief, span, type TimeForm } from "../../../lib/time-words"
 import { memberLineWords, restRowWords, rowOpenWords, rowWords } from "../../../lib/tooltip-words/rows";
 import { soloWords } from "../../../lib/tooltip-words/solo";
 import type { MemberLine, Track, TrackSet } from "../../../lib/tracks";
-import { useClockForm } from "../../../store/clock-form";
+import { useTimeForm } from "../../../hooks/useMoment";
+import { useLitKeys } from "../../../store/lit";
 import { usePlayhead } from "../../../store/playhead";
-import { useSessionFilter } from "../../../store/session-filter";
 import { useOnMenu } from "../../LayerRow";
 import { tip } from "../../ui/Tip";
 import { windowToChrome } from "../../../lib/text-size";
@@ -36,7 +36,7 @@ import { RowFigures } from "./RowFigures";
 import { TrackHeader } from "./TrackHeader";
 
 /** What a row's dots need to draw and to speak; one object so a row's props stay short. */
-type DotKit = Pick<RowDotProps, "paint" | "onPanel" | "kindFor" | "kindLabel" | "selectedSessionId" | "form" | "onActivate">;
+type DotKit = Pick<RowDotProps, "onPanel" | "kindFor" | "kindLabel" | "litKeys" | "form" | "onActivate">;
 
 const NAME_PAD_PX = 8;
 const PLOT_PX = ROW - 5;
@@ -95,7 +95,7 @@ function RowLine({ line, track, set, ticks, slot, prominence, fill, kit, tabKey 
           {line.name}
         </div>
       </div>
-      <Plot ticks={ticks.filter((t) => line.ids.has(t.id))} bars={line.bars} barsName={`${track.name} · ${line.name}`} top={line.top} set={set} slot={slot} prominence={prominence} fill={fill} kit={kit} mirror />
+      <Plot ticks={ticks.filter((t) => line.ids.has(t.id))} bars={line.bars} barsName={`${track.name}, ${line.name}`} top={line.top} set={set} slot={slot} prominence={prominence} fill={fill} kit={kit} mirror />
     </div>
   );
 }
@@ -106,7 +106,7 @@ function useRowNumber(track: Track, set: TrackSet, enabled: boolean, form: TimeF
   const t = usePlayhead((s) => (enabled ? (barAt(track.bars, set.step, s.playhead)?.t ?? null) : null));
   return useMemo(() => {
     const bar = t === null ? null : track.bars.find((b) => b.t === t);
-    return bar ? `${set.barName}: ${span(bar.t, set.step, form)} · ${amount(bar.value, set.barUnit)}` : null;
+    return bar ? `${set.barName}: ${span(bar.t, set.step, form)}, ${amount(bar.value, set.barUnit)}` : null;
   }, [t, track, set, form]);
 }
 
@@ -200,7 +200,6 @@ export interface TrackRowsProps {
   /** True while the track also draws these dots, so these are copies. */
   mirror: boolean;
   prominence: number;
-  paint: RowDotProps["paint"];
   onPanel: RowDotProps["onPanel"];
   kindFor: RowDotProps["kindFor"];
   kindLabel: RowDotProps["kindLabel"];
@@ -211,23 +210,21 @@ export interface TrackRowsProps {
   /** The key of the row that is alone, or null; and the press that puts a row alone or takes it back. */
   soloKey: string | null;
   onSolo: (key: string) => void;
-  /** The px that the open depth lines take; the list gives that room back, down to its floor. */
-  depthPx?: number;
+  /** The px of all that stands in the bar beside the list; the list gives that room up, down to its floor. */
+  besidePx?: number;
   /** Called with the key of the row the focus stands in (a member line gives its row's key), and with
    *  null when the focus leaves the list. The event handlers call it; no effect does. The slider's
    *  spoken value reads it for that row's number. */
   onFocusRow?: (key: string | null) => void;
-  /** Px by which the line runs on under the rows to meet the lane's plot. */
-  bleed?: number;
   /** The plot's width in px when the caller knows it; left out, the numbers read it from the page. */
   plotPx?: number;
 }
 
 export const TrackRows = memo(function TrackRows(props: TrackRowsProps) {
-  const { set, ticks, slot, grids, prominence, open, onToggle, onActivate, listId, soloKey, onSolo, depthPx = 0, bleed = 0, plotPx } = props;
+  const { set, ticks, slot, grids, prominence, open, onToggle, onActivate, listId, soloKey, onSolo, besidePx = 0, plotPx } = props;
   const onMenu = useOnMenu();
-  const form: TimeForm = useClockForm((s) => s.h24) ? "24h" : "12h";
-  const selectedSessionId = useSessionFilter((s) => s.selectedSessionId);
+  const form = useTimeForm();
+  const litKeys = useLitKeys();
   const [innerHeight, setInnerHeight] = useState(() => window.innerHeight);
   // The list's height is a share of the window's, applied inside the zoomed chrome: it enters as
   // the chrome's pixels, and a change of the step re-renders the rows.
@@ -329,7 +326,7 @@ export const TrackRows = memo(function TrackRows(props: TrackRowsProps) {
 
   const fill = set.barPalette ? onMenu(set.barPalette) : "";
   const kit: DotKit = {
-    paint: props.paint, onPanel: props.onPanel, kindFor: props.kindFor, kindLabel: props.kindLabel, selectedSessionId, form, onActivate,
+    onPanel: props.onPanel, kindFor: props.kindFor, kindLabel: props.kindLabel, litKeys, form, onActivate,
   };
   const block = (tracks: readonly Track[]) =>
     tracks.map((track) => (
@@ -371,7 +368,7 @@ export const TrackRows = memo(function TrackRows(props: TrackRowsProps) {
             ref={scroller}
             data-track-scroller
             className="relative overflow-y-auto"
-            style={{ maxHeight: alone ? undefined : rowListHeight({ innerHeight: windowToChrome(innerHeight, textSize), named: named.length, rest: rest.length, depthPx }), scrollbarWidth: "none", borderTop: "1px solid rgb(var(--text-rgb) / 0.07)" }}
+            style={{ maxHeight: alone ? undefined : rowListHeight({ innerHeight: windowToChrome(innerHeight, textSize), named: named.length, rest: rest.length, besidePx }), scrollbarWidth: "none", borderTop: "1px solid rgb(var(--text-rgb) / 0.07)" }}
           >
             {block(named)}
             {overlay(named)}
@@ -383,7 +380,7 @@ export const TrackRows = memo(function TrackRows(props: TrackRowsProps) {
             </div>
           ) : null}
         </div>
-        <HeadSled project={slot.project} grids={grids} left={GUTTER} bleed={bleed} />
+        <HeadSled project={slot.project} grids={grids} left={GUTTER} />
       </div>
     </div>
   );

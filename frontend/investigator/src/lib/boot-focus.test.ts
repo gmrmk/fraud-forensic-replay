@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
-import { bootFocusEntity, overlayFocusEntity, type BootFocusRows } from "./boot-focus";
+import { bootFocusEntity, landingOf, overlayFocusEntity, type BootFocusRows } from "./boot-focus";
+import { overlaysOf } from "./verdicts";
 import { transactionToEntity, loginToEntity, accountEventToEntity } from "./adapters/ffr-seed";
 import { isGenericNode, manifestRowToEntity } from "./adapters/manifest-row";
 import { caseStepEvents } from "./case-events";
@@ -89,7 +90,6 @@ function makeDecision(overrides: Partial<Decision> & Pick<Decision, "id" | "trig
     thresholds: [],
     verdict: "VERDICT",
     decision: "REVIEW",
-    evidence: [],
     severity: 0.5,
     ...overrides,
   };
@@ -348,5 +348,36 @@ describe("overlayFocusEntity: the five stories open into their own case", () => 
     expect(overlayFocusEntity([], NO_ROWS)).toBeNull();
     const { nodes } = loadPack("key-many-networks");
     expect(overlayFocusEntity(nodes, NO_ROWS)).toBeNull();
+  });
+});
+
+// The landing rule on its own: the case opens by it and the strip's steps go by it.
+describe("landingOf", () => {
+  const base = { label: "k", palette: "#fff", source: "json", timestamp: "at", primary: "${id}", secondary: "${id}" };
+  const nodes: ScenarioNode[] = [
+    { ...base, kind: "ping" },
+    { ...base, kind: "load", magnitude: "size" },
+    { ...base, kind: "alert", decision: { status: "st", outcome: "w", note: "n", actor: "a", target: "t", key: "k", event: "ev" } },
+  ];
+  const events = [
+    manifestRowToEntity(nodes[0], { id: "p1", at: "2026-12-01T01:00:00Z" }),
+    manifestRowToEntity(nodes[1], { id: "l1", at: "2026-12-01T02:00:00Z", size: 9 }),
+    manifestRowToEntity(nodes[1], { id: "l2", at: "2026-12-01T03:00:00Z", size: 4 }),
+  ];
+  const landed = (ev: string[]) => {
+    const alert = manifestRowToEntity(nodes[2], { id: "a1", at: "2026-12-01T04:00:00Z", st: "FAIL", ev });
+    const rows: BootFocusRows = { ...NO_ROWS, entities: [...events, alert] };
+    const match = landingOf(overlaysOf([alert], nodes)[0], nodes, rows);
+    return match?.kind === "entity" ? match.entity.id : match;
+  };
+
+  it("lands on the last event named when only bars are named", () => {
+    expect(landed(["l1", "l2"])).toBe("l2");
+  });
+  it("lands on the decision record when it names no event", () => {
+    expect(landed([])).toBe("a1");
+  });
+  it("is null while a named event has not loaded", () => {
+    expect(landed(["p1", "not-loaded"])).toBeNull();
   });
 });

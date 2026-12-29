@@ -184,3 +184,53 @@ describe("buildShareLink", () => {
     });
   });
 });
+
+describe("the switches of Layers in the link (untrusted input)", () => {
+  it("writes each switched name as its own key, before the shape, and reads it back", () => {
+    const qs = buildShareLink({ color: "neon", off: ["auths", "signin:Home network"], on: ["zones"], map: "flat", by: "f" });
+    expect(qs).toBe("color=neon&off=auths&off=signin%3AHome%20network&on=zones&map=flat&by=f");
+    expect(parseShareLink(`?${qs}`)).toStrictEqual({ off: ["auths", "signin:Home network"], on: ["zones"], by: "f" });
+  });
+
+  it("writes nothing when every switch is at its default", () => {
+    expect(buildShareLink({ off: [], on: [] })).toBe("");
+  });
+
+  it("drops a broken name and keeps the good ones", () => {
+    const off = ["", "1x", "a-b", "key_event", "signin:", "signin:ab%00cd", `signin:${"v".repeat(129)}`, "1x:v"];
+    const on = ["%3Cb%3E", "places", "signin:x"];
+    const qs = [...off.map((n) => `off=${n}`), ...on.map((n) => `on=${n}`)].join("&");
+    expect(parseShareLink(`?${qs}`)).toStrictEqual({ off: ["key_event", "signin:"], on: ["places"] });
+    expect(parseShareLink("?off=1x&t=5")).toStrictEqual({ playhead: 5 });
+  });
+});
+
+describe("the open Matches, the path, the side and the count in the link (untrusted input)", () => {
+  it("writes them after the solo, and reads them back", () => {
+    const qs = buildShareLink({
+      solo: "acme", match: { field: "network_id", value: "net 101" }, path: "data:seat:seat-7259", side: "yours", walk: "stops",
+    });
+    expect(qs).toBe("solo=acme&match=network_id&value=net%20101&path=data%3Aseat%3Aseat-7259&side=yours&walk=stops");
+    expect(parseShareLink(`?${qs}`)).toStrictEqual({
+      solo: "acme", match: { field: "network_id", value: "net 101" }, path: "data:seat:seat-7259", side: "yours", walk: "stops",
+    });
+    expect(parseShareLink(`?${buildShareLink({ rule: "decision:impossible-travel:tx-1:tx-2" })}`)).toStrictEqual({ rule: "decision:impossible-travel:tx-1:tx-2" });
+  });
+
+  it("reads a match only with both halves, and it wins over a rule", () => {
+    expect(parseShareLink("?match=mcc")).toStrictEqual({});
+    expect(parseShareLink("?value=5812")).toStrictEqual({});
+    expect(parseShareLink("?match=a-b&value=5812")).toStrictEqual({});
+    expect(parseShareLink(`?match=mcc&value=${"v".repeat(129)}`)).toStrictEqual({});
+    expect(parseShareLink("?match=mcc&value=a%00b&rule=decision:r:1")).toStrictEqual({ rule: "decision:r:1" });
+    expect(parseShareLink("?rule=decision:r:1&match=mcc&value=5812")).toStrictEqual({ match: { field: "mcc", value: "5812" } });
+  });
+
+  it("drops a rule, a path, a side and a count that are not ones", () => {
+    expect(parseShareLink("?rule=%3Cb%3E&path=&side=left&walk=matches")).toStrictEqual({});
+    expect(parseShareLink(`?path=${"p".repeat(161)}&t=5`)).toStrictEqual({ playhead: 5 });
+    expect(parseShareLink("?path=data%3Akind%3Aa%0Ab")).toStrictEqual({});
+    expect(parseShareLink(`?path=${"p".repeat(160)}`)).toStrictEqual({ path: "p".repeat(160) });
+    expect(parseShareLink("?side=story&walk=decisions")).toStrictEqual({ side: "story", walk: "decisions" });
+  });
+});

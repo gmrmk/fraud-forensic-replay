@@ -2,12 +2,16 @@
 // The Fail category of the record's own window, shown while the record's mark is FAIL: a row with a
 // label and a trigger that holds the chosen category, and under it, when unfolded, ONE list: the story's
 // own failing words (the outcome of each FAIL decision in the data), then the categories the
-// investigator typed, then a last row "Type a category". A press on a row sets the category, a press on
-// the chosen row clears it. "Type a category" turns the list into a field with Add and Cancel.
+// investigator typed, then a last row "Add a reason". A press on a row sets the category, a press on
+// the chosen row clears it. "Add a reason" turns the list into a field with Add and Cancel.
 //
 // The list unfolds in the window's own flow, never as an overlay: the window clips its body, and
 // growing is how it holds more. Escape does nothing here (the app's law); Tab and Shift Tab move
 // between the rows, Enter and Space press one.
+//
+// The right-click menu draws the same list (`menuItems`: every row is a menu item, so the menu's arrows
+// reach it). There it stands open while the record has no reason, and a press that clears the reason
+// leaves it open. Without that prop the markup is the record window's own.
 //
 // What this file does not do: it keeps no copy of the list or of the category (the marks store holds
 // them), reads no clock and no browser storage, and names no field of any story (the words come from
@@ -23,12 +27,14 @@ import { LIMITS, type NoteErrorCode } from "../../lib/notes/types";
 import { failWords } from "../../lib/marks/select";
 import type { RecordRef } from "../../lib/marks/types";
 import { overlaysOf } from "../../lib/verdicts";
-import { CATEGORY_ADD, CATEGORY_FIELD_BUTTONS } from "../../lib/tooltip-words/notes";
+import { plainCase } from "../../lib/plain-case";
+import { CATEGORY_FIELD_BUTTONS } from "../../lib/tooltip-words/notes";
 import {
   ADD_TIP,
   CANCEL_TIP,
   CHOSEN_TIP,
   FAIL_CATEGORY,
+  REASON_ADD,
   FIELD_TIP,
   NONE_CHOSEN,
   STATUS,
@@ -52,18 +58,19 @@ interface Props {
   record: RecordRef;
   /** The record's chosen category: the node's, or null. */
   value: string | null;
+  menuItems?: boolean;
 }
 
 /** The line a refused store call shows: the field's own words where they exist, else the status words. */
 function refusalLine(code: NoteErrorCode): string {
-  if (code === "category_exists") return CATEGORY_ADD.exists;
-  if (code === "card_number") return CATEGORY_ADD.card;
-  if (code === "too_long") return CATEGORY_ADD.tooLong;
+  if (code === "category_exists") return REASON_ADD.exists;
+  if (code === "card_number") return REASON_ADD.card;
+  if (code === "too_long") return REASON_ADD.tooLong;
   if (code === "limit_reached") return STATUS.categoryLimit;
   return statusWord(code);
 }
 
-export function CategoryList({ record, value }: Props) {
+export function CategoryList({ record, value, menuItems = false }: Props) {
   const items = useFailCategories();
   const entities = usePivotData((s) => s.entities);
   const schemaNodes = useSchema((s) => s.nodes);
@@ -74,6 +81,8 @@ export function CategoryList({ record, value }: Props) {
   // Where each row came from. The hook returns the merged list (the story's words win a name both
   // hold), so the story's words are read again here, from the same two sources, to tell the rows apart.
   const story = useMemo(() => failWords(overlaysOf(entities, schemaNodes)), [entities, schemaNodes]);
+  // The story's words are written without their capitals; a typed reason stays as it was typed.
+  const drawn = (word: string): string => (categoryExists(story, word) ? plainCase(word) : word);
 
   const uid = useId();
   const labelId = `${uid}-label`;
@@ -84,7 +93,7 @@ export function CategoryList({ record, value }: Props) {
   const field = useRef<HTMLInputElement | null>(null);
   const sending = useRef(false);
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(menuItems && value === null);
   const [typing, setTyping] = useState(false);
   const [name, setName] = useState("");
   const [line, setLine] = useState<string | null>(null);
@@ -101,11 +110,11 @@ export function CategoryList({ record, value }: Props) {
     normalized === ""
       ? null
       : charCount(normalized) > LIMITS.categoryChars
-        ? CATEGORY_ADD.tooLong
+        ? REASON_ADD.tooLong
         : refusesText(normalized)
-          ? CATEGORY_ADD.card
+          ? REASON_ADD.card
           : categoryExists(items, normalized)
-            ? CATEGORY_ADD.exists
+            ? REASON_ADD.exists
             : null;
   const blocked = normalized === "" || liveError !== null;
   const shownLine = liveError ?? line;
@@ -144,15 +153,20 @@ export function CategoryList({ record, value }: Props) {
       setTyping(false);
       setName("");
       setLine(statusWord(chosen.code));
+      // The field has gone, and on the page's body the menu's arrows no longer reach.
+      if (menuItems) trigger.current?.focus();
     }
   }
 
   async function choose(name: string): Promise<void> {
     const chosen = value !== null && sameCategory(value, name);
     const r = await setCategory(record, chosen ? null : name);
-    if (r.ok) fold();
-    else setLine(statusWord(r.code));
+    if (!r.ok) setLine(statusWord(r.code));
+    else if (!(menuItems && chosen)) fold();
   }
+
+  /** A row's role in the menu; in the window the element keeps its own. */
+  const item = menuItems ? "menuitem" : undefined;
 
   return (
     <div className="flex flex-col gap-1">
@@ -164,6 +178,7 @@ export function CategoryList({ record, value }: Props) {
           ref={trigger}
           id={triggerId}
           type="button"
+          role={item}
           aria-expanded={open}
           aria-controls={open && !typing ? listId : undefined}
           aria-labelledby={`${labelId} ${triggerId}`}
@@ -176,7 +191,7 @@ export function CategoryList({ record, value }: Props) {
           {...tip([FAIL_CATEGORY.tip])}
           className={`flex h-[22px] min-w-0 flex-1 items-center justify-between gap-1 border border-panel-border-strong px-1.5 font-mono text-[10px] text-text hover:bg-text/10 ${FOCUS}`}
         >
-          <span className="truncate">{value ?? NONE_CHOSEN}</span>
+          <span className="truncate">{value === null ? NONE_CHOSEN : drawn(value)}</span>
           <svg aria-hidden="true" viewBox="0 0 12 12" className="h-3 w-3 shrink-0">
             <path d={open ? "M2.5 7.5L6 4l3.5 3.5" : "M2.5 4.5L6 8l3.5-3.5"} fill="none" stroke="currentColor" strokeWidth="1.4" />
           </svg>
@@ -186,6 +201,7 @@ export function CategoryList({ record, value }: Props) {
       {open && !typing ? (
         <ul
           id={listId}
+          role={menuItems ? "group" : undefined}
           aria-label={FAIL_CATEGORY.name}
           className="m-0 flex max-h-[176px] list-none flex-col overflow-y-auto p-0 [&>li+li]:-mt-px"
         >
@@ -193,23 +209,24 @@ export function CategoryList({ record, value }: Props) {
             const chosen = value !== null && sameCategory(value, name);
             const fromStory = categoryExists(story, name);
             return (
-              <li key={name}>
+              <li key={name} role={menuItems ? "none" : undefined}>
                 <button
                   type="button"
-                  aria-pressed={chosen}
+                  {...(menuItems ? { role: "menuitemcheckbox", "aria-checked": chosen } : { "aria-pressed": chosen })}
                   onClick={() => void choose(name)}
                   {...tip([chosen ? CHOSEN_TIP : fromStory ? STORY_WORD_TIP : TYPED_TIP])}
                   className={ROW}
                 >
                   {chosen ? <MarkGlyph name="check" size={BUTTON_GLYPH_PX} /> : <span aria-hidden="true" className="shrink-0" style={GLYPH_BOX} />}
-                  <span className="truncate">{name}</span>
+                  <span className="truncate">{drawn(name)}</span>
                 </button>
               </li>
             );
           })}
-          <li>
+          <li role={menuItems ? "none" : undefined}>
             <button
               type="button"
+              role={item}
               disabled={scenario === null}
               onClick={() => {
                 setTyping(true);
@@ -233,7 +250,7 @@ export function CategoryList({ record, value }: Props) {
           <input
             ref={field}
             type="text"
-            aria-label={CATEGORY_ADD.field}
+            aria-label={REASON_ADD.field}
             value={name}
             autoComplete="off"
             spellCheck={false}
@@ -250,10 +267,19 @@ export function CategoryList({ record, value }: Props) {
             {...tip([FIELD_TIP])}
             className={FIELD}
           />
-          <button type="button" disabled={blocked} onClick={() => void add()} {...tip([ADD_TIP])} className={BUTTON}>
+          <button
+            type="button"
+            role={item}
+            // In the menu a blocked Add stays in reach of the keys, and `add` itself ignores the press.
+            disabled={menuItems ? undefined : blocked}
+            aria-disabled={menuItems && blocked ? true : undefined}
+            onClick={() => void add()}
+            {...tip([ADD_TIP])}
+            className={menuItems ? `${BUTTON} aria-disabled:opacity-40` : BUTTON}
+          >
             {CATEGORY_FIELD_BUTTONS.add}
           </button>
-          <button type="button" onClick={closeField} {...tip([CANCEL_TIP])} className={BUTTON}>
+          <button type="button" role={item} onClick={closeField} {...tip([CANCEL_TIP])} className={BUTTON}>
             {CATEGORY_FIELD_BUTTONS.cancel}
           </button>
         </div>

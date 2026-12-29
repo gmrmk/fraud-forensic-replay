@@ -4,7 +4,6 @@ import { Inspector } from "./components/Inspector";
 import { ScenarioSwitcher } from "./components/ScenarioSwitcher";
 import { Panel, Eyebrow } from "./components/ui";
 import { TipLayer } from "./components/ui/Tip";
-import { tip } from "./components/ui/Tip";
 import { StalenessBanner } from "./components/StalenessBanner";
 import { DataErrors } from "./components/DataErrors";
 import { SrAnnouncer } from "./components/SrAnnouncer";
@@ -14,9 +13,10 @@ import { NarrativeLog } from "./components/NarrativeLog";
 import { PivotWindowsLayer } from "./components/pivot/PivotWindowsLayer";
 import { NotesMenu } from "./components/notes-menu/NotesMenu";
 import { NoteGlobeLayer } from "./components/notes/NoteGlobeLayer";
+import { TagMenu } from "./components/tag-menu/TagMenu";
 import { lookupFromContext } from "./components/notes/record-lookup";
 import { useNotesBoot } from "./lib/notes-io/useNotesBoot";
-import { MatchesTable } from "./components/match/MatchesTable";
+import { CrowdFan } from "./components/globe-fan/CrowdFan";
 import { AuthInspector } from "./components/inspector/AuthInspector";
 import { FraudInspector } from "./components/inspector/FraudInspector";
 import { LoginInspector } from "./components/inspector/LoginInspector";
@@ -55,6 +55,8 @@ import { reachedDecisions } from "./lib/active-decision";
 import { bootFocusEntity, overlayFocusEntity } from "./lib/boot-focus";
 import { useNavigation } from "./store/navigation";
 import { usePaths } from "./store/paths";
+import { useDataPaths } from "./store/data-paths";
+import { dataPaths } from "./lib/data-paths";
 import { useSchema } from "./store/schema";
 import { useLayers } from "./store/layers";
 import { useSolo } from "./store/solo";
@@ -70,6 +72,11 @@ import type {
   Transfer,
 } from "./types";
 
+// A read that may fail on its own, so the rest of the case still loads: the rows, or what failed.
+function part<T>(url: string): Promise<T[] | string> {
+  return fetch(url).then<T[] | string>((r) => (r.ok ? r.json() : `${url} HTTP ${r.status}`));
+}
+
 // View typed seed rows as the generic row shape the ticker stream layer
 // consumes (same intact-object pass-through the ffr-seed adapters use).
 function asRows(rows: readonly unknown[]): Array<Record<string, unknown>> {
@@ -83,7 +90,10 @@ export default function App() {
   const [places, setPlaces] = useState<Place[]>([]);
   const [accountEvents, setAccountEvents] = useState<AccountEvent[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // What did not load, with its cause. `case` is the case read as a whole.
+  const [failed, setFailed] = useState<Partial<Record<"case" | "places" | "accountEvents" | "transfers", string>>>({});
+  const [genericError, setGenericError] = useState<string | null>(null);
+  const loadError = failed.case ?? genericError;
   const [mapInstance, setMapInstance] = useState<maplibregl.Map | null>(null);
   const [scenarioHome, setScenarioHome] = useState<ScenarioHome | null | undefined>(undefined);
   const [scenarioAnnotations, setScenarioAnnotations] = useState<ScenarioAnnotation[]>([]);
@@ -106,7 +116,6 @@ export default function App() {
   const playhead = usePlayhead((s) => s.playhead);
   const minTime = usePlayhead((s) => s.minTime);
   const maxTime = usePlayhead((s) => s.maxTime);
-  const setBounds = usePlayhead((s) => s.setBounds);
   const widenBounds = usePlayhead((s) => s.widenBounds);
   // A boolean, so App re-renders when the Inspector opens or closes and not on each selection.
   // The top row reserves the Inspector's width while it is open (index.css `.top-row`).
@@ -118,7 +127,7 @@ export default function App() {
   // Kinds with no dedicated endpoint (a non-bank pack's sign-ins, key events, usage...),
   // read through /api/entities and adapted by the manifest; empty for a pack
   // that declares only concrete kinds.
-  const genericByKind = useGenericEntities(schemaNodes, setLoadError);
+  const genericByKind = useGenericEntities(schemaNodes, setGenericError);
   const genericList = useMemo(() => Object.values(genericByKind).flat(), [genericByKind]);
   // Capture-harness hook (see eyesHarness.ts): the loaded generic entities by id, so a shot can
   // navigate to a sign-in or a key event without a DOM click.
@@ -219,34 +228,25 @@ export default function App() {
       // Places context - ambient.
       // Caches forever after the first hit. If the demo key is misconfigured,
       // the endpoint returns [] and the Places toggle shows zero items - no
-      // fatal load error. Skipped population case-boot serves none either.
-      skipCaseBundle
-        ? Promise.resolve([] as Place[])
-        : fetch("/api/places").then((r) => {
-            if (!r.ok) return [] as Place[];
-            return r.json() as Promise<Place[]>;
-          }),
+      // fatal load error. A failed answer is said on the Places row alone.
+      // Skipped population case-boot serves none either.
+      skipCaseBundle ? Promise.resolve([] as Place[]) : part<Place>("/api/places"),
       // Account-scoped behavioral kill-chain kinds via dedicated endpoints that
       // correctly honor account_id. /api/entities has no account_id param so
       // calling it with &account_id= silently ignores the scope and leaks the
       // whole population - the dedicated routes /api/account_events and
       // /api/transfers bind account_id as a WHERE clause. A scenario without
       // these tables answers 200 [] (absence is data).
-      skipCaseBundle
-        ? Promise.resolve([] as AccountEvent[])
-        : fetch("/api/account_events").then((r) => {
-            if (!r.ok) return [] as AccountEvent[];
-            return r.json() as Promise<AccountEvent[]>;
-          }),
-      skipCaseBundle
-        ? Promise.resolve([] as Transfer[])
-        : fetch("/api/transfers").then((r) => {
-            if (!r.ok) return [] as Transfer[];
-            return r.json() as Promise<Transfer[]>;
-          }),
+      skipCaseBundle ? Promise.resolve([] as AccountEvent[]) : part<AccountEvent>("/api/account_events"),
+      skipCaseBundle ? Promise.resolve([] as Transfer[]) : part<Transfer>("/api/transfers"),
     ])
-      .then(([tx, lg, pl, ae, tr]) => {
+      .then(([tx, lg, places, events, moves]) => {
         if (cancelled) return;
+        const cause = (leg: unknown) => (typeof leg === "string" ? leg : undefined);
+        setFailed({ places: cause(places), accountEvents: cause(events), transfers: cause(moves) });
+        const pl = typeof places === "string" ? [] : places;
+        const ae = typeof events === "string" ? [] : events;
+        const tr = typeof moves === "string" ? [] : moves;
         setTransactions(tx);
         setLogins(lg);
         setPlaces(pl);
@@ -266,21 +266,22 @@ export default function App() {
           const b = unionBounds({ min: caseMin, max: caseMax }, genericBoundsRef.current);
           if (b) {
             caseBoundsRef.current = b;
-            setBounds(b.min, b.max);
+            // These rows can land after the generic kinds, on a bar a person has already used.
+            widenBounds(b.min, b.max, !bootFocusedRef.current);
           }
         }
       })
       .catch((err: Error) => {
-        if (!cancelled) setLoadError(err.message);
+        if (!cancelled) setFailed({ case: err.message });
       });
     return () => {
       cancelled = true;
     };
-  }, [setBounds, hasManifestFocal]);
+  }, [widenBounds, hasManifestFocal]);
 
-  // Generic kinds carry timestamps too: widen the bounds to include them. They can land after the case
-  // rows, so a playhead the opening focus or the visitor has placed stays put (widenBounds); only a
-  // playhead no one has placed, still at the end of what had arrived, goes to the new end (setBounds).
+  // Generic kinds carry timestamps too: widen the bounds to include them. Either read can be the later
+  // one, so both widen: what the opening or a person has placed stays put, and only a playhead at the
+  // end of what had arrived, with the opening not yet fired, goes on to the new end.
   useEffect(() => {
     const gb = entityBounds(genericList);
     if (!gb) return;
@@ -288,10 +289,8 @@ export default function App() {
     const b = unionBounds(caseBoundsRef.current, gb);
     if (!b) return;
     caseBoundsRef.current = b;
-    const { playhead: at, maxTime: end } = usePlayhead.getState();
-    if (!bootFocusedRef.current && at === end) setBounds(b.min, b.max);
-    else widenBounds(b.min, b.max);
-  }, [genericList, setBounds, widenBounds]);
+    widenBounds(b.min, b.max, !bootFocusedRef.current);
+  }, [genericList, widenBounds]);
 
   // Register the FFR-seed renderers in the entity registry. Closure-at-
   // registration captures transactions/logins; the effect re-runs when
@@ -304,7 +303,6 @@ export default function App() {
         <AuthInspector
           tx={entity.fields as unknown as Transaction}
           transactions={transactions}
-          logins={logins}
         />
       ),
     });
@@ -313,7 +311,6 @@ export default function App() {
         <FraudInspector
           tx={entity.fields as unknown as Transaction}
           transactions={transactions}
-          logins={logins}
         />
       ),
     });
@@ -353,7 +350,7 @@ export default function App() {
     };
   }, [transactions, logins, transfers]);
 
-  // PivotContext for the matches table - behavioral kinds included so a
+  // PivotContext for Matches, the windows and the notes - behavioral kinds included so a
   // session_id match lists the whole kill chain. Always the whole case.
   const matchContext: Required<PivotContext> = useMemo(
     () => ({ transactions, logins, places, accountEvents, transfers, entities: genericList }),
@@ -467,13 +464,35 @@ export default function App() {
   }, [shownContext, matchContext, entitiesByKind, soloTransactions, soloLogins, soloAccountEvents, soloTransfers, soloEntities]);
   const paths = usePaths(soloByKind);
 
+  // The paths of the data, for the left list: first those of what the globe can draw now, then those of the
+  // whole story, so that a path a filter takes away can still be switched back on. None before the story is
+  // known, since a path's id names its story.
+  const scenarioId = useSchema((s) => s.scenarioId);
+  const pathKinds = useLayers((s) => s.pathKinds);
+  const setDataPaths = useDataPaths((s) => s.set);
+  useEffect(() => {
+    const of = (byKind: Record<string, Entity[]>) =>
+      scenarioId ? dataPaths(byKind, Object.keys(pathKinds), schemaNodes, scenarioId) : [];
+    setDataPaths(of(soloByKind), of(entitiesByKind));
+  }, [soloByKind, entitiesByKind, pathKinds, schemaNodes, scenarioId, setDataPaths]);
+
   // Feed the decision-data store with the playhead-gated decision list so the
-  // Inspector's DECISIONS pills render without prop-drilling. The store's own
+  // Inspector's RISK INDICATORS pills render without prop-drilling. The store's own
   // id-signature guard absorbs the per-frame playhead churn.
   const setReached = useDecisionData((s) => s.setReached);
+  const setAllDecisions = useDecisionData((s) => s.setAll);
+  useEffect(() => setAllDecisions(decisions), [decisions, setAllDecisions]);
   useEffect(() => {
     setReached(reachedDecisions(decisions, playhead, entitiesByKind));
   }, [decisions, playhead, entitiesByKind, setReached]);
+
+  // A record opened by a press that moves no time (a row of the list, a place) is a person's act too.
+  useEffect(
+    () => useSelection.subscribe((s, prev) => {
+      if (s.selected && s.selected !== prev.selected) usePlayhead.setState({ moved: true });
+    }),
+    [],
+  );
 
   // Open the case on its MARQUEE FINDING, not the trailing auth.
   // On load the playhead pins to maxTime, so the default entity is an ordinary
@@ -484,7 +503,8 @@ export default function App() {
   // is playhead-INDEPENDENT (evaluated at maxTime) - this effect is NOT a
   // playhead-tick reaction and deliberately omits `playhead` from its deps. The
   // latch fires it exactly ONCE (a scenario switch reloads App);
-  // after that a user scrub/click is never yanked back. NO-OP for a
+  // after that a user scrub/click is never yanked back. A person who moves the time or
+  // opens a record BEFORE it fires ends it for good (`moved`, playhead store). NO-OP for a
   // population pack: no reached finding => null, so we neither
   // navigate nor latch (a later data arrival can still focus). navigate() pauses
   // the playhead, already paused on boot, so the rAF driver is never fought.
@@ -493,6 +513,8 @@ export default function App() {
     if (maxTime <= minTime || (scenarioHome === undefined && !linkHoldsCamera)) return; // bounds or opening camera not known yet
     // A share link decides how the case first opens (hooks/useShareLink): stand down, latched.
     const linked = linkOpensCase(caseRows);
+    // A person got there first. Not latched: a playhead they left at the end still goes with it.
+    if (!linked && usePlayhead.getState().moved) return;
     // The rule decisions' finding first, as always. A pack that has none (its case is a manifest
     // decision node) opens on the record that decision names, but only once the rule read has
     // settled: before that an empty list means "not yet", and a pack with rules must not open early.
@@ -503,7 +525,9 @@ export default function App() {
     if (!focus && !linked) return; // population / no reached finding: do NOT latch, allow retry
     const opening = !!scenarioHome || linkHoldsCamera; // the map opened on a chosen camera
     bootFocusedRef.current = true;
-    if (focus) useNavigation.getState().navigate(focus, opening ? { pan: false } : undefined);
+    if (!focus) return;
+    useNavigation.getState().navigate(focus, opening ? { pan: false } : undefined);
+    usePlayhead.setState({ moved: false }); // the opening's own move is not a person's
   }, [decisions, decisionsLoaded, schemaNodes, entitiesByKind, caseRows, minTime, maxTime, scenarioHome]);
 
   return (
@@ -513,32 +537,20 @@ export default function App() {
       <StalenessBanner />
       {/* G3: visually-hidden aria-live region; announces session-thread transitions to SR. */}
       <SrAnnouncer />
-      {/* Deep-space backdrop - sits BEHIND the transparent globe canvas (earlier in
-          DOM, no z-index, so it paints under GlobeMap's canvas). MapLibre leaves the
-          off-globe region transparent under globe projection (verified by probe
-          2026-06-18: sky-color is inert under globe, #5230), so this shows ONLY
-          through the void around the sphere - the globe sphere is its own mask. Dark
-          in BOTH themes (space does not change with the UI theme); kills the
-          light-mode white void. Pure CSS, so the destructive setStyle theme swap
-          never wipes it (unlike maplibre layers). */}
+      {/* The ground behind the transparent globe canvas (earlier in DOM, no z-index, so it
+          paints under GlobeMap's canvas). MapLibre leaves the off-globe region transparent
+          under globe projection (its sky colour does nothing there), so this shows ONLY
+          around the sphere. Pure CSS, so the setStyle theme swap never wipes it. */}
       <div aria-hidden="true" className="globe-space absolute inset-0 pointer-events-none" />
       <RecoveringGlobeMap
         transactions={visibleTransactions}
         logins={visibleLogins}
         places={places}
         genericEntities={visibleGenericEntities}
+        ruleDecisions={decisions}
         paths={paths}
         onMapReady={setMapInstance}
         scenarioHome={scenarioHome}
-      />
-
-      {/* Ground atmosphere - near-invisible grain + low radial vignette so the
-          black ground reads as depth, not a flat fill. Sits above the globe
-          canvas (z-[1]) and below all HUD chrome (z-10+); pointer-events-none
-          so it never intercepts a map drag. (Design-elevation brief § 1.) */}
-      <div
-        aria-hidden="true"
-        className="ground-atmosphere absolute inset-0 z-[1] pointer-events-none"
       />
 
       {/* Top-left: identity + case header. The scenario line is live (select + reload).
@@ -561,23 +573,15 @@ export default function App() {
         radius="md"
         className="relative col-start-1 row-start-1 z-30 min-w-0 max-w-full justify-self-start pointer-events-auto px-3 py-2"
       >
-        {/* The name line: its label is cut with an ellipsis when the card gives way, and the
-            tooltip holds the whole name. (It was pointer-events-none, which sent a hover to the
-            card behind it; the card takes the pointer anyway, so the map loses nothing.) */}
-        <div className="flex items-baseline gap-2" {...tip(["Fraud Forensic Replay"])}>
-          <span
-            className="text-[12px] font-extrabold tracking-ultra font-display"
-            style={{ color: "var(--r1-on-panel)" }}
-          >
-            FFR
-          </span>
+        {/* The name line: its label is cut with an ellipsis when the card gives way. */}
+        <div className="flex">
           <Eyebrow tone="muted" className="min-w-0 truncate">Fraud Forensic Replay</Eyebrow>
         </div>
         <div className="mt-1">
           <ScenarioSwitcher
             onError={() => setScenarioHome(null)}
             onActive={(s) => {
-              useSchema.getState().setActive(s.id, s.nodes, { rows: s.rows, fields: s.fields, lanes: s.lanes });
+              useSchema.getState().setActive(s.id, s.nodes, { rows: s.rows, fields: s.fields, lanes: s.lanes, matches: s.matches });
               useLayers.getState().seedPathKinds(s.nodes);
               setScenarioHome(s.home ?? null);
               setScenarioAnnotations(s.annotations ?? []);
@@ -589,14 +593,16 @@ export default function App() {
         </div>
       </Panel>
 
-      {/* The menu group: the Layers and Paths menus, the Notes menu, then the map shape button, the
+      {/* The menu group: the Layers menu, the Notes menu, then the map shape button, the
           reset button and the visual-settings gear, on one flex row, the second column of the top
           row. The map controls sit in the bar, so nothing of theirs sits under the Inspector. */}
       <div className="top-row-menu relative col-start-2 row-start-1 z-40 flex items-stretch gap-2 pointer-events-auto">
         <MapMenus
-          transactions={transactions} logins={logins} places={places} transfers={transfers}
+          // A set that did not load goes in as null, so its row says so and counts nothing.
+          transactions={failed.case ? null : transactions} logins={failed.case ? null : logins}
+          places={failed.case || failed.places ? null : places} transfers={transfers}
           visibleTransactions={visibleTransactions} visibleLogins={visibleLogins}
-          loadError={loadError} genericByKind={genericByKind} soloEntities={soloEntities}
+          genericByKind={genericByKind} soloEntities={soloEntities}
         />
         <NotesMenu lookup={noteLookup} />
         <MapModeButton />
@@ -610,22 +616,15 @@ export default function App() {
       <Inspector />
 
       {/* No floating rule chrome: decisions
-          surface ONLY as Inspector DECISIONS pills -> the rule-mode breakout.
-          The technical trace is a floating RuleTraceWindow,
-          opened via usePivotStore.openTrace from the rule-mode breakout's
-          VIEW RULE DESCRIPTION link - no longer a fixed docked mount here. */}
+          surface ONLY as Inspector RISK INDICATORS pills -> the rule-mode breakout. */}
 
-      {/* Matches table - the one breakout surface: field mode (×N badges) and
-          rule mode (DecisionPill → brief card + matched events). */}
-      <MatchesTable context={matchContext} decisions={decisions} />
-
-      {/* Evidence Workspace: docked chronological rail + floating
-          glance/pinned/flagged windows. Mounted AFTER MatchesTable so floating
-          evidence paints over the docked breakout at equal z (see the layer's
-          z-authority note). */}
-      <NarrativeLog />
-      <PivotWindowsLayer map={mapInstance} decisions={decisions} context={matchContext} />
+      {/* Evidence Workspace: the left list, where an open Matches stands too, and the floating
+          glance/pinned/flagged windows. */}
+      <NarrativeLog lookup={noteLookup} />
+      <PivotWindowsLayer map={mapInstance} context={matchContext} />
       <NoteGlobeLayer map={mapInstance} lookup={noteLookup} />
+      <TagMenu lookup={noteLookup} map={mapInstance} />
+      <CrowdFan map={mapInstance} lookup={noteLookup} />
 
       {/* Bottom stack extracted to CaseBottomStack; App keeps the observer
           that publishes --bottom-stack-h. */}
@@ -640,7 +639,14 @@ export default function App() {
         annotations={scenarioAnnotations}
       />
 
-      <DataErrors errors={[loadError, decisionsError]} />
+      <DataErrors
+        failed={{
+          "Scenario data": loadError,
+          Transfers: failed.transfers ?? null,
+          "Account events": failed.accountEvents ?? null,
+          "Risk indicators": decisionsError,
+        }}
+      />
       {/* The one tooltip layer, for the whole screen (position: fixed, so its place here changes nothing). */}
       <TipLayer />
     </div>

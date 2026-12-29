@@ -1,11 +1,11 @@
 /**
- * What the badge layers draw: each reached decision at its own place, each linked (decision,
+ * What the badge layers draw: each standing decision at its own place, each linked (decision,
  * record) pair at the record's place (lit), and a flag on each event a reached rule decision queued
  * until a reached decision works that event. Pure; the layers add screen positions and pile the result.
  */
 import { linkedBadges } from "../../lib/linked-decisions";
-import type { DecisionView } from "../../lib/verdicts";
-import { formatHoustonDateTime } from "../../lib/houston-day";
+import { standingDecisions, type DecisionView } from "../../lib/verdicts";
+import { stamp as stampWords } from "../../lib/time-words";
 import type { Pile, PileItem } from "../../lib/verdict-piles";
 import type { Entity } from "../../lib/entity";
 import type { Decision } from "../../lib/decisions";
@@ -28,13 +28,15 @@ export function lastCrossing(entities: readonly Entity[], playhead: number): num
   return step;
 }
 
-/** `decisions` draw capsules and links; `working` are the decisions whose reached members clear the
- *  flags of the events they worked, hidden ones included. */
+/** `decisions` draw capsules and links; `working` is every decision, hidden ones included. It says
+ *  which decisions stand, so that hiding a later one does not bring back the one it replaced, and its
+ *  reached members clear the flags of the events they worked. */
 export function badgeSources(
   decisions: readonly DecisionView[], working: readonly DecisionView[], queued: readonly Decision[],
   selected: Entity | null, entities: readonly Entity[], at: number,
 ): BadgeSource[] {
-  const reached = decisions.filter((d) => d.at <= at);
+  const standing = new Set(standingDecisions(working, at).map((d) => d.id));
+  const reached = decisions.filter((d) => standing.has(d.id));
   const links = selected
     ? linkedBadges(selected, selected.displayMetadata.pivotableFields, entities, reached, at)
     : [];
@@ -62,7 +64,7 @@ export function badgeSources(
 const nodeOf = (e: Entity, nodes: readonly ScenarioNode[]) => nodes.find((n) => n.kind === e.kind);
 
 /** The accessible name of a badge: what it is and what activating it opens. */
-export function badgeName(pile: Pile, nodes: readonly ScenarioNode[]): string {
+export function badgeName(pile: Pile, nodes: readonly ScenarioNode[], stamp: (value: string) => string = stampWords): string {
   if (pile.members.length > 1) {
     return `${pile.segments.map((s) => `${s.count} ${s.word}`).join(", ")} at this place. Open the list.`;
   }
@@ -71,7 +73,7 @@ export function badgeName(pile: Pile, nodes: readonly ScenarioNode[]): string {
   const node = nodeOf(m.entity, nodes);
   const target = node?.decision ? String(m.entity.fields[node.decision.target] ?? "") : m.entity.displayMetadata.primaryLabel;
   const raw = node?.timestamp ? String(m.entity.fields[node.timestamp] ?? "") : "";
-  return `${m.word} decision for ${target}, decided ${formatHoustonDateTime(raw)}. Open notes.`;
+  return `${m.word} decision for ${target}, decided ${stamp(raw)}. Open notes.`;
 }
 
 export const pileLabel = (pile: Pile): string =>

@@ -12,7 +12,7 @@ import { usePivotStore } from "../../store/pivot";
 import { useNotesStore } from "../../store/notes";
 import { usePlayhead } from "../../store/playhead";
 import { useSchema } from "../../store/schema";
-import { when } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import { noteOpenedFrom } from "../../lib/window-focus";
 import { SAVE_TIP } from "../../lib/tooltip-words/notes";
 import type { ScenarioNode } from "../../lib/scenarios";
@@ -31,7 +31,7 @@ beforeEach(() => {
   usePivotStore.setState({ windows: [], nextZ: 20 });
   usePlayhead.setState({ playhead: NOTE_TIME, isPlaying: false });
   backing = fakeBacking();
-  useNotesStore.setState({ backing, scenario: SCENARIO, notes: [], customCategories: [], skipped: 0, error: null });
+  useNotesStore.setState({ backing, scenario: SCENARIO, notes: [], customCategories: [], error: null });
   useSchema.setState({ nodes: [] });
   opener = document.createElement("button");
   document.body.appendChild(opener);
@@ -48,13 +48,13 @@ function openDraft(link: { kind: string; id: string } | null, time = NOTE_TIME):
   return id;
 }
 function layer(context: PivotContext = CONTEXT) {
-  return render(<PivotWindowsLayer map={null} decisions={[]} context={context} />);
+  return render(<PivotWindowsLayer map={null} context={context} />);
 }
 const windows = () => usePivotStore.getState().windows;
 const noteWindow = (id: string) => windows().find((w) => w.id === id);
 const textbox = () => screen.getByRole("textbox", { name: "Note text" });
 const status = () => screen.getByRole("status");
-const saveButton = () => screen.getByRole("button", { name: "Save the note." });
+const saveButton = () => screen.getByRole("button", { name: "Save note" });
 async function paste(plain: string) {
   await act(async () => {
     fireEvent.paste(textbox(), { clipboardData: fakeClipboard(plain) });
@@ -79,7 +79,7 @@ describe.each<[string, { kind: string; id: string } | null]>([
     const id = openDraft(link);
     layer();
     await paste("Seen at the terminal.");
-    await press("Save the note.");
+    await press("Save note");
     const notes = useNotesStore.getState().notes;
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ link, time: NOTE_TIME, scenario: SCENARIO });
@@ -108,7 +108,7 @@ describe.each<[string, { kind: string; id: string } | null]>([
     layer();
     await paste(VISA);
     expect(status().textContent).toBe("The note has a number that looks like a card number. Remove it, then save.");
-    await press("Save the note.");
+    await press("Save note");
     expect(JSON.stringify(useNotesStore.getState().notes)).not.toContain(VISA);
     expect(JSON.stringify([...backing.rows.values()])).not.toContain(VISA);
   });
@@ -118,11 +118,11 @@ describe.each<[string, { kind: string; id: string } | null]>([
     layer();
     useNotesStore.setState({ backing: { ...fakeBacking(), create: async () => { throw new Error("down"); } } });
     fireEvent.click(screen.getByRole("radio", { name: "Colour 2" }));
-    await press("Save the note.");
+    await press("Save note");
     expect(noteWindow(id)).toBeDefined();
     expect(useNotesStore.getState().notes).toEqual([]);
     expect(document.activeElement).not.toBe(opener);
-    expect(status().textContent).toBe("The backend did not answer. The note is not saved. Press Save to try again.");
+    expect(status().textContent).toBe("Not saved. Press Save to try again.");
   });
 
   it("a Save the store refuses (a reply that is no note) keeps the window and gives focus nowhere", async () => {
@@ -130,7 +130,7 @@ describe.each<[string, { kind: string; id: string } | null]>([
     layer();
     useNotesStore.setState({ backing: { ...fakeBacking(), create: async () => ({}) as never } });
     fireEvent.click(screen.getByRole("radio", { name: "Colour 2" }));
-    await press("Save the note.");
+    await press("Save note");
     expect(noteWindow(id)).toBeDefined();
     expect(useNotesStore.getState().notes).toEqual([]);
     expect(document.activeElement).not.toBe(opener);
@@ -148,8 +148,8 @@ describe("a link removed in the window before the first Save", () => {
   it("still closes the window and stores the note with no link", async () => {
     const id = openDraft(LINKED);
     layer();
-    fireEvent.click(screen.getByRole("button", { name: "Remove the link." }));
-    await press("Save the note.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+    await press("Save note");
     expect(useNotesStore.getState().notes[0].link).toBeNull();
     expect(noteWindow(id)).toBeUndefined();
   });
@@ -169,7 +169,7 @@ describe("a note that is not new keeps today's Save", () => {
     layer();
     expect(saveButton().getAttribute("data-tip")).toBe(SAVE_TIP.saved);
     fireEvent.click(screen.getByRole("radio", { name: "Colour 4" }));
-    await press("Save the note.");
+    await press("Save note");
     expect(noteWindow(id)).toBeDefined();
     expect(status().textContent).toBe("Saved.");
     expect(backing.rows.get(note.id)).toMatchObject({ colour: "r3" });
@@ -192,9 +192,9 @@ describe("Save's tooltip says what a press does", () => {
     const id = openDraft(null);
     layer();
     expect(saveButton().getAttribute("data-tip")).toBe(SAVE_TIP.draft);
-    await press("Save the note.");
+    await press("Save note");
     expect(noteWindow(id)).toBeUndefined();
-    expect(screen.queryByRole("button", { name: "Save the note." })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save note" })).toBeNull();
   });
 });
 
@@ -219,7 +219,7 @@ describe("the window's own closes hand focus back to the opener", () => {
 
   it("x then the question's Save stores the note, closes, and gives focus back", async () => {
     const id = await dirtyDraft(LINKED);
-    const group = screen.getByRole("group", { name: "This note has changes that are not saved." });
+    const group = screen.getByRole("group", { name: "Save the changes?" });
     await act(async () => {
       fireEvent.click(within(group).getByRole("button", { name: "Save" }));
     });
@@ -238,7 +238,7 @@ describe("the window's own closes hand focus back to the opener", () => {
 
   it("the question's Save of a note with no record stores it, closes, and gives focus back", async () => {
     const id = await dirtyDraft(null);
-    const group = screen.getByRole("group", { name: "This note has changes that are not saved." });
+    const group = screen.getByRole("group", { name: "Save the changes?" });
     await act(async () => {
       fireEvent.click(within(group).getByRole("button", { name: "Save" }));
     });
@@ -250,7 +250,7 @@ describe("the window's own closes hand focus back to the opener", () => {
   it("the question's Save, refused by the backend, keeps the window and gives focus nowhere", async () => {
     const id = await dirtyDraft(null);
     useNotesStore.setState({ backing: { ...fakeBacking(), create: async () => { throw new Error("down"); } } });
-    const group = screen.getByRole("group", { name: "This note has changes that are not saved." });
+    const group = screen.getByRole("group", { name: "Save the changes?" });
     await act(async () => {
       fireEvent.click(within(group).getByRole("button", { name: "Save" }));
     });
@@ -267,7 +267,7 @@ describe("the window's own closes hand focus back to the opener", () => {
       noteOpenedFrom(id, opener);
     });
     layer();
-    await press("Delete the note.");
+    await press("Delete note");
     await press("Delete");
     expect(noteWindow(id)).toBeUndefined();
     expect(document.activeElement).toBe(opener);
@@ -286,14 +286,14 @@ describe("a new window", () => {
     openDraft(LINKED, later);
     layer();
     expect(usePlayhead.getState().playhead).toBe(NOTE_TIME);
-    expect(screen.getByRole("dialog", { name: `Note, ${when(later)}` })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: `Note, ${moment(later)}` })).toBeTruthy();
   });
 
-  it("keeps the two card lines under the text", () => {
+  it("keeps the card lines in the text's tooltip, not on the screen", () => {
     openDraft(LINKED);
     layer();
-    expect(screen.getByText("Do not type card data.")).toBeTruthy();
-    expect(screen.getByText("The editor refuses card numbers only.")).toBeTruthy();
+    expect(screen.queryByText("Do not type card data.")).toBeNull();
+    expect(textbox().closest("[data-tip-beside]")!.getAttribute("data-tip")).toContain("Do not type card data.");
   });
 });
 

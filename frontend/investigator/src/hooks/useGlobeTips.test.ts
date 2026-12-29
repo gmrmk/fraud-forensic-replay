@@ -115,7 +115,7 @@ describe("installGlobeTips", () => {
     const f = fakeMap(LAYERS, [{ id: "a" }, { id: "b" }, { id: "u" }]);
     installGlobeTips(f.map, read);
     f.emit("mousemove");
-    expect(spy.mock.calls[0][1]).toEqual(["3 marks at this place", "Console sign-in 2", "Token usage 1 · 5 USD in all"]);
+    expect(spy.mock.calls[0][1]).toEqual(["3 marks at this place", "Console sign-in 2", "Token usage 1, 5 USD in all"]);
     expect(spy.mock.calls[0][2]).toBeNull();
   });
 

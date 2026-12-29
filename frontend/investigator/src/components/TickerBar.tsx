@@ -1,10 +1,22 @@
 /**
- * TickerBar - horizontal 36px strip above the Timeline. Shows ONE
+ * TickerBar - horizontal strip above the Timeline. Shows ONE
  * event at a time, derived from the playhead position. Click body
  * to fire navigate(); arrow buttons step events.
  *
+ * A story with decisions has a second list: the two counts between the arrows say which one they
+ * walk. With the decisions lit the line is DecisionLine and the strip may stand taller.
+ * The current decision is the last one the playhead has passed, so the playhead stays the only
+ * state: which list is lit is kept here and not saved.
+ *
+ * While a path is shown there is a third count, its stops, and the arrows can walk those in the
+ * path's own order. The line is then the event line of the stop, built from the record itself: a
+ * record that draws as a bar is not among the items, and a solo leaves records out of them.
+ *
+ * While Matches is open the matches stand in the place of the events, the arrows walk them in time
+ * order, and the path rests. Their line is built from the record too.
+ *
  * Schema-driven: consumes TickerItem[] from the stream layer
- * (lib/ticker-stream). Row content (palette dot, kind label, primary,
+ * (lib/ticker-stream). Row content (kind label, primary,
  * secondary) renders from the manifest node carried on each item,
  * never from hardcoded per-kind switches. A new scenario kind renders
  * free once its manifest node declares label/palette/primary/secondary.
@@ -15,13 +27,9 @@
  * time for the seed kinds, and finds a manifest kind's loaded entity by
  * kind and id in the pivot-data store.
  *
- * Instrument-B: the shell is a <Panel material="instrument"> (lit
- * gradient + edge-light + grain) instead of the flat `bg-panel-bg border` HUD
- * strip; the prev/next steppers are FocusButtons. The bar stays SQUARE
- * (rounded-none). Labels stay Mono (this dense readout is the "/Mono" branch;
- * the entity-colored kind label and dot keep their inline style). The
- * breathing-pulse recolors from the risk-ramp + alarm tokens (index.css), so
- * fraud survives all 6 color modes.
+ * The shell is a square <Panel material="instrument"> and the prev/next steppers are FocusButtons.
+ * The kind label takes its colour from the risk-ramp and alarm tokens (index.css), so fraud survives
+ * every color mode.
  *
  * Phase 5 (L): the load-bearing `absolute bottom-[119px] left-3 right-3` offset
  * is gone. The ticker now rides the unified bottom-stack flex container in
@@ -32,30 +40,84 @@
  * dropping the offset WITHOUT the flex parent (see DOCTRINE-CATCHES 2026-05-28);
  * the container is the replacement anchor, not a regression.
  */
-import { useMemo, type CSSProperties } from "react";
+import { useEffect, useMemo, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { usePlayhead } from "../store/playhead";
 import { useNavigation } from "../store/navigation";
 import { usePivotData } from "../store/pivot-data";
 import { useStoryInk } from "../store/kind-ink";
-import type { TickerItem } from "../lib/ticker-stream";
+import { useSchema } from "../store/schema";
+import { useShownDecisions } from "../hooks/useShownDecisions";
+import { useCaseLookup } from "../store/marks";
+import { useSelection } from "../store/selection";
+import { accountEventToEntity, selectedToEntity } from "../lib/adapters/ffr-seed";
+import { sentenceValue } from "../lib/plain-case";
+import { landingOf } from "../lib/boot-focus";
+import { goToStop } from "../lib/go-to-stop";
+import { currentIndex as matchAt, stepIndex, type MatchRow } from "../lib/match-set";
+import { recordKey } from "../lib/marks/types";
+import { stepsWords } from "../lib/tooltip-words/steps";
+import { buildTickerStream, type TickerItem } from "../lib/ticker-stream";
+import { toneOf } from "../lib/verdicts";
+import type { EntityMatch } from "../lib/matches";
+import { useMatches } from "../store/matches";
+import { litList, useStripCount, type StripList } from "../store/strip-count";
+import { useMatchSet } from "../store/match-set";
+import { useMoment } from "../hooks/useMoment";
+import { linkFromSelected } from "./notes/record-lookup";
+import { usePickedPath, useWalkPath } from "./paths/path-session";
 import { Panel, FocusButton } from "./ui";
+import { tip } from "./ui/Tip";
+import { DecisionLine } from "./DecisionLine";
+import { MoneyText } from "./MoneyText";
+import { TONE_STYLE } from "./verdict/tone-style";
 
 interface Props {
   items: TickerItem[];
 }
 
-// Built once: the ticker renders at every playhead tick, and an options object given to
-// `toLocaleTimeString` can build a new formatter on each call (T1, BACKLOG item 20).
-const TICKER_TIME = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/Chicago",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-});
+/** The strip's line in words: a stored code loses its underscores ("challenge_passed" is "Challenge
+ *  passed"). An id holds a digit after its underscore and stays. */
+const plain = (text: string): string =>
+  text
+    .replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (code) => code.replaceAll("_", " "))
+    .split(", ")
+    .map(sentenceValue)
+    .join(", ");
 
-function formatTickerTime(ms: number): string {
-  if (!ms) return "";
-  return TICKER_TIME.format(ms);
+/** What the line says of an item. A change to the account takes the words the Inspector and the adapter
+ *  use, and its second part goes when the first already says it ("Email changed"). */
+function lineWords(item: TickerItem): { primary: string; secondary: string } {
+  const primary = plain(
+    item.kind === "account_event" ? accountEventToEntity(item.raw as never).displayMetadata.primaryLabel : item.primary,
+  );
+  const secondary = plain(item.secondary);
+  return { primary, secondary: primary.toLowerCase().includes(secondary.toLowerCase()) ? "" : secondary };
+}
+
+/** "  4 of 1,230": the first number takes the width of the second, so a count keeps one width. */
+function countOf(at: number, of: number): string {
+  const [n, all] = [at.toLocaleString("en-US"), of.toLocaleString("en-US")];
+  const room = all.slice(0, Math.max(0, all.length - n.length)).replace(/\d/g, "\u2007").replace(/,/g, "\u2008");
+  return `${room}${n} of ${all}`;
+}
+
+/** One of the counts. The lit one is the list the arrows walk. */
+function Count({ id, label, count, lit, words, onPick }: {
+  id: string; label: string; count: string; lit: boolean; words: string[]; onPick: () => void;
+}) {
+  return (
+    <FocusButton
+      data-testid={id}
+      aria-pressed={lit}
+      onClick={onPick}
+      {...tip(words)}
+      className="group flex items-center gap-2 px-3 border-l border-panel-border font-mono text-[9px] tracking-widest whitespace-nowrap hover:bg-accent/5 aria-pressed:shadow-[inset_0_-2px_0_0_var(--r1-on-panel)]"
+    >
+      <span className="uppercase text-[color:var(--ticker-status-on-panel)] group-aria-pressed:text-text">{label}</span>{" "}
+      <span className="tabular-nums text-[color:var(--ticker-status-on-panel)] group-aria-pressed:text-text">{count}</span>
+    </FocusButton>
+  );
 }
 
 export function TickerBar({ items }: Props) {
@@ -63,6 +125,30 @@ export function TickerBar({ items }: Props) {
   const isPlaying = usePlayhead((s) => s.isPlaying);
   const navigate = useNavigation((s) => s.navigate);
   const ink = useStoryInk();
+  const clock = useMoment();
+  const { decisions } = useShownDecisions();
+  const nodes = useSchema((s) => s.nodes);
+  const decisionLabel = nodes.find((n) => n.decision)?.label ?? "";
+  const open = useMatches((s) => s.active);
+  const matches = useMatchSet();
+  const walked = useWalkPath();
+  const path = open ? null : walked;
+  const pickedPath = usePickedPath();
+  const lookup = useCaseLookup();
+  const selected = useSelection((s) => s.selected);
+  const under = open ?? pickedPath?.id ?? null;
+  const pressed = useStripCount();
+  const pick = (list: StripList) => pressed.pick(list, under);
+  const list = litList(pressed, under);
+  // What was pressed under something that is closed since is forgotten, so the next opening lights its own count again.
+  const stale = pressed.under !== null && pressed.under !== under;
+  useEffect(() => {
+    if (stale) useStripCount.getState().pick("events", null);
+  }, [stale]);
+  // A list that is not there cannot be walked: with its decisions or its path gone, the arrows walk
+  // the first one, which is the matches while there are any.
+  const walking =
+    (list === "decisions" && decisions.length > 0) || (list === "stops" && path !== null) ? list : matches ? "matches" : "events";
 
   // Parse each item's ISO ts once and sort chronologically; the playhead
   // comparison below needs Unix ms either way.
@@ -83,20 +169,80 @@ export function TickerBar({ items }: Props) {
     return idx;
   }, [sorted, playhead]);
 
-  if (sorted.length === 0 || currentIndex < 0) return null;
+  // With another list lit, or a path picked, the strip stays where no event has been reached (a solo can do that).
+  if (walking === "events" && !pickedPath && (sorted.length === 0 || currentIndex < 0)) return null;
 
-  const current = sorted[currentIndex];
+  // The stop the path stands at, as its place in the path, or -1: the selected stop while the clock stands on
+  // it, else the last in the path's own order that has happened, which also holds where a path goes back in time.
+  const stops = path?.stops.map(lookup) ?? [];
+  const happened = (i: number) => {
+    const time = stops[i]?.time;
+    return time != null && time <= playhead;
+  };
+  const link = linkFromSelected(selected);
+  const chosen = path?.stops.findIndex((r, i) => link !== null && recordKey(r) === recordKey(link) && stops[i]?.time === playhead) ?? -1;
+  const stopIndex = chosen >= 0 ? chosen : stops.findLastIndex((_, i) => happened(i));
 
-  // The dot + kind label recolor via the mode-aware --kind-token (set per kind
-  // in index.css, inherited from the .event.kind-X row). The manifest palette
-  // rides along as --kind-fallback so a kind without a .kind-X rule still shows
-  // its declared color (the schema-agnostic guarantee in the header). Same
-  // value for both, so one style object serves the dot and the label. A story's own kind reads its
-  // colour for the live theme and mode; the declared palette is what stays where the resolver has
-  // no entry (a kind that has a slot, which the .kind-X rule colours anyway).
-  const kindStyle: CSSProperties = {};
-  (kindStyle as Record<string, string>)["--kind-fallback"] =
-    ink.get(current.item.node.kind)?.mark ?? current.item.node.palette;
+  /** The next stop that way which is in the data and has a time. */
+  function stepStop(by: -1 | 1) {
+    for (let i = stopIndex + by; i >= 0 && i < stops.length; i += by) {
+      const info = stops[i];
+      if (info && info.time !== null) return goToStop(info);
+    }
+  }
+
+  const matchIndex = matches ? matchAt(matches, link && recordKey(link), playhead) : -1;
+
+  /** A record of the case turns the globe to it at the zoom it has. A row of another card is not in the
+   *  case, so it opens as a press on its row in the list does. */
+  function goToRow(row: MatchRow) {
+    const info = lookup(row.record);
+    if (info) goToStop(info);
+    else navigate(row.match);
+  }
+
+  function stepMatch(turn: -1 | 1) {
+    const to = matches ? stepIndex(matches, matchIndex, turn) : null;
+    if (to !== null) goToRow(matches!.rows[to]);
+  }
+
+  /** A record's own event line, built from the record itself. */
+  const itemOf = (match: EntityMatch): TickerItem | undefined => {
+    const { kind, fields } = selectedToEntity(match);
+    // A record without a time, such as a key or an organisation, is no item of the stream, so its node
+    // is given a stand-in time field; the line then shows no time.
+    return buildTickerStream({ [kind]: [fields] }, nodes.map((n) => ({ ...n, timestamp: n.timestamp ?? "id" })))[0];
+  };
+
+  // The line: the match's or the stop's own while that list is lit and one has been reached, else the events'.
+  const stop = walking === "stops" ? stops[stopIndex] : undefined;
+  let current: { item: TickerItem; ms: number } | undefined = sorted[currentIndex];
+  /** Set when the line is a match's or a stop's, so a press on the line goes where the line speaks of. */
+  let lineGo: (() => void) | undefined;
+  if (walking === "matches") {
+    const row = matches!.rows[matchIndex];
+    const item = row && itemOf(row.match);
+    // Before the first match there is no record to speak of.
+    current = item && { item, ms: row.time };
+    lineGo = row && (() => goToRow(row));
+  } else if (stop && stop.time !== null) {
+    const item = itemOf(stop.match);
+    if (item) {
+      current = { item, ms: stop.time };
+      lineGo = () => goToStop(stop);
+    }
+  }
+
+  // The row's colour, which its label is written in and which it is tinted with under the pointer. index.css sets it
+  // for the kinds it knows; a story's own kind brings its colour for the live scheme, else the one its manifest declares.
+  const kindInk = current ? ink.get(current.item.node.kind) : undefined;
+  // A decision has the colour of its answer.
+  const answer = current?.item.node.decision?.status;
+  const kindStyle = {
+    "--kind-fallback": kindInk?.mark ?? current?.item.node.palette,
+    "--kind-label": answer ? TONE_STYLE[toneOf(current!.item.raw[answer])].text : kindInk?.text,
+    "--tint": "var(--kind-label, var(--kind-token, var(--kind-fallback)))",
+  } as CSSProperties;
 
   // Bridge: pair item.kind with item.raw to rehydrate the EntityMatch.
   // The stream layer passes raw rows through intact, so the cast
@@ -119,8 +265,9 @@ export function TickerBar({ items }: Props) {
   }
 
   function stepBy(delta: number) {
-    const newIdx = Math.max(0, Math.min(sorted.length - 1, currentIndex + delta));
-    if (newIdx !== currentIndex) {
+    const newIdx = currentIndex + delta;
+    // Before the first event there is none to step back to.
+    if (newIdx >= 0 && newIdx < sorted.length) {
       // Spec § 3: arrow buttons step the playhead. navigate() seeks the
       // playhead to the entity timestamp itself (refactor 2026-05-28),
       // so every snap-to-node surface gets temporal sync for free.
@@ -128,59 +275,134 @@ export function TickerBar({ items }: Props) {
     }
   }
 
+  /** The last decision made at or before `ms`, or -1: of two at one moment the later, which the line shows. */
+  function lastDecisionBy(ms: number) {
+    let idx = -1;
+    for (let i = 0; i < decisions.length && decisions[i].at <= ms; i++) idx = i;
+    return idx;
+  }
+  const decisionIndex = lastDecisionBy(playhead);
+
+  // A step (press false) selects the decision's record and turns the globe to the decision's place. A
+  // press on the line (press true) is the press that record gets anywhere else.
+  function land(to: number, press: boolean) {
+    const d = decisions[to];
+    if (!d) return;
+    const match = landingOf(d, useSchema.getState().nodes, usePivotData.getState());
+    if (match) navigate(match, { pan: press });
+    else usePlayhead.getState().pause();
+    if (!press && d.entity.coords) useNavigation.getState().panTo(d.entity.coords);
+    // Last: navigate() sets the clock to the record, which is older than its decision.
+    usePlayhead.getState().setPlayhead(d.at);
+  }
+
+  function stepNext() {
+    const after = decisions[decisionIndex + 1];
+    if (after) land(lastDecisionBy(after.at), false);
+  }
+
+  function stepPrevious() {
+    const here = decisions[decisionIndex];
+    if (here) land(lastDecisionBy(here.at - 1), false);
+  }
+
+  const eventCount = countOf(currentIndex + 1, sorted.length);
+
+  const stepper = (to: -1 | 1) => {
+    const word = to < 0 ? "Previous" : "Next";
+    const one = walking === "matches" ? "match" : walking.slice(0, -1);
+    const Icon = to < 0 ? ChevronLeft : ChevronRight;
+    return (
+      <FocusButton
+        variant="icon"
+        aria-label={`${word} ${one}`}
+        {...tip([`${word} ${one}`])}
+        onClick={() =>
+          walking === "events" ? stepBy(to) : walking === "matches" ? stepMatch(to) : walking === "stops" ? stepStop(to) : to < 0 ? stepPrevious() : stepNext()
+        }
+        className={`w-9 text-muted hover:bg-accent/10 hover:text-accent ${to < 0 ? "border-r" : "border-l"} border-panel-border font-mono text-sm`}
+      >
+        <Icon size={18} aria-hidden="true" />
+      </FocusButton>
+    );
+  };
+
+  /** One width for both words, so the line keeps its width and its height: six letters, six times the tracking of tracking-widest, the padding and the border. */
+  const status = (
+    <span className="now-label self-stretch w-[calc(6ch_+_1.08em_+_1.5rem_+_1px)] px-3 font-mono text-[9px] uppercase tracking-widest border-r border-panel-border flex items-center">
+      {isPlaying ? "NOW" : "PAUSED"}
+    </span>
+  );
+
+  const words = current ? lineWords(current.item) : null;
+  const line = walking === "decisions" ? (
+    <DecisionLine decisions={decisions} index={decisionIndex} onPress={() => land(decisionIndex, true)} />
+  ) : !current || !words ? (
+    // No stop and no event yet: the space stays, so the counts and the arrows do not move.
+    <div className="flex-1 min-w-0" />
+  ) : (
+    <div
+      data-testid="ticker-event"
+      onClick={() => (lineGo ? lineGo() : navigateItem(current.item))}
+      data-tint
+      style={kindStyle}
+      className={`event kind-${current.item.kind} flex-1 min-w-0 flex items-center gap-3 px-4 cursor-pointer overflow-hidden hover:bg-accent/5`}
+    >
+      <span
+        className="ticker-kind-label font-mono text-[10px] uppercase tracking-widest flex-shrink-0"
+      >
+        {current.item.node.label}
+      </span>
+      {current.ms !== 0 && (
+        <span className="font-mono text-[9px] text-[color:var(--ticker-status-on-panel)] tracking-widest flex-shrink-0">
+          {clock(current.ms)}
+        </span>
+      )}
+      <span className="font-mono text-[11px] text-text flex-shrink-0">
+        <MoneyText text={words.primary} row={current.item.raw} />
+      </span>
+      <span className="font-mono text-[9px] text-muted tracking-widest flex-1 min-w-0 truncate">
+        {words.secondary}
+      </span>
+    </div>
+  );
+
+  const counts =
+    decisions.length > 0 || path || matches ? (
+      <div role="group" aria-label="What the arrows step through" className="flex flex-shrink-0">
+        {matches ? (
+          <Count id="count-matches" label="Match" count={countOf(matchIndex + 1, matches.rows.length)} lit={walking === "matches"} words={stepsWords("matches")} onPick={() => pick("events")} />
+        ) : (
+          <Count id="count-events" label="Event" count={eventCount} lit={walking === "events"} words={stepsWords("events")} onPick={() => pick("events")} />
+        )}
+        {decisions.length > 0 && (
+          <Count
+            id="count-decisions"
+            label={decisionLabel}
+            count={countOf(decisionIndex + 1, decisions.length)}
+            lit={walking === "decisions"}
+            words={stepsWords("decisions")}
+            onPick={() => pick("decisions")}
+          />
+        )}
+        {path && (
+          <Count id="count-stops" label="Stop" count={countOf(stopIndex + 1, stops.length)} lit={walking === "stops"} words={stepsWords("stops")} onPick={() => pick("stops")} />
+        )}
+      </div>
+    ) : (
+      <span className="flex-shrink-0 whitespace-nowrap px-2 text-[10px] font-semibold tabular-nums text-text">Event {eventCount}</span>
+    );
+
   return (
     <Panel
       material="instrument"
-      className={`ticker z-10 flex items-stretch h-9 rounded-none${!isPlaying ? " paused" : ""}`}
+      className={`ticker z-10 flex items-stretch ${walking === "decisions" ? "min-h-9" : "h-9"} rounded-none${!isPlaying ? " paused" : ""}`}
     >
-      <FocusButton
-        variant="icon"
-        title="Previous event"
-        onClick={() => stepBy(-1)}
-        className="w-9 text-muted hover:bg-accent/10 hover:text-accent border-r border-panel-border font-mono text-sm"
-      >
-        ←
-      </FocusButton>
-      <span className="now-label self-center px-3 font-mono text-[9px] uppercase tracking-widest border-r border-panel-border h-full flex items-center">
-        {isPlaying ? "NOW" : "PAUSED"}
-      </span>
-      <div
-        data-testid="ticker-event"
-        onClick={() => navigateItem(current.item)}
-        className={`event ticker-event-pulse kind-${current.item.kind} flex-1 min-w-0 flex items-center gap-3 px-4 cursor-pointer overflow-hidden hover:bg-accent/5`}
-      >
-        <span
-          data-testid="ticker-kind-dot"
-          className="ticker-kind-dot inline-block w-1.5 h-1.5 rounded-full flex-shrink-0"
-          style={kindStyle}
-        />
-        <span
-          className="ticker-kind-label font-mono text-[10px] tracking-widest flex-shrink-0"
-          style={kindStyle}
-        >
-          {current.item.node.label.toUpperCase()}
-        </span>
-        <span className="font-mono text-[9px] text-[color:var(--ticker-status-on-panel)] tracking-widest flex-shrink-0">
-          {formatTickerTime(current.ms)}
-        </span>
-        <span className="font-mono text-[11px] text-text flex-shrink-0">
-          {current.item.primary}
-        </span>
-        <span className="font-mono text-[9px] text-muted tracking-widest flex-1 min-w-0 truncate">
-          {current.item.secondary}
-        </span>
-        <span className="font-mono text-[9px] text-[color:var(--ticker-status-on-panel)] tracking-widest flex-shrink-0 pl-3 border-l border-panel-border">
-          {currentIndex + 1} / {sorted.length}
-        </span>
-      </div>
-      <FocusButton
-        variant="icon"
-        title="Next event"
-        onClick={() => stepBy(1)}
-        className="w-9 text-muted hover:bg-accent/10 hover:text-accent border-l border-panel-border font-mono text-sm"
-      >
-        →
-      </FocusButton>
+      {stepper(-1)}
+      {counts}
+      {stepper(1)}
+      {line}
+      {status}
     </Panel>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decisionOf, isOverlayNode, overlaysOf, statusAddsInformation } from "./verdicts";
+import { decisionOf, isOverlayNode, overlaysOf, standingDecisions, statusAddsInformation } from "./verdicts";
 import { manifestRowToEntity } from "./adapters/manifest-row";
 import { plainNode, verdictNode } from "./verdict-fixtures";
 
@@ -55,5 +55,37 @@ describe("statusAddsInformation", () => {
     ["BYPASS", "PASS", true],
   ])("word %j beside status %j adds information: %j", (word, status, adds) => {
     expect(statusAddsInformation(word, status)).toBe(adds);
+  });
+});
+
+describe("standingDecisions", () => {
+  const made = (id: string, at: number, events: string[]) =>
+    ({ ...decisionOf(dec(id, "FAIL", "ATO", "2026-06-09T09:40:00-05:00"), verdictNode)!, at, events });
+  const stands = (list: ReturnType<typeof made>[], at: number) => standingDecisions(list, at).map((d) => d.id);
+
+  it("a later decision on the same event replaces the earlier one", () => {
+    expect(stands([made("d1", 10, ["e1"]), made("d2", 20, ["e1"])], 30)).toEqual(["d2"]);
+    expect(stands([made("d2", 20, ["e1"]), made("d1", 10, ["e1"])], 30)).toEqual(["d2"]);
+  });
+
+  it("before the later one's moment the earlier one stands", () => {
+    expect(stands([made("d1", 10, ["e1"]), made("d2", 20, ["e1"])], 19)).toEqual(["d1"]);
+  });
+
+  it("a decision that names two events stands while it is the latest on one of them", () => {
+    const list = [made("d1", 10, ["e1", "e2"]), made("d2", 20, ["e1"]), made("d3", 30, ["e2"])];
+    expect(stands(list, 25)).toEqual(["d1", "d2"]);
+    expect(stands(list, 35)).toEqual(["d2", "d3"]);
+  });
+
+  it("a decision that names no event stands once it is reached", () => {
+    const list = [made("d1", 10, []), made("d2", 20, [])];
+    expect(stands(list, 9)).toEqual([]);
+    expect(stands(list, 30)).toEqual(["d1", "d2"]);
+  });
+
+  it("of two at one moment the later in the list stands", () => {
+    expect(stands([made("d1", 10, ["e1"]), made("d2", 10, ["e1"])], 10)).toEqual(["d2"]);
+    expect(stands([made("d2", 10, ["e1"]), made("d1", 10, ["e1"])], 10)).toEqual(["d1"]);
   });
 });

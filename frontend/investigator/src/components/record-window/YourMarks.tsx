@@ -1,8 +1,8 @@
 /**
  * Your marks: the block of the Notes menu (between "Add a note" and the notes) that lists the records
  * the investigator marked, pinned first, then by the record's time, a record with no time after those
- * with one, a record not in the data last. A row shows the lens, the disposition's glyph in its tone and
- * the pin, then the record's name; its second line holds the disposition word, the Fail category, the
+ * with one, a record not in the data last. A row shows the circle of a stop, the
+ * disposition's glyph in its tone and the pin, then the record's name; its second line holds the disposition word, the Fail category, the
  * note count and Pinned, whichever exist. A press selects the record (the playhead seeks and pauses, as
  * every navigate does) and opens the record's own window; a record with nothing to select (a place, or
  * one not in the data) opens its window alone.
@@ -17,20 +17,22 @@ import type { RecordLookup } from "../notes/record-lookup";
 import { DispositionGlyph, MARK_INK, MarkGlyph } from "../marks/glyphs";
 import { tip } from "../ui/Tip";
 import { popoutOpened } from "../../lib/window-focus";
+import { stopTint } from "../../lib/marks/disc";
 import type { YourMark } from "../../lib/marks/select";
 import { recordKey } from "../../lib/marks/types";
 import { HEADING, ROW_TIP } from "../../lib/tooltip-words/your-marks";
 import { openRecordWindow, useYourMarks } from "../../store/marks";
 import { useNavigation } from "../../store/navigation";
+import { usePivotStore } from "../../store/pivot";
 import { useSchema } from "../../store/schema";
-import { MID, markName, markParts } from "./your-marks";
-
-const ROW =
-  "flex h-[30px] w-full flex-col justify-center border border-panel-border-strong px-1.5 text-left hover:bg-text/10 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent";
+import { StopDisc } from "../paths/StopDisc";
+import { rowTint } from "../row-tint";
+import { MENU_ROW, markName, markParts } from "./your-marks";
 
 export function YourMarks({ lookup }: { lookup: RecordLookup }): ReactElement | null {
   const marks = useYourMarks(lookup);
   const nodes = useSchema((s) => s.nodes);
+  const windows = usePivotStore((s) => s.windows);
 
   if (marks.length === 0) return null;
 
@@ -51,11 +53,16 @@ export function YourMarks({ lookup }: { lookup: RecordLookup }): ReactElement | 
           const d = m.node?.disposition ?? "none";
           return (
             <li key={recordKey(m.record)}>
-              <button type="button" onClick={(e) => press(e, m)} {...tip([ROW_TIP, name, ...parts])} className={ROW}>
+              <button
+                type="button"
+                aria-current={windows.some((w) => w.kind === "record" && recordKey(w.record) === recordKey(m.record)) || undefined}
+                onClick={(e) => press(e, m)}
+                {...tip([ROW_TIP, name, ...parts])}
+                className={MENU_ROW}
+                {...rowTint(stopTint({ disposition: d, notes: m.notes }))}
+              >
                 <span className="flex items-center gap-1 font-mono text-[10px] leading-[13px] text-text">
-                  <span className="inline-flex shrink-0" style={{ color: MARK_INK }}>
-                    <MarkGlyph name="lens" />
-                  </span>
+                  <StopDisc n={null} facts={{ disposition: d, notes: m.notes }} size="list" />
                   {d !== "none" ? <DispositionGlyph disposition={d} /> : null}
                   {m.node?.pinned ? (
                     <span className="inline-flex shrink-0" style={{ color: MARK_INK }}>
@@ -65,7 +72,7 @@ export function YourMarks({ lookup }: { lookup: RecordLookup }): ReactElement | 
                   <span className="min-w-0 truncate">{name}</span>
                 </span>
                 {parts.length > 0 ? (
-                  <span className="truncate font-mono text-[9px] leading-[11px] text-muted">{parts.join(` ${MID} `)}</span>
+                  <span className="truncate font-mono text-[9px] leading-[11px] text-muted">{parts.join(", ")}</span>
                 ) : null}
               </button>
             </li>

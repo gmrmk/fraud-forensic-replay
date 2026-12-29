@@ -5,7 +5,9 @@
  * held exactly what the page holds now. The live app never asks: the backend holds them.
  *
  * Only the notes the store holds count. A draft is not a note, so an open draft neither makes the
- * page unsaved nor can it reach a file. A node row that is pinned false, "none", null and not settled
+ * page unsaved nor can it reach a file. One draft is asked about all the same: words in a record's own
+ * window that are not stored (`holdsWords`). That window has no Save button and stores by itself, so
+ * words it was refused would go without a word said. A node row that is pinned false, "none", null and not settled
  * (a pin pressed twice) is what a record with no row looks like, so it neither counts nor changes the
  * signature; a cleared row that was settled does count (the file holds it).
  */
@@ -66,16 +68,18 @@ export interface UnloadOptions {
   isStatic: boolean;
   getNotes: () => readonly Note[];
   getMarks: () => MarksLists;
+  /** A record's window holds words that are not stored. */
+  holdsWords?: () => boolean;
   /** Where the event is heard. The window, when none is given. */
   target?: EventTarget;
 }
 
 /** Asks the browser to confirm an unload while notes or marks are unsaved. Returns the function that stops it. */
-export function armUnloadPrompt({ isStatic, getNotes, getMarks, target }: UnloadOptions): () => void {
+export function armUnloadPrompt({ isStatic, getNotes, getMarks, holdsWords, target }: UnloadOptions): () => void {
   if (!isStatic) return () => undefined;
   const where: EventTarget = target ?? window;
   const onUnload = (e: Event): void => {
-    if (!hasUnsaved(getNotes(), getMarks())) return;
+    if (!holdsWords?.() && !hasUnsaved(getNotes(), getMarks())) return;
     e.preventDefault();
     // Older browsers read the question from returnValue. The text is the browser's own.
     (e as BeforeUnloadEvent).returnValue = "";

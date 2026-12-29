@@ -3,14 +3,17 @@
 // own bars. A dot here is the track's node drawn again on its row. As a copy it is out of the Tab
 // order and out of the screen reader's list, so every event keeps one button on the track; its
 // words are the original's, so a hover finds the same record. The words are built in a memo, once
-// for the record and the clock's form, never at a tick.
+// for the record and the clock's form, never at a tick. While something is open, a dot outside
+// its set is flat grey, has no ring and lies under the lit ones.
 import { useMemo, type ReactElement } from "react";
-import { sessionTickState } from "../../../lib/session-highlight";
 import { amount, nodeBrief, recordLines, span, type TimeForm } from "../../../lib/time-words";
 import { rowCutWords } from "../../../lib/tooltip-words/rows";
+import { refusedText } from "../../../lib/declined";
 import type { RowTick } from "../../../lib/row-ticks";
 import type { TrackBar, TrackSet } from "../../../lib/tracks";
 import type { TimelineProjector } from "../../../lib/timeline-projector";
+import { canonicalKind, recordKey } from "../../../lib/marks/types";
+import { openTagMenuFrom, tickOf } from "../../../store/tag-menu";
 import { tip } from "../../ui/Tip";
 
 export interface RowDotProps {
@@ -20,24 +23,23 @@ export interface RowDotProps {
   prominence: number;
   /** True for a copy of a node the track already draws. */
   mirror: boolean;
-  /** The kind's raw colour, for the glow. */
-  paint: (kind: string, alpha?: number | string) => string;
-  /** The kind's colour clamped for the panel, for the dot's core and its tooltip's mark. */
+  /** The kind's colour clamped for the panel, for the dot and its tooltip's mark. */
   onPanel: (kind: string) => string;
   kindFor: (kind: string) => string;
   /** The manifest's word for a kind. */
   kindLabel: (kind: string) => string;
-  selectedSessionId: string | null;
+  /** The record keys that stay lit; null when everything is. */
+  litKeys: ReadonlySet<string> | null;
   form: TimeForm;
   onActivate: (id: string) => void;
 }
 
 const RING = "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none";
 
-export function RowDot({ tick, left, prominence, mirror, paint, onPanel, kindFor, kindLabel, selectedSessionId, form, onActivate }: RowDotProps) {
+export function RowDot({ tick, left, prominence, mirror, onPanel, kindFor, kindLabel, litKeys, form, onActivate }: RowDotProps) {
   const kind = kindFor(tick.kind);
   const emphatic = kind === "fraud" || tick.newDevice || tick.blocked;
-  const sess = sessionTickState(tick.session, selectedSessionId);
+  const unlit = litKeys !== null && !litKeys.has(recordKey({ kind: tick.kind, id: tick.id }));
   const label = kindLabel(tick.kind);
   // The name is one imperative followed by values, as the track's nodes have it, and holds no ring word.
   // Rules met (the Simplified Technical English article): R2 R4 R5 R6 R7 R11, R8; R9 is not met, since
@@ -45,7 +47,7 @@ export function RowDot({ tick, left, prominence, mirror, paint, onPanel, kindFor
   const words = useMemo(() => {
     const brief = nodeBrief(tick.label, tick.t, form);
     return {
-      brief,
+      brief: tick.blocked ? nodeBrief(refusedText(tick.label, { status: "blocked" }), tick.t, form) : brief,
       name: `Jump to ${label}: ${brief}`,
       lines: recordLines(label, tick.label, tick.secondary, tick.t, tick.facts, form),
     };
@@ -55,17 +57,24 @@ export function RowDot({ tick, left, prominence, mirror, paint, onPanel, kindFor
       type="button"
       data-row-dot
       data-node-kind={tick.kind}
+      {...(unlit ? { "data-unlit": "" } : {})}
       {...(mirror ? { "aria-hidden": true, tabIndex: -1 } : { "aria-label": words.name })}
       {...tip(words.lines, onPanel(kind))}
       data-tip-node={words.brief}
       onMouseDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        // The right-click door: the menu for this record. A copy is out of the Tab order, so focus goes
+        // back to the track's own node for the record (null when the track draws none); an original is its own opener.
+        const record = { kind: canonicalKind(tick.kind), id: tick.id };
+        openTagMenuFrom(e, [record], "row", mirror ? tickOf(recordKey(record)) : undefined);
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onActivate(tick.id);
       }}
       // A node under the pointer or the focus rises above its neighbours. The stacking order is a
       // class, since an inline value would beat the hover and focus classes.
-      className="group absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer flex items-center justify-center outline-none focus-visible:ring-1 focus-visible:ring-signal z-[3] hover:z-10 focus-visible:z-10"
+      className={`group absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer flex items-center justify-center outline-none focus-visible:ring-1 focus-visible:ring-signal ${unlit ? "z-[2]" : "z-[3]"} hover:z-10 focus-visible:z-10`}
       style={{
         left: `${left}%`,
         top: "50%",
@@ -74,36 +83,29 @@ export function RowDot({ tick, left, prominence, mirror, paint, onPanel, kindFor
         background: "transparent",
         padding: 0,
         border: "none",
-        opacity: sess.dimmed ? 0.7 : 1,
-        filter: sess.dimmed ? "saturate(0.35)" : undefined,
       }}
     >
-      {sess.highlighted && (
+      {!unlit && tick.newDevice && (
         <span
           aria-hidden="true"
           className={RING}
-          style={{ width: 15 + prominence * 6, height: 15 + prominence * 6, border: "1.5px solid rgb(var(--r1-rgb) / 0.95)", boxShadow: "0 0 7px 1px rgb(var(--r1-rgb) / 0.75)" }}
+          style={{ width: 10 + prominence * 5, height: 10 + prominence * 5, border: "1px solid var(--alarm-on-panel)" }}
         />
       )}
-      {tick.newDevice && (
+      {!unlit && tick.challengeVar && !tick.newDevice && (
         <span
           aria-hidden="true"
           className={RING}
-          style={{ width: 10 + prominence * 5, height: 10 + prominence * 5, border: "1px solid var(--alarm-on-panel)", boxShadow: "0 0 4px rgb(var(--alarm-rgb) / 0.95)" }}
+          style={{ width: 8 + prominence * 4, height: 8 + prominence * 4, border: `1px solid var(--${tick.challengeVar}-on-panel)` }}
         />
       )}
-      {tick.challengeVar && !tick.newDevice && (
-        <span
-          aria-hidden="true"
-          className={RING}
-          style={{ width: 8 + prominence * 4, height: 8 + prominence * 4, border: `1px solid var(--${tick.challengeVar}-on-panel)`, boxShadow: `0 0 2px rgb(var(--${tick.challengeVar}-rgb) / 0.9)` }}
-        />
-      )}
-      {tick.blocked ? (
+      {unlit ? (
+        <span aria-hidden="true" className="block rounded-full" style={{ width: 3 + prominence * 4, height: 3 + prominence * 4, background: "var(--unlit)" }} />
+      ) : tick.blocked ? (
         <span
           aria-hidden="true"
           className="block rounded-full"
-          style={{ width: 5 + prominence * 3, height: 5 + prominence * 3, background: "transparent", border: "1.5px solid var(--alarm-on-panel)", boxShadow: "0 0 6px rgb(var(--alarm-rgb) / 0.9)" }}
+          style={{ width: 5 + prominence * 3, height: 5 + prominence * 3, background: "transparent", border: "1.5px solid var(--alarm-on-panel)" }}
         />
       ) : (
         <span
@@ -113,9 +115,6 @@ export function RowDot({ tick, left, prominence, mirror, paint, onPanel, kindFor
             width: (emphatic ? 4 : 3) + prominence * 4,
             height: (emphatic ? 4 : 3) + prominence * 4,
             background: onPanel(kind),
-            boxShadow: emphatic
-              ? `0 0 ${5 - prominence}px ${paint(kind, 0.9 + prominence * 0.1)}, 0 0 2px ${paint(kind)}`
-              : `0 0 ${4 - prominence}px ${paint(kind, 0.55 + prominence * 0.4)}`,
           }}
         />
       )}
@@ -160,7 +159,7 @@ export function RowBars({ bars, name, top, plotPx, set, project, fill, form }: R
         data-row-bar
         data-bar-t={bar.t}
         data-value={bar.value}
-        {...tip([set.barName, name, `${span(bar.t, set.step, form)} · ${amount(bar.value, set.barUnit)}`, cut ? rowCutWords(amount(top, set.barUnit)) : null], fill)}
+        {...tip([set.barName, name, `${span(bar.t, set.step, form)}, ${amount(bar.value, set.barUnit)}`, cut ? rowCutWords(amount(top, set.barUnit)) : null], fill)}
         style={{ position: "absolute", left: `${left}%`, width: `${width}%`, minWidth: 1, bottom: PLOT_EDGE_PX, height: plotPx, pointerEvents: "auto" }}
       >
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: h, backgroundColor: fill }} />

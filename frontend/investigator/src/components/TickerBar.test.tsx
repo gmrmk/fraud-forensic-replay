@@ -113,67 +113,57 @@ describe("TickerBar", () => {
     expect(container.querySelector('[data-testid="ticker-event"]')).toBeNull();
   });
 
-  it("merges both kinds time-ordered: the login row sits at 2 / 3 between the two auths", () => {
+  it("merges both kinds time-ordered: the login row sits at 2 of 3 between the two auths", () => {
     usePlayhead.setState({ playhead: MS_LOGIN });
     render(<TickerBar items={ITEMS} />);
     expect(screen.getByText(/Handset-Browser-A1F8/)).toBeInTheDocument();
-    expect(screen.getByText(/2\s*\/\s*3/)).toBeInTheDocument();
+    expect(screen.getByText(/2 of 3/)).toBeInTheDocument();
   });
 
   it("login row renders the manifest node label uppercase plus device_fp primary", () => {
     usePlayhead.setState({ playhead: MS_LOGIN });
     render(<TickerBar items={ITEMS} />);
-    expect(screen.getByText("LOGIN")).toBeInTheDocument();
+    expect(screen.getByText("Login")).toHaveClass("uppercase");
     expect(screen.getByText(/Handset-Browser-A1F8/)).toBeInTheDocument();
-    expect(screen.getByText(/success/)).toBeInTheDocument();
+    expect(screen.getByText(/Success/)).toBeInTheDocument();
   });
 
-  it("card row keeps the old ticker's full density: $amount · merchant / mcc · country", () => {
+  it("card row keeps the old ticker's full density: $amount at merchant / mcc, country", () => {
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     render(<TickerBar items={ITEMS} />);
-    expect(screen.getByText("AUTHORIZATION")).toBeInTheDocument();
-    expect(screen.getByText("$4.75 · Daily Grind")).toBeInTheDocument();
-    expect(screen.getByText("5812 · US")).toBeInTheDocument();
-  });
-
-  it("dot routes color through the mode-aware kind token, exposing the manifest palette as the fallback", () => {
-    // The dot no longer hard-codes the manifest hex inline (which
-    // was mode-blind - it stayed cyan/magenta/red in every CVD mode while the
-    // globe markers and the pulse recolored). It now carries .ticker-kind-dot
-    // and reads `background-color: var(--kind-token, var(--kind-fallback))`,
-    // where the parent .event.kind-X sets --kind-token to the per-mode slot
-    // token (rgb(var(--r2-rgb)) for login). The manifest palette survives as
-    // the inline --kind-fallback so an unknown kind still gets its declared
-    // color. The resolved per-mode pixel is an eyes concern; this pins wiring.
-    usePlayhead.setState({ playhead: MS_LOGIN });
-    const { container } = render(<TickerBar items={ITEMS} />);
-    const dot = container.querySelector(
-      '[data-testid="ticker-kind-dot"]',
-    ) as HTMLElement;
-    expect(dot).not.toBeNull();
-    expect(dot.className).toContain("ticker-kind-dot");
-    // The manifest node palette is still the source of the fallback color.
-    expect(dot.style.getPropertyValue("--kind-fallback")).toBe("#ff5ce8");
-    // No hard-coded inline background - the mode-aware CSS token governs.
-    expect(dot.style.backgroundColor).toBe("");
+    expect(screen.getByText("Authorization")).toHaveClass("uppercase");
+    expect(screen.getByText("$4.75 at Daily Grind")).toBeInTheDocument();
+    expect(screen.getByText("5812, US")).toBeInTheDocument();
   });
 
   it("fraud label routes color through the mode-aware kind token, manifest palette as fallback", () => {
     const fraudItems = buildTickerStream({ fraud: [FRAUD_ROW] }, [fraudNode]);
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     render(<TickerBar items={fraudItems} />);
-    const label = screen.getByText("FRAUD") as HTMLElement;
+    const label = screen.getByText("Fraud") as HTMLElement;
     expect(label.className).toContain("ticker-kind-label");
-    expect(label.style.getPropertyValue("--kind-fallback")).toBe("#ff3d2e");
+    expect(label).toHaveClass("uppercase");
+    expect(screen.getByTestId("ticker-event").style.getPropertyValue("--kind-fallback")).toBe("#ff3d2e");
     expect(label.style.color).toBe("");
   });
 
-  it("fraud row through the real manifest keeps the canonical density: $890.50 · Heskford Lekki / 5411 · NG", () => {
+  it("fraud row through the real manifest keeps the canonical density: $890.50 at Heskford Lekki / 5411, NG", () => {
     const fraudItems = buildTickerStream({ fraud: [FRAUD_ROW] }, [fraudNode]);
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     render(<TickerBar items={fraudItems} />);
-    expect(screen.getByText("$890.50 · Heskford Lekki")).toBeInTheDocument();
-    expect(screen.getByText("5411 · NG")).toBeInTheDocument();
+    expect(screen.getByText("$890.50 at Heskford Lekki")).toBeInTheDocument();
+    expect(screen.getByText("5411, NG")).toBeInTheDocument();
+  });
+
+  it("strikes a declined amount and says declined, and leaves an approved one unmarked", () => {
+    for (const code of ["05", "00"]) {
+      const items = buildTickerStream({ fraud: [{ ...FRAUD_ROW, auth_response_code: code }] }, [fraudNode]);
+      usePlayhead.setState({ playhead: MS_AUTH_1 });
+      const { container, unmount } = render(<TickerBar items={items} />);
+      expect(container.querySelector("s")?.textContent ?? null).toBe(code === "05" ? "$890.50" : null);
+      expect(container).toHaveTextContent(code === "05" ? "$890.50 declined at Heskford Lekki" : "$890.50 at Heskford Lekki");
+      unmount();
+    }
   });
 
   it("click event body fires useNavigation.navigate the same way as today for transactions", () => {
@@ -197,7 +187,7 @@ describe("TickerBar", () => {
   it("<- button steps to the previous event across kinds and rewinds the playhead", () => {
     usePlayhead.setState({ playhead: MS_LOGIN });
     render(<TickerBar items={ITEMS} />);
-    fireEvent.click(screen.getByTitle("Previous event"));
+    fireEvent.click(screen.getByRole("button", { name: "Previous event" }));
     expect(useNavigation.getState().pulseEntityId).toBe("t1");
     expect(usePlayhead.getState().playhead).toBe(MS_AUTH_1);
   });
@@ -205,7 +195,7 @@ describe("TickerBar", () => {
   it("-> button steps to the next event across kinds and advances the playhead", () => {
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     render(<TickerBar items={ITEMS} />);
-    fireEvent.click(screen.getByTitle("Next event"));
+    fireEvent.click(screen.getByRole("button", { name: "Next event" }));
     expect(useNavigation.getState().pulseEntityId).toBe("l1");
     expect(usePlayhead.getState().playhead).toBe(MS_LOGIN);
   });
@@ -213,7 +203,7 @@ describe("TickerBar", () => {
   it("-> at end is no-op for playhead (stays at last event)", () => {
     usePlayhead.setState({ playhead: MS_AUTH_2 + 1000 });
     render(<TickerBar items={ITEMS} />);
-    fireEvent.click(screen.getByTitle("Next event"));
+    fireEvent.click(screen.getByRole("button", { name: "Next event" }));
     expect(usePlayhead.getState().playhead).toBe(MS_AUTH_2 + 1000);
   });
 
@@ -240,7 +230,7 @@ describe("TickerBar", () => {
     expect(nowLabel?.textContent).toBe("NOW");
   });
 
-  it("TML-22: index.css has a .ticker.paused CSS rule (amber stripe gate)", () => {
+  it("TML-22: index.css has a .ticker.paused CSS rule (amber label gate)", () => {
     // The amber-state indicator requires a CSS rule - the .paused class on
     // the ticker shell must have at least one rule in index.css, otherwise
     // the class is applied but completely invisible (TML-22 root cause).
@@ -267,20 +257,19 @@ describe("TickerBar", () => {
     expect(ticker?.className).not.toContain("bottom-[119px]"); // the drift-prone magic offset is gone
   });
 
-  it("shell adopts the Instrument-B lit material with a grain overlay, not the flat HUD panel", () => {
-    // The hand-rolled `bg-panel-bg border-* border-panel-border` shell
-    // becomes a <Panel material="instrument"> (lit gradient + edge-light +
-    // grain). The flat fill is gone; the noise overlay is present. Positioning
-    // and the .ticker/.paused hooks survive via the className escape hatch
-    // (the absolute bottom-[119px] offset is load-bearing -- a prior session
-    // lost it and the ticker rendered hidden, see DOCTRINE-CATCHES 2026-05-28).
+  it("the shell is the app's panel, not a fill of its own", () => {
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     const { container } = render(<TickerBar items={ITEMS} />);
     const ticker = container.querySelector(".ticker") as HTMLElement;
-    expect(ticker).not.toBeNull();
     expect(ticker.className).toContain("instrument");
     expect(ticker.className).not.toContain("bg-panel-bg");
-    expect(ticker.querySelector(".grain")).not.toBeNull();
+  });
+
+  it("says what an arrow does in the app's tooltip and never in the browser's", () => {
+    usePlayhead.setState({ playhead: MS_LOGIN });
+    const { container } = render(<TickerBar items={ITEMS} />);
+    expect(screen.getByRole("button", { name: "Next event" }).getAttribute("data-tip")).toBe("Next event");
+    expect(container.querySelector("[title]")).toBeNull();
   });
 
   it("steppers are FocusButton icon controls (ui/ primitive), not bare buttons", () => {
@@ -289,34 +278,55 @@ describe("TickerBar", () => {
     // above still pass through it unchanged).
     usePlayhead.setState({ playhead: MS_LOGIN });
     render(<TickerBar items={ITEMS} />);
-    expect(screen.getByTitle("Previous event").className).toContain("fb-icon");
-    expect(screen.getByTitle("Next event").className).toContain("fb-icon");
+    expect(screen.getByRole("button", { name: "Previous event" }).className).toContain("fb-icon");
+    expect(screen.getByRole("button", { name: "Next event" }).className).toContain("fb-icon");
   });
 
-  it("applies kind-colored breathing-pulse class on the event (fraud)", () => {
+  it("prints a stored code as words, and names what happened to the account as the Inspector does", () => {
+    const priya: ScenarioNode = { kind: "account_event", label: "Account event", palette: "#ffb347", source: "sql", coords: null, timestamp: "timestamp", primary: "${kind}", secondary: "${field}" };
+    const line = () => screen.getByTestId("ticker-event").textContent ?? "";
+    const at = (items: ReturnType<typeof buildTickerStream>) => {
+      usePlayhead.setState({ playhead: MS_AUTH_2 });
+      const view = render(<TickerBar items={items} />);
+      const text = line();
+      view.unmount();
+      return text;
+    };
+    const login = at(buildTickerStream({ login: [{ ...LOGIN_ROW, outcome: "challenge_passed" }] }, [loginNode]));
+    expect(login).toContain("Challenge passed");
+    expect(login).toContain("Residential");
+    expect(login).toContain("Handset-Browser-A1F8");
+    const payee = at(buildTickerStream({ account_event: [{ id: "a1", timestamp: T_LOGIN, kind: "payee_add", field: null, session_id: "s" }] }, [priya]));
+    expect(payee).toContain("Payee added");
+    const email = at(buildTickerStream({ account_event: [{ id: "a2", timestamp: T_LOGIN, kind: "profile_change", field: "email", old_value: "a@x.test", new_value: "b@x.test", session_id: "s" }] }, [priya]));
+    expect(email).toContain("Email changed");
+    // The field's own word is in "Email changed" already, so it is not printed a second time.
+    expect(email.match(/email/gi)).toHaveLength(1);
+    expect(login + payee + email).not.toContain("_");
+  });
+
+  it("marks the event with its kind and does not ask for a pulse (fraud)", () => {
     const fraudItems = buildTickerStream({ fraud: [FRAUD_ROW] }, [fraudNode]);
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     render(<TickerBar items={fraudItems} />);
     const event = screen.getByTestId("ticker-event");
-    // Per spec § 3, kind-colored breathing pulse - always-on 2.4s CSS
-    // sawtooth on the .event row. The kind class is templated from
-    // item.kind (data-driven); the keyframe runs in the browser.
-    expect(event.className).toContain("ticker-event-pulse");
+    // The kind class is templated from item.kind (data-driven).
+    expect(event.className).not.toContain("pulse");
     expect(event.className).toContain("kind-fraud");
   });
 
-  it("applies kind-colored breathing-pulse class for auth (default)", () => {
+  it("marks the event with its kind and does not ask for a pulse (auth)", () => {
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     render(<TickerBar items={ITEMS} />);
     const event = screen.getByTestId("ticker-event");
-    expect(event.className).toContain("ticker-event-pulse");
+    expect(event.className).not.toContain("pulse");
     expect(event.className).toContain("kind-auth");
   });
 
   it("a press on a record of a story's own kind navigates to that loaded record", () => {
     const signinNode: ScenarioNode = {
       kind: "signin",
-      label: "Sign-in",
+      label: "Login",
       palette: "#66ccff",
       source: "json",
       timestamp: "timestamp",
@@ -338,7 +348,7 @@ describe("TickerBar", () => {
   it("the step arrows reach a record of a story's own kind as they reach the card kinds", () => {
     const signinNode: ScenarioNode = {
       kind: "signin",
-      label: "Sign-in",
+      label: "Login",
       palette: "#66ccff",
       source: "json",
       timestamp: "timestamp",
@@ -350,13 +360,13 @@ describe("TickerBar", () => {
     const items = buildTickerStream({ auth: [AUTH_ROW_1, AUTH_ROW_2], signin: [s1.fields] }, [authNode, signinNode]);
     usePlayhead.setState({ playhead: MS_AUTH_1 });
     const { unmount } = render(<TickerBar items={items} />);
-    fireEvent.click(screen.getByTitle("Next event"));
+    fireEvent.click(screen.getByRole("button", { name: "Next event" }));
     expect(useNavigation.getState().pulseEntityId).toBe("s1");
     expect(usePlayhead.getState().playhead).toBe(MS_LOGIN);
     unmount();
     usePlayhead.setState({ playhead: MS_AUTH_2 });
     render(<TickerBar items={items} />);
-    fireEvent.click(screen.getByTitle("Previous event"));
+    fireEvent.click(screen.getByRole("button", { name: "Previous event" }));
     expect(useNavigation.getState().pulseEntityId).toBe("s1");
     expect(usePlayhead.getState().playhead).toBe(MS_LOGIN);
   });
@@ -384,16 +394,13 @@ describe("TickerBar", () => {
       [returnNode],
     );
     usePlayhead.setState({ playhead: MS_AUTH_2 });
-    const { container } = render(<TickerBar items={futureItems} />);
-    expect(screen.getByText("RETURN")).toBeInTheDocument();
+    render(<TickerBar items={futureItems} />);
+    expect(screen.getByText("Return")).toHaveClass("uppercase");
     expect(screen.getByText(/Item-X/)).toBeInTheDocument();
     // Schema-agnostic guarantee: ecom_return has no .kind-X CSS rule,
-    // so --kind-token is unset and the dot falls back to the declared manifest
+    // so --kind-token is unset and the label falls back to the declared manifest
     // palette (#9b8cff) - a new kind still renders its color with zero code.
-    const dot = container.querySelector(
-      '[data-testid="ticker-kind-dot"]',
-    ) as HTMLElement;
-    expect(dot.style.getPropertyValue("--kind-fallback")).toBe("#9b8cff");
+    expect(screen.getByTestId("ticker-event").style.getPropertyValue("--kind-fallback")).toBe("#9b8cff");
     // refund_value matches the stream layer's money field-name pattern:
     // two-decimal padding, with the literal $ supplied by the template.
     expect(screen.getByText("$50.00")).toBeInTheDocument();
@@ -415,7 +422,7 @@ describe("TickerBar", () => {
     const mismatches: string[] = [];
     for (const kind of TICKER_KINDS) {
       const want = `--kind-token: var(${onPanelVar(slotFor(kind))})`;
-      const block = css.match(new RegExp(`\\.ticker-event-pulse\\.kind-${kind}\\s*\\{([^}]*)\\}`));
+      const block = css.match(new RegExp(`\\.event\\.kind-${kind}\\s*\\{([^}]*)\\}`));
       if (!block) mismatches.push(`${kind}: no .kind-${kind} rule in index.css`);
       else if (!block[1].includes(want))
         mismatches.push(`${kind}: expected "${want}", block has: ${block[1].replace(/\s+/g, " ").trim()}`);

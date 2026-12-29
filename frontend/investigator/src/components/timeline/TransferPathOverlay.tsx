@@ -48,7 +48,6 @@ export function TransferPathOverlay({ transfers, minTime, span, laneTop }: Props
             background: seg.severe
               ? "rgb(var(--alarm-rgb) / 0.85)"
               : `rgb(var(${kindRgbVar("transfer")}) / 0.3)`,
-            boxShadow: seg.severe ? "0 0 6px rgb(var(--alarm-rgb) / 0.45)" : "none",
             zIndex: 2,
           }}
         />

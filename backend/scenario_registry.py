@@ -8,7 +8,9 @@ parses/validates manifests, holds the active selection, and repoints the DB
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -122,21 +124,6 @@ class Manifest:
             raise ValueError(f"kind {kind!r} is not a sql source")
         return node["query"]
 
-    def scope_field_for(self, kind: str) -> str | None:
-        """The focal column a case-scoped read of `kind` binds against, declared
-        by the node's `scope` block ({"field": "card_id"} for card-shaped kinds,
-        {"field": "account_id"} for account-shaped ones). Absent -> None: the
-        node is intentionally unscopable (e.g. a non-sql source), so a ?case=
-        read falls through to the unscoped query. The endpoint owns binding; the
-        manifest owns WHICH column, because only the manifest knows each query's
-        subject column."""
-        node = self._node(kind)
-        scope = node.get("scope")
-        if not isinstance(scope, dict):
-            return None
-        field = scope.get("field")
-        return field if isinstance(field, str) else None
-
 
 def load_manifest(path: str | Path, base_dir: Path) -> Manifest:
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -153,17 +140,64 @@ BUILD_HINT = (
 
 _REGISTRY: dict[str, Manifest] = {}
 _ACTIVE_ID: str | None = None
-# The active selection lives in TWO places (this module's _ACTIVE_ID +
-# db.py's _active_db_path). set_active mutates both, and holds this lock while it does.
-# What the lock covers: two writers never interleave, and a reader that takes the same lock
-# around both reads sees one pack (the concurrency test does exactly that).
-# What it does not cover: the request handlers take no lock. A handler reads the manifest
-# (get_active) and then opens its connection (db.connect) as two separate reads, so a request
-# in flight while a scenario switch lands can read one pack's manifest and another pack's
-# database, and the rules it evaluates can read the active path again later. The swap itself
-# is not atomic against those readers. Known limit; the fix (one call that returns the manifest
-# and its database path together under this lock) is not made.
+_DEFAULT_ID: str | None = None
+_pinned_id: ContextVar[str | None] = ContextVar("pinned_id", default=None)
+# The active selection lives in TWO places (this module's _ACTIVE_ID + db.py's
+# _active_db_path). set_active changes both and pin() reads both under this lock, so a request
+# holds one story's manifest and database from start to end. A read outside a request takes no
+# pin and no lock.
 _active_swap_lock = threading.Lock()
+
+
+# The tables every story's database holds and a route reads without asking for them first.
+_CORE_TABLES = ("customers", "accounts", "cards", "transactions", "login_events")
+
+
+class PackUnavailable(ValueError):
+    """A known story whose database is missing, cannot be read or is not complete."""
+
+
+def _read_pack(m: Manifest, sql: str, params: tuple[str, ...] = ()) -> list[str]:
+    """The first column of a read of the story's database, which must be there."""
+    hint = f". {BUILD_HINT}" if m.id == _DEFAULT_ID else ""
+    # Asked before connect(), which creates a file at a path that it is given.
+    if not m.db_path.exists():
+        raise PackUnavailable(
+            f"scenario pack database not found: {m.db_path} (scenario {m.id!r}){hint}"
+        )
+    try:
+        conn = db.connect(m.db_path)
+        try:
+            return [r[0] for r in conn.execute(sql, params)]
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        raise PackUnavailable(
+            f"scenario pack database cannot be read: {m.db_path} (scenario {m.id!r}){hint}"
+        ) from e
+
+
+def _check_tables(m: Manifest) -> None:
+    held = _read_pack(m, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    missing = [t for t in _CORE_TABLES if t not in held]
+    if missing:
+        hint = f". {BUILD_HINT}" if m.id == _DEFAULT_ID else ""
+        raise PackUnavailable(
+            f"scenario pack database lacks the tables {', '.join(missing)}: {m.db_path} "
+            f"(scenario {m.id!r}){hint}"
+        )
+
+
+def check_default_card() -> None:
+    """The default story is one card's: a database without that card shows nothing. Apart
+    from init_registry, so that a registry can be built over databases that hold no rows."""
+    m = _REGISTRY[str(_DEFAULT_ID)]
+    card_id = m.focal.get("card_id")
+    if card_id and not _read_pack(m, "SELECT 1 FROM cards WHERE id = ?", (card_id,)):
+        raise PackUnavailable(
+            f"scenario pack database holds no card {card_id!r}: {m.db_path} "
+            f"(default scenario {m.id!r}). {BUILD_HINT}"
+        )
 
 
 def load_registry(scenarios_dir: Path, base_dir: Path) -> dict[str, Manifest]:
@@ -175,20 +209,15 @@ def load_registry(scenarios_dir: Path, base_dir: Path) -> dict[str, Manifest]:
 
 
 def init_registry(scenarios_dir: Path, base_dir: Path, default_id: str) -> None:
-    global _REGISTRY, _ACTIVE_ID
+    global _REGISTRY, _ACTIVE_ID, _DEFAULT_ID
     _REGISTRY = load_registry(scenarios_dir, base_dir=base_dir)
     if default_id not in _REGISTRY:
         raise ValueError(f"default scenario not found: {default_id}")
     default = _REGISTRY[default_id]
-    # Mirror set_active's pack-existence check at boot.
-    # Without it a missing DEFAULT pack DB silently becomes an empty world --
-    # db.connect() CREATEs an empty SQLite file and every query returns zero rows
-    # with no error. Fail loudly at startup, the same way set_active does at swap.
-    if not default.db_path.exists():
-        raise ValueError(
-            f"scenario pack database not found: {default.db_path} "
-            f"(default scenario {default_id!r}). {BUILD_HINT}"
-        )
+    _DEFAULT_ID = default_id
+    # A missing or empty database would pass for a story with nothing in it, so the start
+    # fails loudly, the same way set_active does at a switch.
+    _check_tables(default)
     _ACTIVE_ID = default_id
     db.set_active_db(default.db_path)
 
@@ -196,7 +225,23 @@ def init_registry(scenarios_dir: Path, base_dir: Path, default_id: str) -> None:
 def get_active() -> Manifest:
     if _ACTIVE_ID is None:
         raise RuntimeError("registry not initialized -- call init_registry()")
-    return _REGISTRY[_ACTIVE_ID]
+    return _REGISTRY[_pinned_id.get() or _ACTIVE_ID]
+
+
+def pin(scenario_id: str | None = None) -> None:
+    """Fix the story of the current request: the one it names, else the active one. Called at the
+    start of every request, so a pin that came along with a kept-open connection is replaced."""
+    with _active_swap_lock:
+        if scenario_id is None:
+            _pinned_id.set(_ACTIVE_ID)
+            db.pin_active_db()
+            return
+        if scenario_id not in _REGISTRY:
+            raise ValueError(f"unknown scenario: {scenario_id}")
+        # The database is not checked here: a story whose file is missing or not complete
+        # fails in the route, as it would if it were the open one.
+        _pinned_id.set(scenario_id)
+        db._pinned_db.set(_REGISTRY[scenario_id].db_path)
 
 
 def manifest_for_db(path: str | Path) -> Manifest | None:
@@ -219,16 +264,13 @@ def set_active(scenario_id: str) -> Manifest:
     if scenario_id not in _REGISTRY:
         raise ValueError(f"unknown scenario: {scenario_id}")
     m = _REGISTRY[scenario_id]
-    # Never silently repoint at a missing pack DB -- db.connect() would
-    # CREATE an empty SQLite file and every query would return zero rows with no
-    # error. Fail loudly here; the /api/scenario/select route maps this to 400.
-    if not m.db_path.exists():
-        raise ValueError(
-            f"scenario pack database not found: {m.db_path} (scenario {scenario_id!r})"
-        )
-    # The id-flip and the db-path repoint happen under the lock, so a reader that holds
-    # the same lock never sees a half-swapped (new id, old path) pair. Handlers do not hold it
-    # (see _active_swap_lock above).
+    # Never repoint at a database that is missing or not complete; the
+    # /api/scenario/select route maps this to 400.
+    _check_tables(m)
+    if scenario_id == _DEFAULT_ID:
+        check_default_card()
+    # The id-flip and the db-path repoint happen under the lock, so pin() never takes a
+    # half-swapped (new id, old path) pair.
     with _active_swap_lock:
         _ACTIVE_ID = scenario_id
         db.set_active_db(m.db_path)

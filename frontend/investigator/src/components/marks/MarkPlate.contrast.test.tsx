@@ -73,13 +73,12 @@ function opacityOf(el: HTMLElement, root: HTMLElement): number {
 }
 
 // The fills a rest plate can sit on: the plate is the page background at 0.9 over what is behind it,
-// which is the page, one of the panel's three surfaces, or a basemap as dark as black or as light as
+// which is the page, one of the panel's two surfaces, or a basemap as dark as black or as light as
 // white (the plate's 0.9 is there so that a tone keeps its contrast over any basemap).
 function backdrops(theme: Theme, color: ColorMode): Rgb[] {
   const p = PALETTES[theme][color];
   return [
     hex(p.neutral.bg),
-    triplet(p.material.panelTop),
     triplet(p.material.panelBase),
     triplet(p.material.panelFloor),
     [0, 0, 0],
@@ -156,31 +155,6 @@ const CELLS = THEMES.flatMap((theme) => COLOR_MODES.map((color) => [theme, color
 
 beforeEach(() => {
   cleanup();
-});
-
-describe("the calibration: this test's reckoning reproduces the measured figures of the fix log for the drawing as it was", () => {
-  // The drawing before the fix, modelled from the palette alone (no code under test): each tone's own
-  // variable over the inverted ground, and the contents of a rest plate at the one opacity 0.45.
-  // neon; the measured fills were 12,15,20 and 250,251,252, a shade from the page colours used here.
-  const tone = (t: Theme, key: "pass" | "alarm" | "wait") => hex(PALETTES[t].neon.onPanel[key]);
-  const text = (t: Theme) => hex(PALETTES[t].neon.neutral.text);
-  const bg = (t: Theme) => hex(PALETTES[t].neon.neutral.bg);
-  it("dark, inverted: check about 1.19, cross about 2.42, hourglass about 1.28", () => {
-    expect(ratio(tone("dark", "pass"), text("dark"))).toBeCloseTo(1.19, 1);
-    expect(ratio(tone("dark", "alarm"), text("dark"))).toBeCloseTo(2.42, 1);
-    expect(ratio(tone("dark", "wait"), text("dark"))).toBeCloseTo(1.28, 1);
-  });
-  it("light, inverted: check about 2.87, cross about 2.81, hourglass about 2.33", () => {
-    expect(ratio(tone("light", "pass"), text("light"))).toBeCloseTo(2.87, 1);
-    expect(ratio(tone("light", "alarm"), text("light"))).toBeCloseTo(2.81, 1);
-    expect(ratio(tone("light", "wait"), text("light"))).toBeCloseTo(2.33, 1);
-  });
-  it("dimmed at rest, at 0.45: dark lens about 3.95, cross about 2.17; light lens about 2.96, check about 2.07", () => {
-    expect(ratio(over(text("dark"), 0.45, bg("dark")), bg("dark"))).toBeCloseTo(3.95, 0);
-    expect(ratio(over(tone("dark", "alarm"), 0.45, bg("dark")), bg("dark"))).toBeCloseTo(2.17, 0);
-    expect(ratio(over(text("light"), 0.45, bg("light")), bg("light"))).toBeCloseTo(2.96, 0);
-    expect(ratio(over(tone("light", "pass"), 0.45, bg("light")), bg("light"))).toBeCloseTo(2.07, 0);
-  });
 });
 
 describe.each(CELLS)("the plate in the %s theme, %s colours", (theme, color) => {
@@ -413,28 +387,5 @@ describe("the plate at rest is as it was", () => {
     expect(rest.raw.cross).toBe("var(--alarm-on-panel)");
     expect(rest.raw.hourglass).toBe("var(--verdict-wait-on-panel)");
     for (const name of NAMES) expect(rest.opacity[name], name).toBe(1);
-  });
-
-  // The rest ratios over the page background, from the code as it stood before the fix (2 decimals).
-  const PINNED: Record<string, Record<string, number>> = {
-    "dark/rainbow": { lens: 16.01, count: 16.01, check: 8.76, cross: 6.98, hourglass: 9.93, pin: 16.01 },
-    "dark/neon": { lens: 16.01, count: 16.01, check: 13.44, cross: 6.6, hourglass: 12.5, pin: 16.01 },
-    "dark/deuteranopia": { lens: 16.01, count: 16.01, check: 11.41, cross: 6.98, hourglass: 15.64, pin: 16.01 },
-    "dark/protanopia": { lens: 16.01, count: 16.01, check: 11.41, cross: 6.98, hourglass: 15.64, pin: 16.01 },
-    "dark/tritanopia": { lens: 16.01, count: 16.01, check: 12.32, cross: 6.98, hourglass: 10.1, pin: 16.01 },
-    "dark/monochrome": { lens: 16.01, count: 16.01, check: 13.69, cross: 19.33, hourglass: 7.94, pin: 16.01 },
-    "light/rainbow": { lens: 17.84, count: 17.84, check: 6.08, cross: 6.34, hourglass: 7.73, pin: 17.84 },
-    "light/neon": { lens: 17.84, count: 17.84, check: 6.22, cross: 6.34, hourglass: 7.66, pin: 17.84 },
-    "light/deuteranopia": { lens: 17.84, count: 17.84, check: 6.31, cross: 6.34, hourglass: 7.77, pin: 17.84 },
-    "light/protanopia": { lens: 17.84, count: 17.84, check: 6.31, cross: 6.34, hourglass: 7.77, pin: 17.84 },
-    "light/tritanopia": { lens: 17.84, count: 17.84, check: 6.14, cross: 6.34, hourglass: 7.63, pin: 17.84 },
-    "light/monochrome": { lens: 17.84, count: 17.84, check: 14.73, cross: 20.44, hourglass: 7.73, pin: 17.84 },
-  };
-
-  it.each(CELLS)("%s, %s: the ratios over the page match the pinned values", (theme, color) => {
-    const r = ratios(theme, color, false, false);
-    const got: Record<string, number> = {};
-    for (const name of NAMES) got[name] = Math.round(r[name][0] * 100) / 100;
-    expect(got, `${theme}/${color}`).toEqual(PINNED[`${theme}/${color}`] ?? { missing: 0 });
   });
 });

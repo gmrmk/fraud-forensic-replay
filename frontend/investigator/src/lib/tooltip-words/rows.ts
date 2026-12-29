@@ -14,7 +14,7 @@ export interface BarSum {
   amount: string;
 }
 
-const kindsText = (kinds: Counted): string => kinds.map(([kind, n]) => `${kind} ${n}`).join(" · ");
+const kindsText = (kinds: Counted): string => kinds.map(([kind, n]) => `${kind} ${n}`).join(", ");
 
 /** The rows' fold button: the heading and how many named rows there are. */
 export function rowsFoldWords(heading: string, named: number): string[] {

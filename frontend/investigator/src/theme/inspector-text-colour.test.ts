@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { COLOR_MODES, THEMES } from "./axes";
 import { paletteToCssBlock } from "./css-gen";
-import { compositeOver, contrastRatio, legibleOnPanel } from "./legibility";
+import { contrastRatio, legibleOnPanel } from "./legibility";
 import { hexToRgb01 } from "./to-rgb";
 import { INSPECTOR_TEXT_TARGET, PALETTES, inspectorSurfaceOf, inspectorTextOf, type ThemePalette } from "./tokens";
 
@@ -94,29 +94,16 @@ describe("the Inspector's text colours, in every theme and palette", () => {
   });
 });
 
-// The Inspector's grey. The captions under values, the "none" lines,
-// the list dates and the secondary-template fields took text-dim, the raw --text-faint: 4.96 to 1 on
-// the light panel (6.19 on the dark one). The grey margin's rule is 6.0 computed on the text's own
-// surface. --text-faint-on-panel is not it: its dark value was clamped on panelTop, so it would move a
-// dark text that already clears. The Inspector's own token is the faint colour clamped on this panel.
 describe("the Inspector's grey, --text-faint-on-inspector", () => {
-  const LIGHT_GREY = "#505865";
   for (const p of CELLS) {
     it(`${p.theme} ${p.color}: the faint colour clamped to 6.0 on the panel, and it reads it`, () => {
       const ink = inspectorTextOf(p).textFaint;
       expect(ink).toBe(legibleOnPanel(p.neutral.textFaint, panel(p), INSPECTOR_TEXT_TARGET));
       const reads = contrastRatio(hexToRgb01(ink), panel(p));
       expect(reads, `reads ${reads.toFixed(2)}`).toBeGreaterThanOrEqual(6.0);
-      if (p.theme === "dark") expect(ink.toLowerCase(), "dark clears as it is").toBe(p.neutral.textFaint.toLowerCase());
-      else expect(ink.toLowerCase()).toBe(LIGHT_GREY);
+      expect(ink.toLowerCase(), "the grey clears as it is").toBe(p.neutral.textFaint.toLowerCase());
     });
   }
-
-  it("the raw faint colour is the one that fell short: under 6.0 in every light cell", () => {
-    for (const p of CELLS.filter((c) => c.theme === "light")) {
-      expect(contrastRatio(hexToRgb01(p.neutral.textFaint), panel(p))).toBeLessThan(6.0);
-    }
-  });
 
   it("is emitted on its own line in every cell, and --text-faint-on-panel keeps its value", () => {
     for (const p of CELLS) {
@@ -215,33 +202,14 @@ describe("the Inspector's component files", () => {
     }
   });
 
-  it("keep the raw palette colour on the marks that are not text: a ring, a border, a tint and a plate", () => {
-    const session = code("components/inspector/SessionField.tsx");
-    expect(session).toContain("border-accent/60");
-    expect(session).toContain("hover:border-accent/50");
-    expect(session).toContain("focus-visible:ring-accent");
-    expect(session).toContain("bg-[rgb(var(--r1-rgb)/0.12)]");
-    expect(session).toContain("bg-[rgb(var(--r1-rgb)/0.06)]");
+  it("keep the raw palette colour on the focus ring, a mark that is not text", () => {
+    expect(code("components/inspector/SessionField.tsx")).toContain("focus-visible:ring-accent");
     expect(code("components/inspector/ManifestFieldsSection.tsx")).toContain("focus-visible:ring-accent");
-    // The BLOCKED plate (the transfer's own status alone; an account event has none): its fill is
-    // the raw alarm colour, its ink a fixed dark colour.
-    expect(code("components/inspector/TransferInspector.tsx")).toContain("bg-signal");
   });
 
-  // The session chip's text sits on its own tint (the raw --r1 at 0.12 when the thread is open or
-  // the chip is hovered), not on the bare panel. It is the only touched text with a fill under it
-  // (no other file of the folder paints a fill beneath a palette text).
-  it("the session chip's r1 text reads 4.5 or more on its own tint in all 12 cells", () => {
-    const rows: string[] = [];
-    let low = Infinity;
-    for (const p of CELLS) {
-      const tint = compositeOver(hexToRgb01(p.ramp.r1), 0.12, panel(p));
-      const ratio = contrastRatio(hexToRgb01(inspectorTextOf(p).r1), tint);
-      rows.push(`${p.theme} ${p.color} ${ratio.toFixed(2)}`);
-      low = Math.min(low, ratio);
-    }
-    console.log(`INSPECTOR-TEXT session chip r1 on its 0.12 tint lowest ${low.toFixed(2)}; ${rows.join("; ")}`);
-    expect(low).toBeGreaterThanOrEqual(4.5);
+  // Every text of the folder is measured on the bare panel, so none may lie on a tint of its own.
+  it("no text in a palette colour lies on a tint", () => {
+    for (const file of FILES) expect(code(file), file).not.toMatch(/bg-\[rgb\(var\(--r\d-rgb\)/);
   });
 
   it("never paint a fill, a border or a ring with the text colour", () => {
@@ -250,24 +218,11 @@ describe("the Inspector's component files", () => {
     }
   });
 
-  // A FINDING, not a fix: the BLOCKED plate's text is a fixed dark ink on the raw alarm fill, which is
-  // the plate (a mark) and keeps its colour here. In the six light cells the word reads 3.57 (light
-  // monochrome 1.04, where the alarm is #000000); the six dark cells read over 4.5. The test prints
-  // the cells and pins what was read, so a change to the plate or the ink turns it red and the
-  // finding is looked at again.
-  it("records the BLOCKED plate's ink on the raw alarm fill, where it is under 4.5 in the light cells", () => {
-    const ink = hexToRgb01("#0b0608");
-    const under = CELLS.filter((p) => contrastRatio(ink, hexToRgb01(p.alarm)) < 4.5).map(
-      (p) => `${p.theme} ${p.color} ${contrastRatio(ink, hexToRgb01(p.alarm)).toFixed(2)}`,
-    );
-    console.log(`INSPECTOR-TEXT plate ink #0b0608 on --alarm under 4.5: ${under.join("; ")}`);
-    expect(under).toEqual([
-      "light rainbow 3.57",
-      "light neon 3.57",
-      "light deuteranopia 3.57",
-      "light protanopia 3.57",
-      "light tritanopia 3.57",
-      "light monochrome 1.04",
-    ]);
+  it("the BLOCKED plate's word is in the panel's colour and reads 4.5 or more on its red in all cells", () => {
+    expect(code("components/inspector/TransferInspector.tsx")).toContain("text-[color:rgb(var(--panel-base))] bg-[color:var(--alarm-on-panel)]");
+    for (const p of CELLS) {
+      const reads = contrastRatio(panel(p), hexToRgb01(p.onPanel.alarm));
+      expect(reads, `${p.theme} ${p.color} reads ${reads.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

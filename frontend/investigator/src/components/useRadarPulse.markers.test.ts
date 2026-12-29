@@ -1,15 +1,16 @@
 /**
- * useRadarPulse reads mapRef, mapLoadedRef and fraudMarkersRef on every tick, because GlobeMap
- * creates the map after the hook mounts and replaces the marker array on each fraud change.
- * useRadarPulse.test.ts always mounts with a ready map and one fixed marker; here the refs start
- * empty and are filled after the hook is mounted, with several markers.
+ * useRadarPulse reads mapRef, mapLoadedRef and stopsRef on every tick, because GlobeMap
+ * creates the map after the hook mounts and replaces the stops when a line or a record comes or goes.
+ * useRadarPulse.test.ts always mounts with a ready map and one fixed stop; here the refs start
+ * empty and are filled after the hook is mounted, with several stops.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { MutableRefObject } from "react";
-import { useRadarPulse } from "./useRadarPulse";
+import { stopScale, useRadarPulse } from "./useRadarPulse";
+import type { LandingStop } from "../lib/globe/setupLayers";
 import { usePlayhead } from "../store/playhead";
-import { landingFraction, landingScale, LANDING_FRAC } from "../lib/globe-motion";
+import { LANDING_FRAC } from "../lib/globe-motion";
 
 const realRaf = window.requestAnimationFrame;
 const realCaf = window.cancelAnimationFrame;
@@ -39,8 +40,6 @@ function makeMap() {
   };
 }
 
-type Marker = { id: string; ts: number };
-
 beforeEach(() => {
   frames = new Map();
   frameId = 0;
@@ -65,13 +64,13 @@ afterEach(() => {
 });
 
 describe("useRadarPulse reads its refs on every tick", () => {
-  // Guards against the landing loop stopping after the first marker.
-  it("writes a landing for every marker, from a map and an array set after mount", () => {
+  // Guards against the landing loop stopping after the first stop.
+  it("writes a landing for every stop, in its own source, from a map and an array set after mount", () => {
     const mapRef: MutableRefObject<ReturnType<typeof makeMap> | null> = { current: null };
     const mapLoadedRef = { current: false };
-    const fraudMarkersRef: MutableRefObject<Marker[]> = { current: [] };
+    const stopsRef: MutableRefObject<LandingStop[]> = { current: [] };
     const view = renderHook(() =>
-      useRadarPulse({ mapRef: mapRef as never, mapLoadedRef, fraudMarkersRef }),
+      useRadarPulse({ mapRef: mapRef as never, mapLoadedRef, stopsRef }),
     );
 
     // GlobeMap's first render: no map yet. Ticks run and write nothing.
@@ -79,39 +78,44 @@ describe("useRadarPulse reads its refs on every tick", () => {
     fireFrame();
     expect(frames.size).toBe(1);
 
-    // The map is created and loads; the fraud set arrives as a replaced array of three markers
-    // with different event times, so each landing value is its own.
+    // The map is created and loads; the stops arrive as a replaced array of three with different event
+    // times, so each landing value is its own. A fourth has settled long ago and is not written.
     const map = makeMap();
     mapRef.current = map;
     mapLoadedRef.current = true;
-    const markers: Marker[] = [
-      { id: "f1", ts: 4_990 },
-      { id: "f2", ts: 4_000 },
-      { id: "f3", ts: 9_000 },
+    const landing: LandingStop[] = [
+      { source: "ml-auths", id: "f1", ts: 4_990 },
+      { source: "ml-logins", id: "l1", ts: 4_800 },
+      { source: "ml-generic", id: "u1", ts: 5_000 },
     ];
-    fraudMarkersRef.current = markers;
+    stopsRef.current = [...landing, { source: "ml-auths", id: "old", ts: 0 }];
     fireFrame();
 
     const span = (100_000 - 0) * LANDING_FRAC;
-    const wants = markers.map((m) => ({ id: m.id, land: landingScale(landingFraction(5_000, m.ts, span)) }));
-    // The three markers must not all land alike, or the check could not tell them apart.
+    const wants = landing.map((s) => ({ source: s.source, id: s.id, land: stopScale(5_000, s.ts, span) }));
+    // The three stops must not all land alike, or the check could not tell them apart.
     expect(new Set(wants.map((w) => w.land)).size).toBeGreaterThan(1);
     expect(map.setFeatureState).toHaveBeenCalledTimes(3);
     for (const w of wants) {
-      expect(map.setFeatureState).toHaveBeenCalledWith({ source: "ml-auths", id: w.id }, { land: w.land });
+      expect(map.setFeatureState).toHaveBeenCalledWith({ source: w.source, id: w.id }, { land: w.land });
     }
 
-    // The array is replaced again (a fraud change in GlobeMap): the next tick follows the new one.
+    // A line is switched off while its stops land: each goes back to its size, once.
     map.setFeatureState.mockClear();
-    fraudMarkersRef.current = [{ id: "f9", ts: 0 }, { id: "f8", ts: 1 }];
+    stopsRef.current = [landing[0]];
     fireFrame();
-    expect(map.setFeatureState.mock.calls.map(([t]) => (t as { id: string }).id)).toEqual(["f9", "f8"]);
+    fireFrame();
+    expect(map.setFeatureState.mock.calls).toEqual([
+      [{ source: "ml-logins", id: "l1" }, { land: 1 }],
+      [{ source: "ml-generic", id: "u1" }, { land: 1 }],
+    ]);
 
-    // And an emptied set writes no landing at all.
+    // A switch between dark and light drops every feature state with the old style: a stop that is
+    // landing then is written again.
     map.setFeatureState.mockClear();
-    fraudMarkersRef.current = [];
+    map.style = {};
     fireFrame();
-    expect(map.setFeatureState).not.toHaveBeenCalled();
+    expect(map.setFeatureState.mock.calls.map(([t]) => (t as { id: string }).id)).toEqual(["f1"]);
     view.unmount();
   });
 });

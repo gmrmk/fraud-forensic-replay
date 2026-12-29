@@ -45,7 +45,7 @@ const lookup = lookupFromContext({ transactions: [], logins: [], places: [PLACE]
 const ref = (id: string, kind = "stop") => ({ kind, id });
 const SCHEMA_NODE: ScenarioNode = { kind: "stop", label: "Stop", palette: "stop", source: "stop" };
 
-/** A pinned at a late time, B PASS early with two notes, C pinned with no time, D (not in the data) WAITING. */
+/** A pinned at a late time, B passed early with two notes, C pinned with no time, D (not in the data) waiting. */
 async function seedFour(): Promise<void> {
   startNotesTransport(true);
   await useNotesStore.getState().load(SCENARIO);
@@ -68,7 +68,7 @@ async function seedFour(): Promise<void> {
 }
 
 function rows(): HTMLElement[] {
-  return within(screen.getByRole("list", { name: "Your marks" })).getAllByRole("button");
+  return within(screen.getByRole("list", { name: "Your Marks" })).getAllByRole("button");
 }
 
 beforeEach(() => {
@@ -99,22 +99,22 @@ describe("YourMarks", () => {
   it("names the list and the heading Your marks", async () => {
     await seedFour();
     render(<YourMarks lookup={lookup} />);
-    expect(screen.getByRole("list", { name: "Your marks" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Your marks" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Your Marks" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Your Marks" })).toBeInTheDocument();
   });
 
-  it("a pinned record's first line holds the lens and the pin, and its name is cut with an ellipsis rather than wrapped", async () => {
+  it("a pinned record's first line holds the circle of a stop and the pin, and its name is cut with an ellipsis rather than wrapped", async () => {
     await seedFour();
     render(<YourMarks lookup={lookup} />);
     const a = rows()[0];
     const one = a.children[0] as HTMLElement;
-    expect(one.querySelector('[data-glyph="lens"]')).not.toBeNull();
+    expect(one.querySelector("[data-stop-disc]")).not.toBeNull();
     expect(one.querySelector('[data-glyph="pin"]')).not.toBeNull();
     expect(one.querySelector('[data-glyph="check"], [data-glyph="cross"], [data-glyph="hourglass"]')).toBeNull();
     expect(within(one).getByText("Stop: Late Stop").className).toContain("truncate");
   });
 
-  it("a PASS record's first line holds the check in the PASS tone, and its second line reads PASS, a middle dot and the note count", async () => {
+  it("a passed record's first line holds the check in the tone of a pass, and its second line reads Pass and the note count", async () => {
     await seedFour();
     render(<YourMarks lookup={lookup} />);
     const b = rows()[2];
@@ -123,16 +123,16 @@ describe("YourMarks", () => {
     expect(glyph).not.toBeNull();
     expect((glyph!.parentElement as HTMLElement).style.color).toBe("var(--verdict-pass-on-panel)");
     expect(one.querySelector('[data-glyph="pin"]')).toBeNull();
-    expect((b.children[1] as HTMLElement).textContent).toBe(`PASS ${String.fromCharCode(0xb7)} 2 notes`);
+    expect((b.children[1] as HTMLElement).textContent).toBe("Pass, 2 notes");
   });
 
-  it("a record not in the data is named by its kind and id, and a WAITING record shows the hourglass", async () => {
+  it("a record not in the data is named by its kind and id, and a waiting record shows the hourglass", async () => {
     await seedFour();
     render(<YourMarks lookup={lookup} />);
     const d = rows()[3];
     expect(within(d.children[0] as HTMLElement).getByText("Stop: rec-gone")).toBeInTheDocument();
     expect((d.children[0] as HTMLElement).querySelector('[data-glyph="hourglass"]')).not.toBeNull();
-    expect((d.children[1] as HTMLElement).textContent).toBe("WAITING");
+    expect((d.children[1] as HTMLElement).textContent).toBe("Waiting");
   });
 
   it("each row is a square button 30 px tall with a tooltip that starts with what the row is and carries the name and parts", async () => {
@@ -142,9 +142,18 @@ describe("YourMarks", () => {
       expect(r.getAttribute("data-tip")?.startsWith(`${ROW_TIP}\n`)).toBe(true);
       expect(r.className).toContain("h-[30px]");
       expect(r.className).not.toContain("rounded");
+      expect(r.className).not.toMatch(/(^| )border/);
     }
     expect(rows()[0].getAttribute("data-tip")).toBe([ROW_TIP, "Stop: Late Stop", "Pinned"].join("\n"));
-    expect(rows()[2].getAttribute("data-tip")).toBe([ROW_TIP, "Stop: Early Stop", "PASS", "2 notes"].join("\n"));
+    expect(rows()[2].getAttribute("data-tip")).toBe([ROW_TIP, "Stop: Early Stop", "Pass", "2 notes"].join("\n"));
+  });
+
+  it("marks the row whose record's window is open", async () => {
+    await seedFour();
+    render(<YourMarks lookup={lookup} />);
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, null, null, null]);
+    fireEvent.click(rows()[2]);
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, null, "true", null]);
   });
 
   it("a press on a row seeks the playhead to the record's time, pauses, selects it and opens its window", async () => {

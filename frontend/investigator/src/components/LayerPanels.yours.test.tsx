@@ -1,6 +1,6 @@
 /**
  * The Layers menu's Dispositions row (group N2): drawn first while the marks store holds a story, off at
- * first, with the lens, the label and `touched / all`; a hairline under it; disabled while it is off and
+ * first, with the circle of a stop, the label and `touched / all`; a hairline under it; disabled while it is off and
  * nothing is touched; its chevron opens six facet switches in a fixed order, each with its own count,
  * glyph and tooltip, that show their own state whatever the Yours switch says; the mixed square while Yours
  * is on and a facet is off. The counts read the investigator's state only. State is set as the model's
@@ -11,7 +11,7 @@ import { render, screen, fireEvent, within, act } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { LayerPanels } from "./LayerPanels";
 import type { Entity } from "../lib/entity";
-import { FACET_LABEL, facetWords, yoursFoldWords, yoursWords } from "../lib/tooltip-words/layers";
+import { facetWords, yoursFoldWords, yoursWords } from "../lib/tooltip-words/layers";
 import { YOURS_FACETS, type YoursFacet } from "../lib/marks/types";
 import { makeNode, makeNote, makePath } from "../lib/notes/test-fixtures";
 import { useLayers } from "../store/layers";
@@ -46,7 +46,6 @@ const NO_DATA: Props = {
   transfers: [],
   visibleTransactions: TRANSACTIONS,
   visibleLogins: LOGINS,
-  loadError: null,
 };
 
 /**
@@ -94,7 +93,8 @@ const facetRows = () => [...facetRegion().querySelectorAll("button")].filter((b)
 const facetRow = (f: YoursFacet) => facetRows()[YOURS_FACETS.indexOf(f)];
 /** The square of a row: the first thing in its label span. */
 const square = (button: HTMLElement) => (button.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
-const count = (button: HTMLElement) => button.querySelector("span.font-mono")?.textContent;
+/** The count stands in the button itself; the circle in the label is a mono span too. */
+const count = (button: HTMLElement) => [...button.children].find((c) => c.matches("span.font-mono"))?.textContent;
 
 beforeEach(() => {
   useMarksStore.getState().clear();
@@ -128,13 +128,13 @@ describe("the Dispositions row: drawn while a story is held (B21)", () => {
     expect(screen.queryByRole("button", { name: "Dispositions details" })).toBeNull();
   });
 
-  it("is the first switch of the menu, off, with the lens, the label and touched over all", () => {
+  it("is the first switch of the menu, off, with the circle of a stop, the label and touched over all", () => {
     holdWork();
     renderMenu();
     expect(switches()[0]).toBe(yours());
     expect(yours().getAttribute("aria-pressed")).toBe("false");
     expect(useLayers.getState().yoursOn).toBe(false);
-    expect(yours().querySelector('svg[data-glyph="lens"]')).not.toBeNull();
+    expect(yours().querySelector("[data-stop-disc]")).not.toBeNull();
     expect(count(yours())).toBe("5 / 6");
     expect(yours().textContent).toContain("Dispositions");
   });
@@ -163,6 +163,23 @@ describe("the Dispositions row: drawn while a story is held (B21)", () => {
     expect(yoursChevron().getAttribute("data-tip")).toBe(yoursFoldWords(false).join("\n"));
     fireEvent.click(yoursChevron());
     expect(yoursChevron().getAttribute("data-tip")).toBe(yoursFoldWords(true).join("\n"));
+  });
+});
+
+describe("the Dispositions row: its arrow and its words", () => {
+  it("has no arrow and no six rows until there is a mark", () => {
+    holdNothing();
+    useLayers.setState({ yoursOn: true });
+    renderMenu();
+    expect(screen.queryByRole("button", { name: "Dispositions details" })).toBeNull();
+  });
+
+  it("writes no decision in capitals, in its rows and in their hover texts", () => {
+    holdWork();
+    renderMenu();
+    fireEvent.click(yoursChevron());
+    const words = switches().map((b) => `${b.textContent} ${b.getAttribute("data-tip")}`).join("\n");
+    expect(words).not.toMatch(/PASS|FAIL|WAITING/);
   });
 });
 
@@ -210,7 +227,7 @@ describe("the Dispositions row: nothing touched yet (B25)", () => {
 });
 
 describe("the Dispositions row opens into six facet switches (B23)", () => {
-  it("is folded at first and opens in the order Pinned, PASS, FAIL, WAITING, Noted, In a path", () => {
+  it("is folded at first and opens in the order Pinned, Pass, Fail, Waiting, Noted, In a path", () => {
     holdWork();
     renderMenu();
     expect(yoursChevron().getAttribute("aria-expanded")).toBe("false");
@@ -218,7 +235,7 @@ describe("the Dispositions row opens into six facet switches (B23)", () => {
     fireEvent.click(yoursChevron());
     expect(yoursChevron().getAttribute("aria-expanded")).toBe("true");
     expect(facetRows()).toHaveLength(6);
-    expect(facetRows().map((b) => b.textContent?.replace(/\d+$/, ""))).toEqual(["Pinned", "PASS", "FAIL", "WAITING", "Noted", "In a path"]);
+    expect(facetRows().map((b) => b.textContent?.replace(/\d+$/, ""))).toEqual(["Pinned", "Pass", "Fail", "Waiting", "Noted", "In a path"]);
   });
 
   it("is indented 17 px, like a kind's value list", () => {
@@ -243,7 +260,7 @@ describe("the Dispositions row opens into six facet switches (B23)", () => {
     fireEvent.click(yoursChevron());
     for (const f of YOURS_FACETS) {
       expect(facetRow(f).getAttribute("data-tip")).toBe(facetWords(f).join("\n"));
-      expect(facetRow(f).textContent).toContain(FACET_LABEL[f]);
+      expect(facetRow(f).textContent).toContain(facetWords(f)[0]);
     }
   });
 
@@ -350,7 +367,7 @@ describe("the Dispositions counts read the investigator's state only (B26)", () 
     act(() =>
       useMarksStore.setState((s) => ({ nodes: [...s.nodes, makeNode({ record: { kind: "auth", id: "a2" }, pinned: true })] })),
     );
-    expect(count(yours())).toBe("6 / 6");
+    expect(count(yours())).toBe("6");
   });
 
   it("counts no place: the six are the case's five lists", () => {
@@ -361,7 +378,7 @@ describe("the Dispositions counts read the investigator's state only (B26)", () 
 });
 
 describe("the Dispositions row keeps the owner's type rules", () => {
-  it("sets no text larger than 10 px, fades nothing and rounds no box", () => {
+  it("sets no text larger than 10 px, fades nothing and rounds no box but the circle of a stop", () => {
     holdWork();
     useLayers.setState({ yoursOn: true, yoursFacets: { pinned: false, pass: true, fail: true, wait: true, noted: true, inPath: true } });
     renderMenu();
@@ -370,6 +387,7 @@ describe("the Dispositions row keeps the owner's type rules", () => {
     const sizes: number[] = [];
     for (const part of parts) {
       for (const el of [part, ...part.querySelectorAll<HTMLElement>("*")]) {
+        if (el.hasAttribute("data-stop-disc")) continue;
         for (const c of el.classList) {
           const m = /^text-\[(\d+)px\]$/.exec(c);
           if (m) sizes.push(Number(m[1]));

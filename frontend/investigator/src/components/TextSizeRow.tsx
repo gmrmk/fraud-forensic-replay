@@ -21,10 +21,10 @@ export function TextSizeRow() {
 
   return (
     <div style={{ marginTop: 8 }}>
-      <Eyebrow tone="muted">Text size</Eyebrow>
+      <Eyebrow tone="muted">Text Size</Eyebrow>
       <div
         role="group"
-        aria-label="Text size"
+        aria-label="Text Size"
         style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, marginTop: 4 }}
       >
         <StepButton

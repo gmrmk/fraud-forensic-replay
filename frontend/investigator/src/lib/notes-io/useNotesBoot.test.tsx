@@ -12,6 +12,7 @@ import { currentTransport, resetNotesTransport } from "./session";
 import { resetUnsaved } from "./unsaved";
 import { useMarksStore } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
+import { usePivotStore } from "../../store/pivot";
 import { useSchema } from "../../store/schema";
 import { entityRendererRegistry } from "../entity";
 import { makeNode, makeNote } from "../notes/test-fixtures";
@@ -37,6 +38,7 @@ beforeEach(() => {
   useMarksStore.getState().setBacking(null);
   useMarksStore.getState().clear();
   useSchema.setState({ scenarioId: null });
+  usePivotStore.setState({ windows: [] });
   entityRendererRegistry.delete("note");
 });
 afterEach(() => {
@@ -177,6 +179,25 @@ describe("useNotesBoot", () => {
     await act(async () => void (await useMarksStore.getState().togglePin({ kind: "stop", id: "rec-2" })));
     expect(ask()).toBe(true);
     await act(async () => void (await useMarksStore.getState().togglePin({ kind: "stop", id: "rec-2" })));
+    expect(ask()).toBe(false);
+  });
+
+  it("static build: the page asks while a card holds words that are not stored; a framed window's draft does not count", () => {
+    render(<Probe />);
+    const ask = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const pivot = usePivotStore.getState();
+    const card = pivot.openRecord({ kind: "stop", id: "rec-1" }, { lngLat: null, pinned: false });
+    const seed = { scenario: "card-fraud", time: 0, link: null };
+    pivot.setNoteDirty(pivot.openNote({ seed }), true);
+    const inCard = pivot.openNote({ seed }, undefined, card);
+    expect(ask()).toBe(false);
+    pivot.setNoteDirty(inCard, true);
+    expect(ask()).toBe(true);
+    pivot.setNoteDirty(inCard, false);
     expect(ask()).toBe(false);
   });
 

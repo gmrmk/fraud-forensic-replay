@@ -1,16 +1,15 @@
 // frontend/investigator/src/components/timeline/head/HeadTab.test.tsx
-// The tab that holds the only clock and is the grip, the rail it rides, the folded
-// bar's clock and the Timeline's fold button. The tab is not a keyboard stop (the track is), and
+// The tab that holds the only clock and is the grip, the rail it rides and the Timeline's
+// fold button. The tab is not a keyboard stop (the track is), and
 // taking it does not move the playhead.
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BAR_FOCUS_RING, HEAD_RAIL } from "../../../lib/bar-metrics";
-import { remaining, when, when24 } from "../../../lib/time-words";
+import { moment, remaining } from "../../../lib/time-words";
 import { useClockForm } from "../../../store/clock-form";
 import { usePlayhead } from "../../../store/playhead";
 import { makeProjector } from "../../../lib/timeline-projector";
 import { BarFold } from "./BarFold";
-import { HeadClock } from "./HeadClock";
 import { HeadRail } from "./HeadRail";
 import { HEAD_TAB_ARROW_PX, HEAD_TAB_WIDTH_PX, HeadTab } from "./HeadTab";
 
@@ -18,8 +17,6 @@ const HOUR = 3_600_000;
 const FIRST = Date.parse("2026-06-08T00:00:00Z");
 const MAX = FIRST + 10 * HOUR;
 const project = makeProjector(FIRST, MAX);
-// The advance of the mono face the bar's figures and clock use, in em (design section 8).
-const ADVANCE_PX = 6.32;
 
 const setPlayhead = (ms: number) => act(() => usePlayhead.setState({ playhead: ms }));
 const tab = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-head-tab]")!;
@@ -48,11 +45,11 @@ function mountTab(onGrab: () => void = () => {}, onRailMouseDown: () => void = (
 describe("HeadTab", () => {
   it("holds the only clock, in the clock's form", () => {
     const { container } = mountTab();
-    expect(tabText(container).textContent).toBe(when(FIRST + 5 * HOUR));
+    expect(tabText(container).textContent).toBe(moment(FIRST + 5 * HOUR));
     // Nothing else in the tab: no time left, no label.
-    expect(tab(container).textContent).toBe(when(FIRST + 5 * HOUR));
+    expect(tab(container).textContent).toBe(moment(FIRST + 5 * HOUR));
     act(() => useClockForm.setState({ h24: true }));
-    expect(tabText(container).textContent).toBe(when24(FIRST + 5 * HOUR));
+    expect(tabText(container).textContent).toBe(moment(FIRST + 5 * HOUR, "24h"));
   });
 
   it("is placed by a transform and is not a keyboard stop", () => {
@@ -72,23 +69,32 @@ describe("HeadTab", () => {
     setPlayhead(FIRST - HOUR);
     expect(tabArrow(container)!.textContent).toBe("‹");
     expect(tabArrow(container)!.getAttribute("aria-hidden")).toBe("true");
-    expect(tabText(container).textContent).toBe(when(FIRST - HOUR));
+    expect(tabText(container).textContent).toBe(moment(FIRST - HOUR));
     expect(tabText(container).contains(tabArrow(container))).toBe(false);
     setPlayhead(MAX + HOUR);
     expect(tabArrow(container)!.textContent).toBe("›");
-    expect(tabText(container).textContent).toBe(when(MAX + HOUR));
+    expect(tabText(container).textContent).toBe(moment(MAX + HOUR));
+  });
+
+  it("keeps the day in its place when the hour gains a digit: a one digit hour takes the room of two", () => {
+    const { container } = mountTab();
+    const room = () => container.querySelectorAll("[data-head-tab-digit]").length;
+    // 9:59 and 10:00 in the evening of Jun 7 in Houston.
+    setPlayhead(Date.parse("2026-06-08T02:59:00Z"));
+    expect([tabText(container).textContent, room()]).toEqual(["Sun, Jun 7 at 9:59 PM", 1]);
+    setPlayhead(Date.parse("2026-06-08T03:00:00Z"));
+    expect([tabText(container).textContent, room()]).toEqual(["Sun, Jun 7 at 10:00 PM", 0]);
+    // The 24 hour form writes two digits at every hour.
+    act(() => useClockForm.setState({ h24: true }));
+    setPlayhead(Date.parse("2026-06-08T13:05:00Z"));
+    expect([tabText(container).textContent, room()]).toEqual(["Mon, Jun 8 at 08:05", 0]);
   });
 
   it("fits its text and its arrow in its width at the longest clock", () => {
-    // The longest 12 hour clock is 19 characters: a two digit day and a two digit hour.
-    const longest = Date.parse("2026-05-20T15:06:00Z");
-    expect(when(longest)).toHaveLength(19);
-    expect(when24(longest).length).toBeLessThanOrEqual(19);
-    expect(HEAD_TAB_WIDTH_PX).toBe(128);
-    // 19 characters at the face's advance, with the arrow's own room, inside the 128 px tab.
-    expect(19 * ADVANCE_PX + HEAD_TAB_ARROW_PX).toBeLessThanOrEqual(HEAD_TAB_WIDTH_PX);
-    // The old form, the arrow and a space inside the text, did not fit: 21 characters.
-    expect(21 * ADVANCE_PX).toBeGreaterThan(HEAD_TAB_WIDTH_PX);
+    // The widest clock of the 12 hour form takes 148.4 px in the tab's face and size, measured in the running app.
+    expect(moment(Date.parse("2025-05-28T15:08:00Z"))).toBe("Wed, May 28 at 10:08 AM");
+    expect(HEAD_TAB_WIDTH_PX).toBe(164);
+    expect(148.4 + HEAD_TAB_ARROW_PX).toBeLessThanOrEqual(HEAD_TAB_WIDTH_PX);
   });
 
   it("carries a tooltip with the time left, seconds included, and the edge it waits at", () => {
@@ -154,17 +160,6 @@ describe("HeadRail", () => {
     fireEvent.mouseDown(rail);
     expect(onMouseDown).toHaveBeenCalledTimes(1);
     expect(rail.textContent).toBe("child");
-  });
-});
-
-describe("HeadClock", () => {
-  it("shows the clock in its form and says the time left in its tooltip", () => {
-    const { container } = render(<HeadClock maxTime={MAX} noun="event" />);
-    const el = container.querySelector<HTMLElement>("[data-head-clock]")!;
-    expect(el.textContent).toBe(when(FIRST + 5 * HOUR));
-    expect(el.getAttribute("data-tip")).toContain(remaining(5 * HOUR));
-    act(() => useClockForm.setState({ h24: true }));
-    expect(el.textContent).toBe(when24(FIRST + 5 * HOUR));
   });
 });
 

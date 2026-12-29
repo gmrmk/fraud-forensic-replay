@@ -56,7 +56,7 @@ export function MarksLayer({ project }: { project: TimelineProjector }) {
           className={`absolute ${place.className} ${LABEL}`}
           style={{ ...place.style, bottom: -1, zIndex: 4 }}
         >
-          A to B · {formatGap(b - a)}
+          A to B, {formatGap(b - a)}
         </span>
       )}
     </>

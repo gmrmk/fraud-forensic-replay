@@ -5,7 +5,7 @@
  * a quote wraps and lifts, and no command ever leaves a document the schema refuses.
  */
 import { describe, it, expect } from "vitest";
-import { TextSelection, type EditorState } from "prosemirror-state";
+import { AllSelection, TextSelection, type EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { COMMANDS, activeFormats, enabledFormats } from "./editor-commands";
 import { createNoteState } from "./editor-state";
@@ -68,6 +68,83 @@ describe("lists", () => {
       if (n.type.name === "list_item") expect(n.childCount).toBe(1);
     });
     checked(s);
+  });
+});
+
+describe("the caret and the selection after a list button", () => {
+  const press = (s: EditorState, ...kinds: (keyof typeof COMMANDS)[]) => kinds.reduce(run, s);
+  const ends = (s: EditorState) => [s.selection.anchor, s.selection.head];
+  const covered = (s: EditorState) => s.doc.textBetween(s.selection.from, s.selection.to, "\n");
+  /** The text of the caret's block before and after the caret. */
+  const around = ({ selection: { $head } }: EditorState) => [
+    $head.parent.textContent.slice(0, $head.parentOffset),
+    $head.parent.textContent.slice($head.parentOffset),
+  ];
+  const lists = ["bullet_list", "ordered_list"] as const;
+
+  describe.each(lists)("%s", (kind) => {
+    it("a caret inside a word stays between the same letters, and a typed letter joins the word", () => {
+      let s = press(select(createNoteState({ body: two }), 7, 7), kind);
+      expect(s.selection.empty).toBe(true);
+      expect(around(s)).toEqual(["t", "wo"]);
+      s = s.apply(s.tr.insertText("X"));
+      expect(flattenDoc(s.doc)).toBe("one\ntXwo\nthree");
+      checked(s);
+    });
+
+    it.each([
+      ["forwards", 2, 8],
+      ["backwards", 8, 2],
+    ])("a selection over two paragraphs, %s, covers the same letters", (_, anchor, head) => {
+      const s = press(select(createNoteState({ body: two }), anchor, head), kind);
+      expect(covered(s)).toBe("ne\ntw");
+      expect(s.selection.anchor < s.selection.head).toBe(anchor < head);
+      checked(s);
+    });
+
+    it.each([
+      ["caret", 13, 13],
+      ["forward selection", 7, 13],
+      ["backward selection", 13, 7],
+    ])("a second press gives the old %s back", (_, anchor, head) => {
+      let s = press(select(createNoteState({ body: two }), anchor, head), kind);
+      s = press(s, kind);
+      expect(typesOf(s)).toEqual(["paragraph", "paragraph", "paragraph"]);
+      expect(ends(s)).toEqual([anchor, head]);
+    });
+  });
+
+  it("a caret in an empty paragraph stays in the empty item, and in the empty paragraph again", () => {
+    let s = createNoteState({ body: doc(para(text("one")), para()) });
+    s = press(select(s, 1, 6), "bullet_list");
+    s = select(s, s.doc.content.size - 3, s.doc.content.size - 3); // the empty item's paragraph
+    s = press(s, "bullet_list");
+    expect(typesOf(s)).toEqual(["paragraph", "paragraph"]);
+    expect(ends(s)).toEqual([6, 6]);
+    s = press(select(s, 6, 6), "bullet_list");
+    expect(s.selection.empty).toBe(true);
+    expect(s.selection.$head.node(-1).type.name).toBe("list_item");
+    expect(s.selection.$head.parent.content.size).toBe(0);
+    checked(s);
+  });
+
+  it("with everything selected, all text stays selected", () => {
+    let s = createNoteState({ body: two });
+    s = press(s.apply(s.tr.setSelection(new AllSelection(s.doc))), "bullet_list");
+    expect(typesOf(s)).toEqual(["bullet_list"]);
+    expect(covered(s)).toBe("one\ntwo\nthree");
+    s = press(s, "bullet_list");
+    expect(typesOf(s)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    expect(covered(s)).toBe("one\ntwo\nthree");
+  });
+
+  it("a selection that ends after the list covers the same letters when the list is taken off", () => {
+    let s = press(select(createNoteState({ body: two }), 2, 2), "bullet_list");
+    s = select(s, 4, s.doc.content.size - 4); // from "one" to inside "three"
+    const before = covered(s);
+    s = press(s, "bullet_list");
+    expect(typesOf(s)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    expect(covered(s)).toBe(before);
   });
 });
 

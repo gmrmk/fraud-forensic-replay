@@ -19,6 +19,7 @@ describe("GlobeMap: the card layers' visibility", () => {
     const lines = setLines.filter((l) => l.includes('"ml-places-halo"'));
     expect(lines, "one set([...]) line names ml-places-halo").toHaveLength(1);
     expect(lines[0].trim()).toMatch(/, showPlaces\);$/);
+    expect(lines[0], "the grey dots of places go with it").toContain('"ml-places-unlit"');
   });
 
   it("the visibility effect depends on the Places switch only", () => {

@@ -98,9 +98,9 @@ describe("the Yours row's words", () => {
 
   it("says what each facet keeps while Dispositions is on", () => {
     expect(facetWords("pinned")).toEqual(["Pinned", "With Dispositions on, keeps the records you pinned."]);
-    expect(facetWords("pass")).toEqual(["PASS", "With Dispositions on, keeps the records you marked PASS."]);
-    expect(facetWords("fail")).toEqual(["FAIL", "With Dispositions on, keeps the records you marked FAIL."]);
-    expect(facetWords("wait")).toEqual(["WAITING", "With Dispositions on, keeps the records you marked WAITING."]);
+    expect(facetWords("pass")).toEqual(["Pass", "With Dispositions on, keeps the records you marked Pass."]);
+    expect(facetWords("fail")).toEqual(["Fail", "With Dispositions on, keeps the records you marked Fail."]);
+    expect(facetWords("wait")).toEqual(["Waiting", "With Dispositions on, keeps the records you marked Waiting."]);
     expect(facetWords("noted")).toEqual(["Noted", "With Dispositions on, keeps the records your notes link to."]);
     expect(facetWords("inPath")).toEqual(["In a path", "With Dispositions on, keeps the records in your paths."]);
   });

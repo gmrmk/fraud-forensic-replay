@@ -12,8 +12,9 @@ import {
   sectionFoldName,
   sectionFoldWords,
   fieldRowWords,
+  modelWords,
 } from "./inspector";
-import { when, when24 } from "../time-words";
+import { moment } from "../time-words";
 
 const T = Date.parse("2026-06-08T17:00:00-05:00");
 
@@ -33,7 +34,7 @@ describe("the words of a record link in the Inspector", () => {
     expect(recordRefWords("Member", "mem-5169", T)).toEqual([
       "Member",
       `Record mem-5169`,
-      `Time ${when(T)}`,
+      `Time ${moment(T)}`,
       "Press to open this record.",
     ]);
   });
@@ -47,8 +48,8 @@ describe("the words of a record link in the Inspector", () => {
   });
 
   it("prints the time in the clock's form", () => {
-    expect(recordRefWords("Member", "mem-5169", T, "24h")[2]).toBe(`Time ${when24(T)}`);
-    expect(recordRefWords("Member", "mem-5169", T, "12h")[2]).toBe(`Time ${when(T)}`);
+    expect(recordRefWords("Member", "mem-5169", T, "24h")[2]).toBe(`Time ${moment(T, "24h")}`);
+    expect(recordRefWords("Member", "mem-5169", T, "12h")[2]).toBe(`Time ${moment(T)}`);
   });
 
   it("keeps the id in the second line whole: it is the only place the app prints it for such a value", () => {
@@ -71,7 +72,7 @@ describe("the words of a record link in the Inspector", () => {
 
   describe("the Shared values section", () => {
     it("titles the section", () => {
-      expect(SHARED_VALUES).toBe("Shared values");
+      expect(SHARED_VALUES).toBe("Shared Values");
     });
 
     it("names a row for its text: the kind's label, the field's label and 'r of n'", () => {
@@ -95,10 +96,10 @@ describe("the words of a record link in the Inspector", () => {
         "Decision",
         "Event IDs nw-0004",
         "Record dc-0001",
-        `Time ${when(T)}`,
+        `Time ${moment(T)}`,
         "Press to open this record.",
       ]);
-      expect(sharedDecisionWords("Decision", "Event IDs", "nw-0004", "dc-0001", T, "24h")[3]).toBe(`Time ${when24(T)}`);
+      expect(sharedDecisionWords("Decision", "Event IDs", "nw-0004", "dc-0001", T, "24h")[3]).toBe(`Time ${moment(T, "24h")}`);
       expect(sharedDecisionWords("Decision", "Event IDs", "nw-0004", "dc-0001", null)).toEqual([
         "Decision",
         "Event IDs nw-0004",
@@ -155,6 +156,11 @@ describe("the words of a record link in the Inspector", () => {
         expect(lines[0]).not.toMatch(/\b(fraud|fail|pass|waiting|alarm|suspect|risk)\b/i);
       }
     });
+  });
+
+  it("gives the model's tooltip: its name, the raw score, and the version when there is one", () => {
+    expect(modelWords("0.930", "f14e")).toEqual(["Model", "Raw score 0.930", "Version f14e"]);
+    expect(modelWords("<0.001", null)).toEqual(["Model", "Raw score <0.001"]);
   });
 
   it("names no field or kind of any pack and holds no clock", () => {

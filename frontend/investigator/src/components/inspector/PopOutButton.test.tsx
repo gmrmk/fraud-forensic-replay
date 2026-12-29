@@ -25,7 +25,9 @@ describe("PopOutButton", () => {
   it("its tooltip repeats the accessible name, so a screen reader does not read it twice", () => {
     render(<PopOutButton entity={signIn} view={view} />);
     const btn = screen.getByRole("button", { name: "Pop out Sign-in beside its pin" });
-    expect(btn.getAttribute("title")).toBe(btn.getAttribute("aria-label"));
+    expect(btn.getAttribute("data-tip")).toBe(btn.getAttribute("aria-label"));
+    expect(btn.hasAttribute("aria-description")).toBe(false);
+    expect(btn.hasAttribute("title")).toBe(false);
   });
 
   it("hands focus to the window it opens, and again when pressed for the open window", () => {

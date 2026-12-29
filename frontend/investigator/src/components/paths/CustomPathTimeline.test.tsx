@@ -8,19 +8,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { CustomPathTimeline } from "./CustomPathTimeline";
-import { AHEAD_OPACITY, DRAFT_OPACITY, LINE, UNCHOSEN_OPACITY } from "./path-geometry";
+import { DRAFT_OPACITY, UNCHOSEN_OPACITY } from "./path-geometry";
+import { TRACK_LINE } from "./track-geometry";
 import { usePathSession } from "./path-session";
 import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
 import { recordNode } from "../../lib/verdict-fixtures";
-import { makePath } from "../../lib/notes/test-fixtures";
+import { makeNode, makePath } from "../../lib/notes/test-fixtures";
 import type { ScenarioNode } from "../../lib/scenarios";
 import { useClockForm } from "../../store/clock-form";
+import { useDataPaths } from "../../store/data-paths";
 import { useLayers } from "../../store/layers";
 import { useMarksStore } from "../../store/marks";
 import { useNavigation } from "../../store/navigation";
 import { usePivotData } from "../../store/pivot-data";
 import { usePlayhead } from "../../store/playhead";
 import { useSchema } from "../../store/schema";
+import { useSelection } from "../../store/selection";
+import { useTagMenu } from "../../store/tag-menu";
 
 const live = vi.hoisted(() => ({ words: 0 }));
 // Counts the words built for the plates, so a render of the layer can be counted; the words stay real.
@@ -71,7 +75,10 @@ function resetStores() {
   useSchema.setState({ nodes: [recordNode, meterNode] });
   usePivotData.setState({ entities: [...ENTITIES, METER], transactions: [], logins: [], accountEvents: [], transfers: [] });
   useMarksStore.setState({ scenario: "card-fraud", paths: [], nodes: [] });
-  usePathSession.setState({ draft: null, hidden: [], chosen: null });
+  usePathSession.setState({ draft: null, hidden: [], chosen: null, shown: null, pointed: null, picked: null });
+  useDataPaths.setState({ paths: [], all: [] });
+  useSelection.setState({ selected: null });
+  useTagMenu.setState({ req: null });
   usePlayhead.setState({ playhead: T0 + 10 * HOUR, minTime: T0, maxTime: T0 + SPAN, windowMin: T0, windowMax: T0 + SPAN });
   useLayers.setState({ hiddenKinds: [], hiddenValues: {} });
   useClockForm.setState({ h24: false });
@@ -126,13 +133,13 @@ describe("CustomPathTimeline: the line", () => {
     const ls = lines(container);
     expect(ls).toHaveLength(3);
     for (const l of ls) {
-      expect(l.getAttribute("stroke-width")).toBe(String(LINE.timeline.width));
-      expect(l.getAttribute("stroke-dasharray")).toBe(LINE.timeline.dash);
+      expect(l.getAttribute("stroke-width")).toBe(String(TRACK_LINE.width));
+      expect(l.getAttribute("stroke-dasharray")).toBe(TRACK_LINE.dash);
       expect(l.getAttribute("stroke")).toBe("rgb(var(--text-rgb) / 0.85)");
       expect(l.getAttribute("stroke-linecap")).toBe("butt");
     }
-    expect(LINE.timeline.width).toBe(1.5);
-    expect(LINE.timeline.dash).toBe("6 2");
+    expect(TRACK_LINE.width).toBe(1.5);
+    expect(TRACK_LINE.dash).toBe("6 2");
     // Each stretch joins one stop to the next, x in percent of the window, y the stop's lane.
     expect(ls.map((l) => [l.getAttribute("x1"), l.getAttribute("y1"), l.getAttribute("x2"), l.getAttribute("y2")])).toEqual([
       ["0%", "25%", "10%", "25%"],
@@ -209,7 +216,7 @@ describe("CustomPathTimeline: the line", () => {
 });
 
 describe("CustomPathTimeline: the casing under the line", () => {
-  it("draws one casing line for each stretch, with the dash line's ends, mask and strength, in the panel's glass tint, 3.5 px wide and unbroken", () => {
+  it("draws one casing line for each stretch, with the dash line's ends, mask and strength, in the panel's own colour, 3.5 px wide and unbroken", () => {
     useMarksStore.setState({ paths: [path("a", FOUR)] });
     const { container } = render(<CustomPathTimeline {...props()} />);
     const cs = casings(container);
@@ -217,9 +224,9 @@ describe("CustomPathTimeline: the casing under the line", () => {
     expect(cs).toHaveLength(3);
     expect(ls).toHaveLength(3);
     cs.forEach((c, i) => {
-      expect(c.getAttribute("stroke")).toBe("rgb(var(--glass-tint))");
+      expect(c.getAttribute("stroke")).toBe("rgb(var(--panel-base))");
       expect(c.getAttribute("stroke-width")).toBe("3.5");
-      expect(c.getAttribute("stroke-width")).toBe(String(LINE.timeline.casingWidth));
+      expect(c.getAttribute("stroke-width")).toBe(String(TRACK_LINE.casingWidth));
       expect(c.hasAttribute("stroke-dasharray")).toBe(false);
       expect(c.getAttribute("stroke-linecap")).toBe("butt");
       expect(c.getAttribute("data-path-casing")).toBe(PATH_ID("a"));
@@ -260,22 +267,21 @@ describe("CustomPathTimeline: the casing under the line", () => {
 });
 
 describe("CustomPathTimeline: plates that touch join", () => {
-  const MIDDLE_DOT = String.fromCodePoint(0xb7);
   const T100 = { width: 100, height: 32 };
   const T300 = { width: 300, height: 32 };
-  const faceOpacity = (b: HTMLElement) => (b.querySelector("[data-stop-plate]") as HTMLElement).style.opacity;
+  const isLater = (b: HTMLElement) => (b.querySelector("[data-stop-plate]") as HTMLElement).style.borderStyle === "dashed";
 
-  it("draws four plates that would touch as one, led by the lens, reading 1, 2, 3 and 4 with the middle dot between", () => {
+  it("draws four circles that would touch as one pill reading 1 to 4", () => {
     useMarksStore.setState({ paths: [path("a", FOUR)] });
     const { container } = render(<CustomPathTimeline {...props({ trackPx: T100 })} />);
     const ps = plates(container);
     expect(ps).toHaveLength(1);
     const p = ps[0];
-    expect(p.textContent).toBe(["1", "2", "3", "4"].join(MIDDLE_DOT));
-    expect(p.querySelectorAll('[data-glyph="lens"]')).toHaveLength(1);
+    expect(p.textContent).toBe("1 to 4");
+    expect((p.querySelector("[data-stop-plate]") as HTMLElement).className).toContain("rounded-full");
     expect(p.getAttribute("data-path-plate")).toBe(`${PATH_ID("a")}|1+2+3+4`);
-    // It stands where plate 1 stands and grows to the right: the lens plate is 20.5 wide and the four-stop plate 53.5.
-    expect(p.style.left).toBe("calc(0% + 30px)");
+    // It stands where plate 1 stands and grows to the right: the first circle is 16 wide and the four-stop pill 54.
+    expect(p.style.left).toBe("calc(0% + 35px)");
     expect(p.style.top).toBe("calc(25% - 3px)");
     expect(p.style.transform).toBe("translate(-100%, -100%)");
     expect(p.style.zIndex).toBe("4");
@@ -289,6 +295,18 @@ describe("CustomPathTimeline: plates that touch join", () => {
     expect(p.getAttribute("aria-label")).toBe("Stops 1, 2, 3 and 4 of 4, Path 1. 1 Login-like: e1");
   });
 
+  it("under the clock's tab at the end of the track a circle hangs below its dot, and a second path's one steps down", () => {
+    useMarksStore.setState({ paths: [path("a", FOUR), path("b", [ref(4)], 2)] });
+    const { container } = render(<CustomPathTimeline {...props({ span: 3 * HOUR, trackPx: { width: 900, height: 32 } })} />);
+    const place = (key: string) => {
+      const { top, transform } = plates(container).find((p) => p.getAttribute("data-path-plate") === key)!.style;
+      return [top, transform];
+    };
+    expect(place(`${PATH_ID("a")}|1`)).toEqual(["calc(25% - 3px)", "translate(-100%, -100%)"]);
+    expect(place(`${PATH_ID("a")}|4`)).toEqual(["calc(25% + 3px)", "translate(-100%, 0)"]);
+    expect(place(`${PATH_ID("b")}|1`)).toEqual(["calc(25% + 21px)", "translate(-100%, 0)"]);
+  });
+
   it("draws them apart on a wider track, with today's styles, and joins them again when the window widens", () => {
     useMarksStore.setState({ paths: [path("a", FOUR)] });
     const { container, rerender } = render(<CustomPathTimeline {...props({ trackPx: T100 })} />);
@@ -300,18 +318,18 @@ describe("CustomPathTimeline: plates that touch join", () => {
     // A window forty hours wide puts the stops 2.5 percent apart: 7.5 px on this track, so they touch.
     rerender(<CustomPathTimeline {...props({ trackPx: T300, span: 40 * HOUR })} />);
     expect(plates(container)).toHaveLength(1);
-    expect(plates(container)[0].textContent).toBe(["1", "2", "3", "4"].join(MIDDLE_DOT));
+    expect(plates(container)[0].textContent).toBe("1 to 4");
   });
 
-  it("dims a joined plate only when every stop in it is after the playhead, and never the line", () => {
+  it("dashes a joined pill only when every stop in it is after the playhead, and never the line", () => {
     useMarksStore.setState({ paths: [path("a", FOUR)] });
     act(() => usePlayhead.setState({ playhead: T0 + 1.5 * HOUR }));
     const { container } = render(<CustomPathTimeline {...props({ trackPx: T100 })} />);
     expect(plates(container)).toHaveLength(1);
-    expect(faceOpacity(plates(container)[0])).toBe("");
+    expect(isLater(plates(container)[0])).toBe(false);
     expect(lines(container).map((l) => l.getAttribute("opacity"))).toEqual(["1", "1", "1"]);
     act(() => usePlayhead.setState({ playhead: T0 - HOUR }));
-    expect(faceOpacity(plates(container)[0])).toBe(String(AHEAD_OPACITY));
+    expect(isLater(plates(container)[0])).toBe(true);
     expect(lines(container).map((l) => l.getAttribute("opacity"))).toEqual(["1", "1", "1"]);
   });
 
@@ -343,8 +361,8 @@ describe("CustomPathTimeline: plates that touch join", () => {
     const { container } = render(<CustomPathTimeline {...props({ trackPx: T100 })} />);
     const ps = plates(container);
     expect(ps.map((p) => p.getAttribute("data-path-plate"))).toEqual([`${PATH_ID("a")}|1+2+3+4`, `${PATH_ID("b")}|1+2+3+4`]);
-    // The second path's plate stands 13 px above the first, as a second path's plate always does.
-    expect(ps.map((p) => p.style.top)).toEqual(["calc(25% - 3px)", "calc(25% - 16px)"]);
+    // The second path's plate stands 18 px above the first, as a second path's plate always does.
+    expect(ps.map((p) => p.style.top)).toEqual(["calc(25% - 3px)", "calc(25% - 21px)"]);
   });
 
   it("does not render again for a playhead move between two stop times, on a track where the plates stand apart", () => {
@@ -431,17 +449,17 @@ describe("CustomPathTimeline: the plates", () => {
     }
   });
 
-  it("is mono 8 px, square, with the lens at 7 px on plate 1 only", () => {
+  it("draws each stop as the round circle of the track, with its number", () => {
     useMarksStore.setState({ paths: [path("a", FOUR)] });
     const { container } = render(<CustomPathTimeline {...props()} />);
-    const faces = plates(container).map((p) => p.querySelector("[data-stop-plate]") as HTMLElement);
+    const faces = plates(container).map((p) => p.querySelector("[data-stop-disc]") as HTMLElement);
+    expect(faces.map((f) => [f.getAttribute("data-stop-disc"), f.textContent])).toEqual([["track", "1"], ["track", "2"], ["track", "3"], ["track", "4"]]);
     for (const f of faces) {
+      expect(f.className).toContain("rounded-full");
+      expect(f.className).toContain("h-[13px]");
       expect(f.className).toContain("text-[8px]");
-      expect(f.className).toContain("font-mono");
-      expect(f.className).not.toMatch(/rounded/);
     }
-    expect(faces.map((f) => f.querySelectorAll('[data-glyph="lens"]').length)).toEqual([1, 0, 0, 0]);
-    expect(faces[0].querySelector('[data-glyph="lens"]')?.getAttribute("width")).toBe("7");
+    expect(container.querySelectorAll('[data-glyph="lens"]')).toHaveLength(0);
   });
 
   it("sits a magnitude kind's stop and a stop whose kind has no lane at the track's middle", () => {
@@ -450,11 +468,11 @@ describe("CustomPathTimeline: the plates", () => {
     expect(plates(container).map((p) => p.style.top)).toEqual(["calc(25% - 3px)", "calc(50% - 3px)", "calc(25% - 3px)"]);
   });
 
-  it("gives the plate of the same record in a second path a place 13 px above the first", () => {
+  it("gives the plate of the same record in a second path a place 18 px above the first", () => {
     useMarksStore.setState({ paths: [path("a", [ref(1), ref(2)], 1), path("b", [ref(2), ref(3)], 2)] });
     const { container } = render(<CustomPathTimeline {...props()} />);
     const tops = plates(container).map((p) => p.style.top);
-    expect(tops).toEqual(["calc(25% - 3px)", "calc(25% - 3px)", "calc(25% - 16px)", "calc(25% - 3px)"]);
+    expect(tops).toEqual(["calc(25% - 3px)", "calc(25% - 3px)", "calc(25% - 21px)", "calc(25% - 3px)"]);
   });
 
   it("words each plate on its button: the name, and the tooltip with the record and its time", () => {
@@ -465,6 +483,11 @@ describe("CustomPathTimeline: the plates", () => {
     const lines3 = p.getAttribute("data-tip")!.split("\n");
     expect(lines3.slice(0, 2)).toEqual(["Stop 2 of 4, Path 1", "Login-like: e2"]);
     expect(lines3[2]).toMatch(/^Time: /);
+    expect(lines3[3]).toMatch(/^From stop 1: \d/);
+    // What he put on the record comes from the marks.
+    act(() => useMarksStore.setState({ nodes: [makeNode({ record: { kind: ENTITIES[1].kind, id: "e2" }, disposition: "fail" })] }));
+    expect(p.getAttribute("data-tip")).toContain("You marked this Fail.");
+    expect(p.getAttribute("aria-label")).toBe("Stop 2 of 4, Path 1. Login-like: e2. Fail");
   });
 
   it("does not let a press on a plate reach the track: no seek, no scrub", () => {
@@ -486,14 +509,54 @@ describe("CustomPathTimeline: the plates", () => {
     fireEvent.click(plates(container)[2]);
     expect(navigateMock()).toHaveBeenCalledTimes(1);
     expect(navigateMock().mock.calls[0][0]).toMatchObject({ kind: "entity", entity: { id: "e3" } });
+    // The globe turns to the stop and keeps its distance.
+    expect(navigateMock().mock.calls[0][1]).toEqual({ pan: false });
   });
 
-  it("dims the plates of the stops after the playhead to 0.45 and leaves the line whole", () => {
+  it("makes the list show a path whose circle is pressed, and not the one being drawn", () => {
+    useMarksStore.setState({ paths: [path("a", [ref(1), ref(2)], 1), path("b", [ref(3), ref(4)], 2)] });
+    const { container } = render(<CustomPathTimeline {...props()} />);
+    fireEvent.click(plates(container)[2]);
+    expect(usePathSession.getState().shown).toBe(PATH_ID("b"));
+    act(() => {
+      usePathSession.getState().start("Path 3");
+      usePathSession.getState().addStop(ref(1));
+    });
+    fireEvent.click(plates(container)[4]);
+    expect(usePathSession.getState().shown).toBe(PATH_ID("b"));
+  });
+
+  it("asks for the menu on a right press, with the stop's record, and on a pill with all of them", () => {
+    useMarksStore.setState({ paths: [path("a", FOUR)] });
+    const { container, rerender } = render(<CustomPathTimeline {...props()} />);
+    fireEvent.contextMenu(plates(container)[1], { clientX: 40, clientY: 50 });
+    expect(useTagMenu.getState().req).toMatchObject({ records: [ref(2)], door: "tick", at: { x: 40, y: 50 } });
+    rerender(<CustomPathTimeline {...props({ trackPx: { width: 100, height: 32 } })} />);
+    fireEvent.contextMenu(plates(container)[0]);
+    expect(useTagMenu.getState().req?.records).toEqual(FOUR);
+    expect(navigateMock()).not.toHaveBeenCalled();
+  });
+
+  it("points at a stop under the pointer and lets go on leaving, and rings the pointed and the selected stop", () => {
+    useMarksStore.setState({ paths: [path("a", FOUR)] });
+    const { container } = render(<CustomPathTimeline {...props()} />);
+    const ringed = () => [...container.querySelectorAll("[data-stop-disc][data-on]")].map((f) => f.textContent);
+    expect(ringed()).toEqual([]);
+    fireEvent.pointerEnter(plates(container)[1]);
+    expect(usePathSession.getState().pointed).toBe("login_like:e2");
+    expect(ringed()).toEqual(["2"]);
+    fireEvent.pointerLeave(plates(container)[1]);
+    expect(usePathSession.getState().pointed).toBeNull();
+    act(() => useSelection.setState({ selected: { kind: "entity", entity: ENTITIES[2] } }));
+    expect(ringed()).toEqual(["3"]);
+  });
+
+  it("draws the stops after the playhead hollow and dashed, and leaves the line whole", () => {
     useMarksStore.setState({ paths: [path("a", FOUR)] });
     act(() => usePlayhead.setState({ playhead: T0 + 1.5 * HOUR }));
     const { container } = render(<CustomPathTimeline {...props()} />);
-    const faces = plates(container).map((p) => (p.querySelector("[data-stop-plate]") as HTMLElement).style.opacity);
-    expect(faces).toEqual(["", "", String(AHEAD_OPACITY), String(AHEAD_OPACITY)]);
+    const later = plates(container).map((p) => (p.querySelector("[data-stop-disc]") as HTMLElement).hasAttribute("data-later"));
+    expect(later).toEqual([false, false, true, true]);
     expect(lines(container).map((l) => l.getAttribute("opacity"))).toEqual(["1", "1", "1"]);
   });
 
@@ -506,11 +569,11 @@ describe("CustomPathTimeline: the plates", () => {
     useMarksStore.setState({ paths: [path("a", [ref(1), ref(2)])] });
     act(() => usePlayhead.setState({ playhead: T0 + 0.5 * HOUR }));
     const { container } = render(<CustomPathTimeline {...props()} />);
-    const dims = () => plates(container).map((p) => (p.querySelector("[data-stop-plate]") as HTMLElement).style.opacity);
-    expect(dims()).toEqual(["", String(AHEAD_OPACITY)]);
+    const later = () => plates(container).map((p) => (p.querySelector("[data-stop-disc]") as HTMLElement).hasAttribute("data-later"));
+    expect(later()).toEqual([false, true]);
     act(() => usePlayhead.setState({ playhead: T0 + 0.9 * HOUR }));
     act(() => useMarksStore.setState({ paths: [path("b", [ref(5), ref(3)], 2)] }));
-    expect(dims()).toEqual(["", String(AHEAD_OPACITY)]);
+    expect(later()).toEqual([false, true]);
   });
 
   it("does not render again for a playhead move between two stop times, and does when it crosses one", () => {
@@ -523,5 +586,24 @@ describe("CustomPathTimeline: the plates", () => {
     expect(live.words).toBe(built);
     act(() => usePlayhead.setState({ playhead: T0 + 2.5 * HOUR }));
     expect(live.words).toBeGreaterThan(built);
+  });
+});
+
+describe("CustomPathTimeline: a picked path of the data", () => {
+  const data = { ...makePath({ id: "data:login_like:g", seq: 0, name: "g", stops: FOUR }), kind: "login_like", countries: [], miles: 0 };
+  const pickData = () => {
+    useLayers.setState({ pathKinds: { login_like: true } });
+    useDataPaths.setState({ paths: [data], all: [data] });
+    act(() => usePathSession.getState().pick(data.id));
+  };
+
+  it("is drawn on the track as a saved path is, and a press on a circle leaves the list's own choice", () => {
+    pickData();
+    const { container } = render(<CustomPathTimeline {...props()} />);
+    expect(lines(container)).toHaveLength(3);
+    expect(plates(container)).toHaveLength(4);
+    act(() => usePathSession.setState({ shown: PATH_ID("a") }));
+    fireEvent.click(plates(container)[0]);
+    expect(usePathSession.getState().shown).toBe(PATH_ID("a"));
   });
 });

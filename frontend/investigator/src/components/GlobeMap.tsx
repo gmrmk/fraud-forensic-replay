@@ -48,6 +48,7 @@ import {
   repopulateGlobeSources,
   styleFor,
   txFC,
+  landingStops,
   loginFC,
   placeFC,
   type GlobeSourceData,
@@ -56,9 +57,18 @@ import { useTimezoneOverlay } from "./useTimezoneOverlay";
 import { useGlobeSourceSnapshot } from "./useGlobeSourceSnapshot";
 import { useBloomPulse, type MarkerHandlers } from "./useBloomPulse";
 import { useRadarPulse } from "./useRadarPulse";
+import { useAlarmRing } from "./useAlarmRing";
 import { useStableList } from "../hooks/useStableList";
 import { useCameraMoves } from "./useCameraMoves";
-import { bindGenericMarkers, genericFC, recolourGenericFC } from "../lib/globe/generic-markers";
+import { alarmPlaces, bindGenericMarkers, genericFC, recolourGenericFC } from "../lib/globe/generic-markers";
+import { recordKey } from "../lib/marks/types";
+import { linesOf, type GlobeLines } from "../lib/paths";
+import { useDataPaths } from "../store/data-paths";
+import { useLitKeys } from "../store/lit";
+import { useMatchSet } from "../store/match-set";
+import { usePickedPath } from "./paths/path-session";
+import { alarmedRecords, overlaysOf } from "../lib/verdicts";
+import type { Decision } from "../lib/decisions";
 import { storyInkNow, useStoryInk } from "../store/kind-ink";
 import { magnitudeMaxima } from "../lib/magnitude";
 import { usePivotData } from "../store/pivot-data";
@@ -66,12 +76,14 @@ import type { Entity } from "../lib/entity";
 import { repaintGlobeColors } from "../lib/globe/repaint";
 import { wireAutoPitch } from "../lib/globe/autoPitch";
 import { wireEyesHarness } from "../lib/globe/eyesHarness";
+import { askAgain } from "../lib/globe/askAgain";
 import { resolvePalette } from "../theme/resolve";
 import { useTheme } from "../store/theme";
 import { useLabelCap } from "../hooks/useLabelCap";
 import type { LoginEvent, Place, Transaction } from "../types";
 import { GlobeBadgeLayer } from "./verdict/GlobeBadgeLayer";
 import { CustomPathGlobeLayer } from "./paths/CustomPathGlobeLayer";
+import { sidesOn } from "./paths/custom-path-map";
 
 // Houston anchor (Memorial / Energy Corridor) - Customer A.
 const INITIAL_VIEW = {
@@ -98,10 +110,9 @@ interface Props {
   places: Place[];
   /** Playhead-visible manifest-declared entities (a non-bank pack's sign-ins, usage ...). */
   genericEntities?: Entity[];
+  /** The case's rule decisions, all of them: the place of a record one fired on is drawn red. */
+  ruleDecisions?: Decision[];
   paths: Path[];
-  onTransactionClick?: (t: Transaction) => void;
-  onLoginClick?: (l: LoginEvent) => void;
-  onPlaceClick?: (p: Place) => void;
   onMapReady?: (map: maplibregl.Map) => void;
   /** The active scenario's home camera: `null` none, `undefined` not known yet (the map waits). */
   scenarioHome: ScenarioHome | null | undefined;
@@ -149,6 +160,7 @@ function selectedSelTarget(): { source: "ml-auths" | "ml-logins" | "ml-places" |
 // reused by repopulateGlobeSources after a basemap swap) - imported above.
 
 const NO_GENERIC: Entity[] = [];
+const NO_RULES: Decision[] = [];
 
 /** The map sources whose marks the tooltip names (places have no record to word). */
 const TIP_SOURCES = ["ml-auths", "ml-logins", "ml-generic"] as const;
@@ -167,10 +179,8 @@ export function GlobeMap({
   logins: loginsIn,
   places: placesIn,
   genericEntities: genericEntitiesIn = NO_GENERIC,
+  ruleDecisions = NO_RULES,
   paths,
-  onTransactionClick,
-  onLoginClick,
-  onPlaceClick,
   onMapReady,
   scenarioHome,
 }: Props) {
@@ -207,10 +217,19 @@ export function GlobeMap({
   // data effects don't re-fire on a theme flip, so they won't re-fill the wiped
   // sources). runSetup feeds this to repopulateGlobeSources.
   const sourceDataRef = useRef<GlobeSourceData | null>(null);
-  // Paths from props, mirrored into a ref so the arc custom layer's GL render
-  // callback reads the latest without re-adding the layer.
+  // Paths from props, mirrored into a ref for the camera, which follows them whatever is open.
   const pathsRef = useRef<Path[]>([]);
   useEffect(() => { pathsRef.current = paths; }, [paths]);
+  // The records that keep their colours while Matches or a path is open; null while nothing is.
+  const lit = useLitKeys();
+  // The lines as they are drawn now, in a ref so the custom layers' GL render callbacks read the latest
+  // without being added again. A layer builds its meshes when its array changes identity, hence the memo.
+  const open = lit !== null;
+  const picked = usePickedPath()?.id ?? null;
+  const walked = useMatchSet() === null ? picked : null; // Matches opened over a picked path takes its place
+  const lines = useMemo(() => linesOf(paths, open, walked), [paths, open, walked]);
+  const linesRef = useRef<GlobeLines>(lines);
+  useEffect(() => { linesRef.current = lines; }, [lines]);
   // onMapReady callback - mirrored into a ref so the once-bound style handler
   // always calls the current value without a stale closure.
   const onMapReadyRef = useRef(onMapReady);
@@ -225,8 +244,6 @@ export function GlobeMap({
   // bound once in the mount effect but must see current data on every click.
   const markerHandlersRef = useRef<MarkerHandlers | null>(null);
 
-  const showAuths = useLayers((s) => s.showAuths);
-  const showLogins = useLayers((s) => s.showLogins);
   const showPlaces = useLayers((s) => s.showPlaces);
   const showTimezone = useLayers((s) => s.showTimezone);
 
@@ -249,38 +266,43 @@ export function GlobeMap({
   // layer separately so the main auth layer doesn't rebuild GPU buffers
   // every 80ms.
   // Memoised: unmemoised it was a new array at every render and re-ran the source-sending effect.
-  const fraudTransactions = useMemo(() => transactions.filter((t) => t.is_fraud), [transactions]);
+  // While Matches or a path is open, only the fraud inside it rings: a grey dot has no ring.
+  const litRef = useRef(lit);
+  useEffect(() => { litRef.current = lit; }, [lit]);
+  const fraudTransactions = useMemo(
+    () => transactions.filter((t) => t.is_fraud && (lit === null || lit.has(recordKey({ kind: "auth", id: t.id })))),
+    [transactions, lit],
+  );
   const schemaNodes = useSchema((s) => s.nodes);
   // Marker size is measured against the whole pack (the store's full list), not the entities
   // the playhead has reached, so a marker keeps its size as time moves.
   const packEntities = usePivotData((s) => s.entities);
   const magnitudeMax = useMemo(() => magnitudeMaxima(packEntities, schemaNodes), [packEntities, schemaNodes]);
   const ink = useStoryInk();
+  // The records the story holds against, at the playhead. The list keeps its identity while its members
+  // are the same, so a source is not sent again at every tick.
+  const overlays = useMemo(() => overlaysOf(packEntities, schemaNodes), [packEntities, schemaNodes]);
+  const fired = useMemo(() => ruleDecisions.flatMap((d) => d.triggerEntityIds), [ruleDecisions]);
+  const playhead = usePlayhead((s) => s.playhead);
+  const alarmed = useStableList(useMemo(() => alarmedRecords(overlays, fired, playhead), [overlays, fired, playhead]));
   const genericData = useMemo(
-    () => genericFC(genericEntities, schemaNodes, magnitudeMax, ink),
-    [genericEntities, schemaNodes, magnitudeMax, ink],
+    () => genericFC(genericEntities, schemaNodes, magnitudeMax, ink, new Set(alarmed), lit),
+    [genericEntities, schemaNodes, magnitudeMax, ink, alarmed, lit],
   );
+  const alarmData = useMemo(() => alarmPlaces(genericData), [genericData]);
+  useAlarmRing({ mapRef, entities: packEntities, alarmed, playhead });
 
-  // Per-marker landing: mirror the visible fraud markers (id + event timestamp ms) into a
-  // ref so the []-effect pulse driver reads the current set each tick without re-rendering. The
-  // drop is derived from the playhead vs each event's ts (landingFraction) - no recorded entry
-  // time, no wall-clock; scrubbing back before an event un-lands it automatically.
-  const fraudMarkersRef = useRef<{ id: string; ts: number }[]>([]);
-  // The at-rest pulse driver (radar rings + pin-drop landing); called here because it reads the ref above.
-  useRadarPulse({ mapRef, mapLoadedRef, fraudMarkersRef });
-  useEffect(() => {
-    // Intentional ref mirror: the radar hook (useRadarPulse) reads .current each tick,
-    // so it only needs the latest fraud set. Mirroring here avoids re-subscribing
-    // that effect on every fraud change.
-    fraudMarkersRef.current = fraudTransactions.map((t) => ({
-      id: t.id,
-      ts: Date.parse(t.timestamp),
-    }));
-  }, [fraudTransactions]);
-
-  // Pin-drop easing now lives in lib/globe-motion (landingScale, pure +
-  // unit-tested). The maplibre landing driver reads landingTimesRef directly
-  // and feeds normalized elapsed/700 into landingScale (Phase 2b.3).
+  // A stop lights as its line arrives: the visible stops of the lines that are on, each with its own time.
+  // Mirrored into a ref, which the pulse driver (radar rings + landing) reads at each tick, so a change of the
+  // stops does not start its loop again.
+  const dataPaths = useDataPaths((s) => s.paths);
+  const stops = useMemo(
+    () => landingStops(paths, dataPaths, { transactions, logins, genericEntities }),
+    [paths, dataPaths, transactions, logins, genericEntities],
+  );
+  const stopsRef = useRef(stops);
+  useEffect(() => { stopsRef.current = stops; }, [stops]);
+  useRadarPulse({ mapRef, mapLoadedRef, stopsRef });
 
   const navigate = useNavigation((s) => s.navigate);
 
@@ -292,9 +314,6 @@ export function GlobeMap({
       transactions,
       logins,
       places,
-      onTransactionClick,
-      onLoginClick,
-      onPlaceClick,
       genericEntities,
       navigate,
     };
@@ -303,9 +322,6 @@ export function GlobeMap({
     logins,
     places,
     genericEntities,
-    onTransactionClick,
-    onLoginClick,
-    onPlaceClick,
     navigate,
   ]);
 
@@ -368,7 +384,17 @@ export function GlobeMap({
   // The camera's room above the open bar. A folded
   // bar clears the padding. The hook reads `--bottom-stack-h`, which App alone writes.
   const barSize = useLayers((s) => s.barSize);
-  useBarPadding(badgeMap, { open: barSize !== "line", fit: fitToBar });
+  // The flat map's story, read when the camera opens: the places on the map then and the panels over it.
+  const flat = useMapMode((s) => s.shape === "flat");
+  const story = useMemo(() => {
+    if (!flat || !badgeMap) return undefined;
+    return () => {
+      const d = sourceDataRef.current;
+      const shown = d ? [...txFC(d.transactions).features, ...loginFC(d.logins).features, ...(d.genericData?.features ?? [])] : [];
+      return { places: shown.map((f) => (f.geometry as GeoJSON.Point).coordinates as [number, number]), ...sidesOn(badgeMap.getContainer()) };
+    };
+  }, [flat, badgeMap]);
+  useBarPadding(badgeMap, { open: barSize !== "line", fit: fitToBar, story });
   // A move with the home mark (the app's home jump, Reset view) opens the camera again: the fit is read
   // again from where it leaves the camera, so a map built at a zoomed-in address fits its whole globe.
   useEffect(() => {
@@ -461,6 +487,7 @@ export function GlobeMap({
       transformRequest: routeBasemapRequest,
     });
     mapRef.current = map;
+    const stopAskingAgain = askAgain(map);
 
     // Auto-tilt the camera at city zoom so the fill-extrusion buildings (setupLayers /
     // liberty's building-3d) read as 3D instead of flat footprints, and flatten back at the
@@ -502,11 +529,11 @@ export function GlobeMap({
       applyMapShape(map, useMapMode.getState().shape);
       const teardownSetup = setupLayers(
         map,
-        { markerHandlersRef, pathsRef },
+        { linesRef },
         resolvePalette(theme, color),
       );
-      // The generic-marker click bind lives beside setupLayers (its listener count
-      // is pinned by the lifecycle test) and is torn down with it on every swap.
+      // The presses of every layer of dots are bound here, beside setupLayers, whose listener count
+      // is pinned by the lifecycle test; they are torn down with it on every swap.
       const unbindGeneric = bindGenericMarkers(map, markerHandlersRef);
       teardownLayersRef.current = () => {
         teardownSetup();
@@ -522,6 +549,7 @@ export function GlobeMap({
         sourceDataRef.current.playhead = usePlayhead.getState().playhead;
         sourceDataRef.current.tzBands = tzBandsRef.current;
         sourceDataRef.current.tzHighlight = tzHighlightRef.current;
+        sourceDataRef.current.lit = litRef.current;
         // A theme switch rebuilds the sources from this snapshot: recolour the generic markers from live state.
         if (sourceDataRef.current.genericData) sourceDataRef.current.genericData = recolourGenericFC(sourceDataRef.current.genericData, storyInkNow());
         repopulateGlobeSources(map, sourceDataRef.current);
@@ -575,6 +603,7 @@ export function GlobeMap({
       teardownLayersRef.current?.();
       teardownLayersRef.current = null;
       setBadgeMap(null);
+      stopAskingAgain();
       map.remove();
       mapRef.current = null;
       rebuildRef.current = null;
@@ -604,14 +633,15 @@ export function GlobeMap({
     if (!map) return;
     const src = (id: string) => map.getSource(id) as maplibregl.GeoJSONSource | undefined;
     const apply = () => {
-      src("ml-auths")?.setData(txFC(transactions));
-      src("ml-logins")?.setData(loginFC(logins));
-      src("ml-places")?.setData(placeFC(places));
-      src("ml-fraud")?.setData(txFC(fraudTransactions));
+      src("ml-auths")?.setData(txFC(transactions, lit));
+      src("ml-logins")?.setData(loginFC(logins, lit));
+      src("ml-places")?.setData(placeFC(places, lit));
+      src("ml-fraud")?.setData(txFC(fraudTransactions, lit));
       src("ml-generic")?.setData(genericData);
+      src("ml-alarm")?.setData(alarmData);
     };
     if (mapLoadedRef.current) apply();
-  }, [transactions, logins, places, fraudTransactions, genericData]);
+  }, [transactions, logins, places, fraudTransactions, genericData, alarmData, lit]);
 
   // Reactive layer visibility.
   // The Authorizations and Logins switches act on the data (App narrows it by the one function, lib/marks/draw),
@@ -628,7 +658,7 @@ export function GlobeMap({
           }
         }
       };
-      set(["ml-places-halo", "ml-places-dot"], showPlaces);
+      set(["ml-places-halo", "ml-places-dot", "ml-places-unlit"], showPlaces);
     };
     if (mapLoadedRef.current) apply();
   }, [showPlaces]);
@@ -645,8 +675,6 @@ export function GlobeMap({
     places,
     fraudTransactions,
     genericData,
-    showAuths,
-    showLogins,
     showPlaces,
     showTimezone,
   });

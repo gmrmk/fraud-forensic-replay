@@ -30,17 +30,6 @@ export function hexToRgb01(hex: string): [number, number, number] {
 }
 
 /**
- * Parse a hex colour and return "r, g, b" as 0..255 integers.
- * Suitable for use in CSS `rgba()` custom-property triplets.
- *
- * @example hexToRgbChannels("#00e5ff") // "0, 229, 255"
- */
-export function hexToRgbChannels(hex: string): string {
-  const [r, g, b] = hexToRgb01(hex);
-  return `${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}`;
-}
-
-/**
  * Parse a hex colour and return "r g b" (space-separated 0..255 integers) - the
  * form CSS `rgb(R G B / <alpha>)` and Tailwind's `<alpha-value>` placeholder
  * require. Used to bridge the theme vars into the Tailwind palette so every
@@ -51,14 +40,4 @@ export function hexToRgbChannels(hex: string): string {
 export function hexToRgbTriplet(hex: string): string {
   const [r, g, b] = hexToRgb01(hex);
   return `${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)}`;
-}
-
-/**
- * Parse a hex colour and return an `rgba(r, g, b, a)` string.
- *
- * @example hexToRgba("#00e5ff", 0.5) // "rgba(0, 229, 255, 0.5)"
- */
-export function hexToRgba(hex: string, alpha: number): string {
-  const [r, g, b] = hexToRgb01(hex);
-  return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${alpha})`;
 }

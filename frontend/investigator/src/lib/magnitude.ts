@@ -96,7 +96,8 @@ export function magnitudeBars(entities: readonly Entity[], source: ScenarioNode 
   for (const e of entities) {
     if (!reading.kinds.includes(e.kind) || (!isNode && !Number.isFinite(e.timestamp))) continue;
     const value = reading.field ? fieldValue(e, reading.field) : null;
-    if (value === null) continue;
+    // A refused row adds nothing to a sum. A largest value keeps it: a declined swipe has a score.
+    if (value === null || (e.refused && !largest)) continue;
     const t = step === undefined ? e.timestamp : Math.floor(e.timestamp / step) * step;
     const seen = acc.get(t);
     acc.set(t, seen === undefined ? value : largest ? Math.max(seen, value) : seen + value);

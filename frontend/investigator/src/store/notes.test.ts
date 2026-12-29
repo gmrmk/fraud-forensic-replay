@@ -4,8 +4,10 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { createNotesStore, type NotesBacking } from "./notes";
+import { NotesIoError } from "../lib/notes-io/errors";
+import { createMemoryBacking } from "../lib/notes-io/memoryBacking";
 import { LIMITS, type Note, type NoteDraft } from "../lib/notes/types";
-import { VISA, bodyOf, clone, makeNote } from "../lib/notes/test-fixtures";
+import { VISA, bodyOf, clone, fixedUuids, makeNote } from "../lib/notes/test-fixtures";
 
 const idOf = (n: number) => "note-" + "abcd".repeat(7) + n.toString(16).padStart(4, "0");
 const note = (n: number, over: Partial<Note> = {}) => makeNote({ id: idOf(n), seq: n, time: 1763556000000 + n * 1000, ...over });
@@ -41,10 +43,9 @@ describe("load", () => {
     expect(s.scenario).toBe("card-fraud");
     expect(s.notes.map((n) => n.seq)).toEqual([2, 3, 1]);
     expect(s.customCategories).toEqual(["Lead", "Ring"]);
-    expect(s.skipped).toBe(0);
     expect(s.error).toBeNull();
   });
-  it("drops every note that fails the field check or the guard, counts them, and keeps the rest", async () => {
+  it("drops every note that fails the field check or the guard, and keeps the rest", async () => {
     const poisoned: unknown[] = [
       { ...note(10), colour: "url(https://x.test/a.png)" },
       { ...note(11), extra: 1 },
@@ -61,17 +62,15 @@ describe("load", () => {
     const store = await loaded(backing(), [...good, ...(poisoned as Note[])]);
     const s = store.getState();
     expect(s.notes.map((n) => n.id)).toEqual(good.map((n) => n.id));
-    expect(s.skipped).toBe(poisoned.length);
     expect(JSON.stringify(s)).not.toContain("4111");
     expect(JSON.stringify(s)).not.toContain("url(");
   });
-  it("drops a repeated id and a seq that two notes hold, and adds the backing's own skipped count", async () => {
+  it("drops a repeated id and a seq that two notes hold", async () => {
     const b = backing();
-    (b.list as ReturnType<typeof vi.fn>).mockResolvedValue({ notes: [note(1), note(1), note(2, { seq: 1 }), note(3)], categories: [], skipped: 4 });
+    (b.list as ReturnType<typeof vi.fn>).mockResolvedValue({ notes: [note(1), note(1), note(2, { seq: 1 }), note(3)], categories: [] });
     const store = createNotesStore(b);
     await store.getState().load("card-fraud");
     expect(store.getState().notes.map((n) => n.id)).toEqual([idOf(1), idOf(3)]);
-    expect(store.getState().skipped).toBe(4 + 2);
   });
   it("drops a custom category that fails its check", async () => {
     const store = await loaded(backing(), [], ["Lead", "4111 1111 1111 1111", "x".repeat(30), "lead", 5 as never]);
@@ -277,7 +276,7 @@ describe("clear and the singleton", () => {
     const b = backing();
     const store = await loaded(b);
     store.getState().clear();
-    expect(store.getState()).toMatchObject({ scenario: null, notes: [], customCategories: [], skipped: 0, error: null });
+    expect(store.getState()).toMatchObject({ scenario: null, notes: [], customCategories: [], error: null });
     expect(store.getState().backing).toBe(b);
   });
   it("setBacking swaps the backing", () => {
@@ -285,5 +284,103 @@ describe("clear and the singleton", () => {
     const b = backing();
     store.getState().setBacking(b);
     expect(store.getState().backing).toBe(b);
+  });
+});
+
+describe("two windows on one backing", () => {
+  it("a new note after the newest one was removed elsewhere is taken at the first press", async () => {
+    const shared = createMemoryBacking(fixedUuids()).backing;
+    const [a, b] = [createNotesStore(shared), createNotesStore(shared)];
+    await a.getState().load("card-fraud");
+    await b.getState().load("card-fraud");
+    const first = await a.getState().create(draftOf());
+    if (!first.ok) throw new Error("create failed");
+    await b.getState().load("card-fraud");
+    await b.getState().remove(first.value.id);
+    expect((await a.getState().create(draftOf())).ok).toBe(true);
+    expect(a.getState().notes).toHaveLength(1);
+  });
+
+  it("a load keeps the object of a note that did not change, so its open window keeps its editor", async () => {
+    const store = await loaded(backing());
+    const before = store.getState().notes;
+    await store.getState().load("card-fraud");
+    expect(store.getState().notes[0]).toBe(before[0]);
+  });
+});
+
+describe("the store's one line", () => {
+  /** A loaded store with one note. `during` runs `step` after the list that `early` asks for was read and before it answers. */
+  async function slow() {
+    const shared = createMemoryBacking(fixedUuids()).backing;
+    let release = () => {};
+    let hold: Promise<void> | null = null;
+    const store = createNotesStore({
+      ...shared,
+      list: async (scenario) => {
+        const wait = hold;
+        hold = null;
+        const reply = await shared.list(scenario);
+        if (wait) await wait;
+        return reply;
+      },
+    });
+    await store.getState().load("card-fraud");
+    const first = await store.getState().create(draftOf());
+    if (!first.ok) throw new Error("create failed");
+    const during = async (early: () => Promise<unknown>, step: () => Promise<unknown>) => {
+      hold = new Promise<void>((r) => (release = r));
+      const first = early();
+      await new Promise((r) => setTimeout(r));
+      const second = step();
+      await new Promise((r) => setTimeout(r));
+      release();
+      await Promise.all([first, second]);
+    };
+    return { store, id: first.value.id, during, load: () => store.getState().load("card-fraud") };
+  }
+
+  it("a list asked for before a new note does not take the note out", async () => {
+    const { store, during, load } = await slow();
+    await during(load, () => store.getState().create(draftOf()));
+    expect(store.getState().notes).toHaveLength(2);
+  });
+
+  it("two new notes saved at the same time are both shown", async () => {
+    const { store, during } = await slow();
+    const create = () => store.getState().create(draftOf());
+    await during(create, create);
+    expect(store.getState().notes).toHaveLength(3);
+  });
+
+  it("a list asked for before an update does not bring the old words back", async () => {
+    const { store, id, during, load } = await slow();
+    const { scenario: _c, time: _t, ...fields } = draftOf({ colour: "r3" });
+    await during(load, () => store.getState().update(id, fields));
+    expect(store.getState().notes).toMatchObject([{ colour: "r3" }]);
+  });
+
+  it("a list asked for before a remove does not bring the note back", async () => {
+    const { store, id, during, load } = await slow();
+    await during(load, () => store.getState().remove(id));
+    expect(store.getState().notes).toEqual([]);
+  });
+
+  it("a list asked for before an added category does not take the category out", async () => {
+    const { store, during, load } = await slow();
+    await during(load, () => store.getState().addCategory("Lead"));
+    expect(store.getState().customCategories).toEqual(["Lead"]);
+  });
+});
+
+describe("an update of a note that is gone", () => {
+  it("answers not_found and takes the note out of the list", async () => {
+    const gone = vi.fn(async () => {
+      throw new NotesIoError("not_found");
+    });
+    const store = await loaded(backing({ update: gone }));
+    const { id: _i, seq: _s, scenario: _c, time: _t, ...fields } = note(1);
+    expect(await store.getState().update(idOf(1), fields)).toMatchObject({ ok: false, code: "not_found" });
+    expect(store.getState().notes.map((n) => n.id)).toEqual([idOf(2)]);
   });
 });

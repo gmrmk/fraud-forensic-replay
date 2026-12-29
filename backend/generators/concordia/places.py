@@ -38,6 +38,7 @@ class Device:
     fp: str  # the device fingerprint persisted as device_fp
     trust: str  # known | new
     first_seen: str  # ISO ts predating the pack window; '' = born at first event
+    user_agent: str  # invented system and browser names behind the usual prefix
 
 
 @dataclass(frozen=True)
@@ -104,13 +105,33 @@ IPS: dict[str, Ip] = {
 
 DEVICES: dict[str, Device] = {
     # Customer A (card-fraud / Dana) home device.
-    "known": Device("Handset-15-Dana", "known", "2024-11-05T09:12:00-06:00"),
+    "known": Device(
+        "Handset-15-Dana",
+        "known",
+        "2024-11-05T09:12:00-06:00",
+        "Mozilla/5.0 (Handset; CPU HandsetOS 17_5) Engine/605.1.15 Browser/17.5 Mobile",
+    ),
     # Never-seen attacker device, shared across scenarios.
-    "unknown": Device("Handset-Unknown-9f2", "new", ""),
+    "unknown": Device(
+        "Handset-Unknown-9f2",
+        "new",
+        "",
+        "Mozilla/5.0 (Handset; MobileOS 13) Engine/537.36 Browser/119.0 Mobile",
+    ),
     # Customer B's two trusted devices; first_seen predates any pack window so
     # their first in-window login never reads as a new device.
-    "priya_phone": Device("Handset-14-Priya", "known", "2025-03-12T08:00:00-05:00"),
-    "priya_laptop": Device("Laptop-Slim-Priya", "known", "2025-06-20T19:30:00-05:00"),
+    "priya_phone": Device(
+        "Handset-14-Priya",
+        "known",
+        "2025-03-12T08:00:00-05:00",
+        "Mozilla/5.0 (Handset; CPU HandsetOS 17_4) Engine/605.1.15 Browser/17.4 Mobile",
+    ),
+    "priya_laptop": Device(
+        "Laptop-Slim-Priya",
+        "known",
+        "2025-06-20T19:30:00-05:00",
+        "Mozilla/5.0 (Desktop; DesktopOS 14_4) Engine/605.1.15 Browser/17.4",
+    ),
 }
 
 PAYEES: dict[str, Payee] = {

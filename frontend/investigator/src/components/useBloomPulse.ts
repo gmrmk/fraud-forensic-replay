@@ -47,9 +47,6 @@ export interface MarkerHandlers {
   transactions: Transaction[];
   logins: LoginEvent[];
   places: Place[];
-  onTransactionClick?: (t: Transaction) => void;
-  onLoginClick?: (l: LoginEvent) => void;
-  onPlaceClick?: (p: Place) => void;
   genericEntities?: Entity[];
   navigate: ReturnType<typeof useNavigation.getState>["navigate"];
 }

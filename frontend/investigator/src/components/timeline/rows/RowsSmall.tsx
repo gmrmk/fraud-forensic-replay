@@ -12,28 +12,24 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactElement } f
 import { BAR_FOCUS_RING, GUTTER } from "../../../lib/bar-metrics";
 import { SMALL_LABEL_GAP_PX, SMALL_PLOT_PX } from "../../../lib/bar-metrics-small";
 import { ROWS_FOLD } from "../../../lib/bar-settings";
-import { figureSide, figureWidthPx, type BucketGrid } from "../../../lib/head-edge";
+import { figureSide, type BucketGrid, type FigureSide } from "../../../lib/head-edge";
 import { rowsCountName, type RowTick } from "../../../lib/row-ticks";
-import { barHeightPx, buildCountModel, cellAt, countFigureText, countLabelText, type CountModel } from "../../../lib/rows-small";
+import { barHeightPx, buildCountModel, cellAt, countFigureText, type CountModel } from "../../../lib/rows-small";
 import { span, type TimeForm } from "../../../lib/time-words";
 import { LANE_BAR_FILL, type LanesSlot } from "../../../lib/timeline-lanes";
 import type { TimelineProjector } from "../../../lib/timeline-projector";
 import { foldTail } from "../../../lib/tooltip-words/head";
-import { countBarWords, countFigureWords, countLabelWords, dayWords, rowsFoldSmallWords } from "../../../lib/tooltip-words/rows-small";
+import { countBarWords, countFigureWords, dayWords, rowsFoldSmallWords } from "../../../lib/tooltip-words/rows-small";
 import type { TrackSet } from "../../../lib/tracks";
-import { useClockForm } from "../../../store/clock-form";
+import { useTimeForm } from "../../../hooks/useMoment";
 import { usePlayhead } from "../../../store/playhead";
 import { tip } from "../../ui/Tip";
 import { FoldMark } from "../FoldMark";
+import { figureBox } from "../head/figure-box";
 import { HeadSled } from "../head/HeadSled";
 
 /** Grey, as the folded Timeline's strip is, since both count things. */
 const GREY = "rgb(var(--text-muted-rgb) / 0.7)";
-
-const FIGURE_FONT_PX = 10;
-/** The number's own padding, 3 px each side, and its gap from the line (as the lane's number). */
-const PAD_PX = 6;
-const GAP_PX = 3;
 
 /** The time of a cell in words: a day's date for a story with no hour, else the hour as the clock's
  *  form writes it. */
@@ -82,10 +78,8 @@ interface CountFigureProps {
   plotPx?: number;
 }
 
-/** The number at the line: the count of the step the playhead is in. It stands on its own step's
- *  side of the line: left in the second half of the step, right in the first half, and
- *  left where its measured width would pass the plot's right end. The plot's width is read from the
- *  page when its size changes, never at a tick. */
+/** The number at the line: the count of the step the playhead is in, beside the line where every number
+ *  of the bar stands. The plot's width is read from the page when its size changes, never at a tick. */
 function CountFigure({ model, heading, soloName, project, form, plotPx }: CountFigureProps) {
   const playhead = usePlayhead((s) => s.playhead);
   const wrap = useRef<HTMLDivElement | null>(null);
@@ -104,14 +98,7 @@ function CountFigure({ model, heading, soloName, project, form, plotPx }: CountF
   const text = countFigureText(cell.n, model.named, model.soloed);
   const shown = at >= 0 && at <= 100;
   const plot = plotPx ?? measured;
-  const side = figureSide({
-    playhead,
-    barStart: cell.t,
-    step: cell.end - cell.t,
-    linePx: (at / 100) * plot,
-    plotPx: plot,
-    figurePx: figureWidthPx(text.length, FIGURE_FONT_PX, PAD_PX, GAP_PX),
-  });
+  const side = figureSide((at / 100) * plot, plot, text.length);
 
   return (
     <div ref={wrap} aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", zIndex: 7 }}>
@@ -143,7 +130,7 @@ interface FigureNumberProps {
   t: number;
   end: number;
   n: number;
-  side: "left" | "right";
+  side: FigureSide;
   text: string;
 }
 
@@ -158,19 +145,7 @@ const FigureNumber = memo(function FigureNumber({ model, heading, soloName, form
       data-side={side}
       {...words}
       className="font-mono text-[10px] text-text"
-      style={{
-        position: "absolute",
-        whiteSpace: "nowrap",
-        pointerEvents: "auto",
-        fontVariantNumeric: "tabular-nums",
-        ...(side === "left" ? { right: "100%", marginRight: GAP_PX } : { left: GAP_PX }),
-        top: 1,
-        lineHeight: "12px",
-        padding: `0 ${PAD_PX / 2}px`,
-        // The bars can fill the plot's whole height, so the number carries a patch of the
-        // bar's surface under it.
-        backgroundColor: "rgb(var(--glass-tint) / 0.86)",
-      }}
+      style={{ ...figureBox(side), top: 1, lineHeight: "12px" }}
     >
       {text}
     </span>
@@ -197,7 +172,7 @@ export interface RowsSmallProps {
 
 export const RowsSmall = memo(function RowsSmall({ set, ticks, slot, grids, soloKey, inset = GUTTER, onOpen, plotPx }: RowsSmallProps) {
   const model = useMemo(() => buildCountModel({ set, ticks, soloKey }), [set, ticks, soloKey]);
-  const form: TimeForm = useClockForm((s) => s.h24) ? "24h" : "12h";
+  const form = useTimeForm();
   const soloName = model.soloed ? (set.tracks.find((t) => t.key === soloKey)?.name ?? null) : null;
 
   // A section with nothing to draw draws no band and no strip named "0 to 0". With no named row
@@ -216,33 +191,18 @@ export const RowsSmall = memo(function RowsSmall({ set, ticks, slot, grids, solo
             aria-expanded={false}
             aria-label={`${rowsCountName(set.heading, model.named)}. ${foldTail("small", "the rows")}`}
             onClick={onOpen}
-            {...tip(rowsFoldSmallWords(set.heading, model.named))}
-            className={`flex h-3 w-full min-w-0 items-center whitespace-nowrap uppercase leading-3 text-text ${BAR_FOCUS_RING}`}
+            {...tip(rowsFoldSmallWords(set.heading, model.named, soloName))}
+            className={`flex h-full w-full min-w-0 items-center whitespace-nowrap uppercase text-text ${BAR_FOCUS_RING}`}
           >
             {/* A folded section that draws a small version has the one closed fold mark, as every
                 other fold of the playbar does. */}
             <FoldMark open={false} />
-            <span className="min-w-0 truncate">{set.heading}</span>
             {/* The last span is the one the lane check measures, so it carries the gap to the plot
                 (SMALL_LABEL_GAP_PX) on itself; the button has no padding of its own. */}
-            <span aria-hidden="true" className="shrink-0 whitespace-pre" style={{ paddingRight: SMALL_LABEL_GAP_PX }}>
-              {set.heading ? " · " : ""}
-              {model.named}
+            <span className="min-w-0 truncate" style={{ paddingRight: SMALL_LABEL_GAP_PX }}>
+              {set.heading || model.named}
             </span>
           </button>
-        ) : null}
-        {drawn ? (
-          <div
-            data-small-label
-            {...tip(countLabelWords(set.heading, model.step, model.top, model.named, soloName))}
-            // One line, cut with an ellipsis if it is too long, and held SMALL_LABEL_GAP_PX short of
-            // the plot. The tracking is 0.17em, a little under the bar's 0.18em, so that the range
-            // on the token story ("ACTIVE / 1H · 0 TO 24", 21 characters) keeps that gap in 148 px.
-            className="h-3 truncate whitespace-nowrap leading-3 tracking-[0.17em] text-[color:var(--caption-on-glass)]"
-            style={{ paddingRight: SMALL_LABEL_GAP_PX }}
-          >
-            {countLabelText(model.step, model.top, model.soloed)}
-          </div>
         ) : null}
       </div>
       {drawn ? (

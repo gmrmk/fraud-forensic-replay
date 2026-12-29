@@ -8,6 +8,7 @@
 import type { Entity } from "./entity";
 import { haversineMiles } from "./entities";
 import { greatCircleDensify } from "./geo";
+import { dataPathId } from "./data-paths";
 import { resolveEntityColorRgb01 } from "../theme/resolve";
 import type { Theme, ColorMode } from "../theme/axes";
 import { DEFAULT_THEME, DEFAULT_COLOR } from "../theme/axes";
@@ -22,15 +23,12 @@ export interface PathNode {
 }
 
 export interface Path {
+  /** The id the list's row of the same path has (`dataPathId`), so that a switch or a pick finds its line. */
+  id: string;
   kind: string;
   color: [number, number, number]; // 0..1 rgb
   points: [number, number][]; // [lng, lat], chronological, densified
   nodes: PathNode[]; // one per source event
-  /** Render config: lift the ribbon into a 3D arch (true) or drape it flat on the
-   *  surface (false, default). Drape is investigation-safe - a lofted arc implies a
-   *  route that isn't real. The arch machinery is retained; this flag is the per-path
-   *  seam a future org-level render config / backend dash would drive. */
-  loft: boolean;
   /** Draw the walking-territory hull under this path (false for routes such as access paths). */
   territory: boolean;
 }
@@ -40,7 +38,6 @@ const COINCIDENT_MI = 1; // < this → collapse onto the previous point
 const PTS_PER_1000MI = 20; // arch densification density
 
 export interface BuildPathOpts {
-  loft?: boolean;
   territory?: boolean;
   /** Explicit colour (a manifest node palette) for a kind the theme has no slot for. */
   hex?: string;
@@ -93,8 +90,20 @@ export function buildPath(
   const rgb = opts?.hex
     ? hexToRgb01(opts.hex)
     : resolveEntityColorRgb01(kind, opts?.theme ?? DEFAULT_THEME, opts?.color ?? DEFAULT_COLOR);
-  // loft defaults to false (drape). Opt-in per path; org render config can set it later.
-  return { kind, color: rgb, points, nodes, loft: opts?.loft ?? false, territory: opts?.territory ?? true };
+  return { id: dataPathId(kind, ""), kind, color: rgb, points, nodes, territory: opts?.territory ?? true };
+}
+
+/** How the globe draws the story's lines. */
+export interface GlobeLines {
+  coloured: Path[];
+  grey: Path[];
+}
+const NO_LINES: Path[] = [];
+
+/** While something is open every line is grey, except `picked`, the path that is walked: the layer of the
+ *  investigator's own paths draws that one in ink, so it is in neither list. */
+export function linesOf(paths: Path[], open: boolean, picked: string | null): GlobeLines {
+  return open ? { coloured: NO_LINES, grey: paths.filter((p) => p.id !== picked) } : { coloured: paths, grey: NO_LINES };
 }
 
 /** The Paths of one kind. With `pathBy` (a manifest node key naming who is moving), events are grouped by that
@@ -119,9 +128,9 @@ export function buildPaths(
     else groups.set(key, [e]);
   }
   const out: Path[] = [];
-  for (const g of groups.values()) {
+  for (const [value, g] of groups) {
     const p = buildPath(g, kind, opts);
-    if (p) out.push(p);
+    if (p) out.push({ ...p, id: dataPathId(kind, value) });
   }
   return out;
 }

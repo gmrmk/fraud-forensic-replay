@@ -106,7 +106,7 @@ export interface DrawInputs extends ShowInputs {
 }
 
 export interface DrawState {
-  /** Passes the switches (or the pin, from item 1), or is the selected record: the playhead is free. */
+  /** Passes the switches (or the pin), or is the selected record: the playhead is free. */
   shown: boolean;
   /** Shown and reached by the playhead. */
   reached: boolean;

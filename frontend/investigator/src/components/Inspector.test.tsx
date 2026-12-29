@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Inspector } from "./Inspector";
 import { useSelection } from "../store/selection";
 import { useNotesStore } from "../store/notes";
+import { useTagMenu } from "../store/tag-menu";
 import { OPENER } from "../lib/tooltip-words/record-window";
 import { entityRendererRegistry } from "../lib/entity";
-import type { Place } from "../types";
+import type { Place, Transaction } from "../types";
 
 /**
  * The Inspector shell is the single lit surface for the
@@ -143,5 +144,62 @@ describe("Inspector shell", () => {
     const { container } = render(<Inspector />);
     const shell = container.querySelector<HTMLElement>('aside[aria-label="Inspector"]')!;
     expect(shell.getAttribute("tabindex")).toBe("-1");
+  });
+});
+
+// The right-click door on the header row (PLAN-tag-menu C2.1): for a selected record the request holds
+// the record (its kind made canonical) and the lens button as the opener; for a selected note it opens
+// nothing and the page's own menu is not prevented.
+describe("Inspector header's right-click door", () => {
+  const tx = { id: "t-9", timestamp: "2026-05-20T10:00:00-05:00", amount: 5, merchant_name: "Corner Store", merchant_lat: 1, merchant_lng: 2, merchant_country: "US", mcc: "5411", is_fraud: 1 } as unknown as Transaction;
+  const header = (container: HTMLElement) => container.querySelector('aside[aria-label="Inspector"] > div') as HTMLElement;
+
+  beforeEach(() => {
+    useTagMenu.setState({ req: null, seq: 0 });
+    useNotesStore.setState({ scenario: "card-fraud", notes: [] });
+    for (const kind of ["place", "fraud"]) entityRendererRegistry.set(kind, { inspectorBody: () => <div>{kind} body</div> });
+  });
+
+  it("opens the menu for the selected record, prevented, with the lens button as its opener", () => {
+    useSelection.setState({ selected: { kind: "place", place } });
+    const { container } = render(<Inspector />);
+    const lens = screen.getByRole("button", { name: OPENER.name });
+    expect(fireEvent.contextMenu(header(container), { clientX: 700, clientY: 30 })).toBe(false);
+    const req = useTagMenu.getState().req;
+    expect(req?.records).toEqual([{ kind: "place", id: "place_test_1" }]);
+    expect(req?.door).toBe("inspector");
+    expect(req?.opener).toBe(lens);
+    expect(req?.at).toEqual({ x: 700, y: 30 });
+    expect(req?.rect).toBeNull();
+  });
+
+  it("opens a fraud transaction as an auth record, canonical", () => {
+    useSelection.setState({ selected: { kind: "fraud", tx } });
+    const { container } = render(<Inspector />);
+    fireEvent.contextMenu(screen.getByText("Inspector", { selector: "span" }), { clientX: 10, clientY: 10 });
+    expect(useTagMenu.getState().req?.records).toEqual([{ kind: "auth", id: "t-9" }]);
+    expect(header(container)).not.toBeNull();
+  });
+
+  it("opens nothing for a selected note, and the event is not prevented", () => {
+    useSelection.setState({
+      selected: {
+        kind: "entity",
+        entity: {
+          id: "n1", kind: "note", timestamp: 0, coords: null, fields: {},
+          displayMetadata: { primaryLabel: "n", secondaryLabel: "", paletteKind: "note", pivotableFields: [] },
+        },
+      },
+    });
+    const { container } = render(<Inspector />);
+    expect(fireEvent.contextMenu(header(container))).toBe(true);
+    expect(useTagMenu.getState().req).toBeNull();
+  });
+
+  it("selects nothing and moves no playhead", () => {
+    useSelection.setState({ selected: { kind: "place", place } });
+    const { container } = render(<Inspector />);
+    fireEvent.contextMenu(header(container));
+    expect(useSelection.getState().selected).toEqual({ kind: "place", place });
   });
 });

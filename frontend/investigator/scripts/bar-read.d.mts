@@ -41,6 +41,7 @@ export function readFold(args: { id: string }): {
   small: boolean | null;
   height: number | null;
   stack: number | null;
+  list: number;
 };
 
 export interface LaneSmallRead {
@@ -90,6 +91,9 @@ export function readBar(args: { bar: string }): {
   marker: { x: number; y: number } | null;
   credit: Edges | null;
 };
+
+/** The first text seen under the map credit, cut to 40 characters, or null. */
+export function readUnderCredit(credit: Element): string | null;
 
 /** What the opening moment draws for a pack with no place: the kind of each track node, and the rows. */
 export function readPlace(): { kinds: string[]; rows: number };

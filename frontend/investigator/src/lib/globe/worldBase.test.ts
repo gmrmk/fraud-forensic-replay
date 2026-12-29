@@ -253,6 +253,16 @@ describe("attachWorldBase: the performance mark", () => {
     expect(f.active("render")).toHaveLength(0);
   });
 
+  it("asks for no source that a theme swap took away before the swap's own setup detached it", async () => {
+    const f = makeFakeMap(FULL_STYLE);
+    attachWorldBase(f.map, () => Promise.resolve(WORLD));
+    await flush();
+    f.layers.length = 0; // the new style: the map answers a question about a missing source with an error
+    f.emit("render");
+    for (const id of WORLD_LAYERS) expect(f.raw.isSourceLoaded).not.toHaveBeenCalledWith(id);
+    expect(marks()).toHaveLength(0);
+  });
+
   it("is not set at a zoom where the layer does not draw", async () => {
     const f = makeFakeMap(FULL_STYLE);
     f.zoom.value = WORLD_MAX_ZOOM;

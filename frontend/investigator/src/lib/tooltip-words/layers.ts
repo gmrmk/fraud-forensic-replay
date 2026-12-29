@@ -11,6 +11,7 @@
  * any word of one pack; kind labels, filter labels and values come in as arguments.
  */
 import { DISPOSITION_WORD } from "../marks/words";
+import { plainMarks } from "../plain-case";
 import type { YoursFacet } from "../marks/types";
 
 /** How a missing or empty value reads in a value list. */
@@ -19,6 +20,22 @@ export const EMPTY_VALUE = "-";
 /** A manifest kind's switch, and the Authorizations and Logins switches: the row's label, then what the switch does. */
 export function kindSwitchWords(label: string): string[] {
   return [label, "Shows or hides the records of this kind on the map and the Timeline."];
+}
+
+/** What stands in place of a count, and of the Notes menu's lists, after a load that failed. */
+export const NOT_LOADED = "Not loaded";
+
+export function placesWords(): string[] {
+  return ["Places nearby", "Shows or hides the places within 8 km of Memorial."];
+}
+
+export function timezoneWords(): string[] {
+  return ["Time zones", "Shows day and night, at standard UTC offsets with no daylight saving time."];
+}
+
+/** The Logins switch also says how many devices logged in, which stands nowhere else. */
+export function loginsWords(devices: number): string[] {
+  return [...kindSwitchWords("Logins"), devices === 1 ? "1 device" : `${devices} devices`];
 }
 
 /** One value's switch: the value as the data holds it (a dash for none), then whose records it shows or hides. */
@@ -71,6 +88,5 @@ const FACET_KEEPS: Readonly<Record<YoursFacet, string>> = {
 };
 
 /** One facet's switch: its label, then what it keeps while the row named by YOURS_LABEL is on. */
-export function facetWords(facet: YoursFacet): string[] {
-  return [FACET_LABEL[facet], `With ${YOURS_LABEL} on, keeps ${FACET_KEEPS[facet]}.`];
-}
+export const facetWords = (facet: YoursFacet): string[] =>
+  [FACET_LABEL[facet], `With ${YOURS_LABEL} on, keeps ${FACET_KEEPS[facet]}.`].map(plainMarks);

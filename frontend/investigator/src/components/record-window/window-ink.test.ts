@@ -31,10 +31,10 @@ const ratio = (a: Rgb, b: Rgb): number => {
 const rgbOf = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 
 // The surfaces the title and the pin sit on, in 8-bit channels: the panel (--panel-base) and the
-// header over it (--panel-floor at 0.85, which is rgb(228, 233, 241) in light).
+// header over it (--panel-floor at 0.85).
 const SURFACES: Record<"light" | "dark", Rgb[]> = {
-  light: [[235, 239, 245], [228, 233, 241]],
-  dark: [[20, 25, 34], [15, 19, 26]],
+  light: [[255, 255, 255], [243, 244, 246]],
+  dark: [[38, 39, 42], [29, 30, 33]],
 };
 
 const SCENARIOS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../backend/scenarios");
@@ -81,38 +81,21 @@ describe("the record window's ink", () => {
   });
 });
 
-describe("the Layers menu and the Shared values dots keep their colours (useOnMenu, neon)", () => {
-  // Values taken from the fit before this change.
-  const BEFORE: Record<"dark" | "light", Record<string, string>> = {
-    dark: {
-      "#f5a623": "#f5a623",
-      "#c4a1ff": "#c4a1ff",
-      "#7ee787": "#7ee787",
-      "#ff3d2e": "#ff3d2e",
-      "#00e5ff": "#00e5ff",
-      "#ffa657": "#ffa657",
-      "#4da3ff": "#4da3ff",
-    },
-    light: {
-      "#f5a623": "#be7a09",
-      "#c4a1ff": "#a169ff",
-      "#7ee787": "#1e9f29",
-      "#ff3d2e": "#ff3d2e",
-      "#00e5ff": "#0097a8",
-      "#ffa657": "#dc6700",
-      "#4da3ff": "#1586ff",
-    },
-  };
-  it.each(["dark", "light"] as const)("%s", (theme) => {
+describe("the Layers menu's and the Shared values' dots (useOnMenu)", () => {
+  it.each(["dark", "light"] as const)("%s: each kind's colour reads 3 to 1 on the panel, and keeps its value where it does already", (theme) => {
     const saved = { theme: useTheme.getState().theme, color: useTheme.getState().color };
     useTheme.setState({ theme, color: "neon" });
     const { result } = renderHook(() => useOnMenu());
-    for (const [declared, expected] of Object.entries(BEFORE[theme])) expect(result.current(declared)).toBe(expected);
+    for (const hex of KIND_COLOURS) {
+      const drawn = result.current(hex);
+      expect(ratio(rgbOf(drawn), SURFACES[theme][0]), hex).toBeGreaterThanOrEqual(3);
+      if (ratio(rgbOf(hex), SURFACES[theme][0]) >= 3) expect(drawn).toBe(hex);
+    }
     useTheme.setState(saved);
   });
 });
 
-// Test 4.4 (theme follow, C4.T3): a story's own kind takes the resolver's mark and text ink for the line
+// A story's own kind takes the resolver's mark and text ink for the line
 // and the title; any other kind (a kind that has a palette slot, or one the story does not hold) keeps
 // the line it was given and today's fit of the title. The manifest is the real one.
 describe("windowKindColours", () => {
@@ -128,7 +111,7 @@ describe("windowKindColours", () => {
 
   it("key_event of platform-access in light neon is the drawn mark and text ink", () => {
     const ink = storyInk(platform, "light", "neon");
-    expect(windowKindColours("key_event", "light", "neon", ink, "#c4a1ff")).toEqual({ line: "#8e4aff", title: "#6508ff" });
+    expect(windowKindColours("key_event", "light", "neon", ink, "#c4a1ff")).toEqual({ line: "#8e4aff", title: "#7521ff" });
   });
 
   it("key_event in dark neon keeps the manifest colour for both", () => {
@@ -138,7 +121,7 @@ describe("windowKindColours", () => {
 
   it("key_event in light deuteranopia is the drawn pair", () => {
     const ink = storyInk(platform, "light", "deuteranopia");
-    expect(windowKindColours("key_event", "light", "deuteranopia", ink, "#c4a1ff")).toEqual({ line: "#55627c", title: "#4d5870" });
+    expect(windowKindColours("key_event", "light", "deuteranopia", ink, "#c4a1ff")).toEqual({ line: "#55627c", title: "#55627c" });
   });
 
   it.each([

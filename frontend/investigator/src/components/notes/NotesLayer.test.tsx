@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Glyph, NotesLayer } from "./NotesLayer";
-import { MARK_PX, HIT_PX, freeNotes, plainNotes } from "./note-marks";
+import { HIT_PX, freeNotes, plainNotes } from "./note-marks";
 import { lookupFromContext, type RecordLookup } from "./record-lookup";
 import { windowPlaceNear } from "./open-note";
 import type { Entity } from "../../lib/entity";
@@ -15,15 +15,18 @@ import { usePivotStore } from "../../store/pivot";
 import { useNotesStore } from "../../store/notes";
 import { usePlayhead } from "../../store/playhead";
 import { useSelection } from "../../store/selection";
-import { when } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import { bodyOf, makeNode, makeNote } from "../../lib/notes/test-fixtures";
-import { TRACK_PX } from "./note-marks";
 import { CONTEXT, NOTE_TIME, RECORD, SCENARIO } from "./test-support";
 import { useLayers } from "../../store/layers";
 import { useMarksStore } from "../../store/marks";
 import { useSchema } from "../../store/schema";
 import type { Note } from "../../lib/notes/types";
 import type { RecordNode } from "../../lib/marks/types";
+
+// The mark's square and the track's height, in px.
+const MARK_PX = 9;
+const TRACK_PX = 32;
 
 const MIN = 1763550000000;
 const MAX = 1763560000000;
@@ -39,29 +42,29 @@ function setup(notes = [n1, n2, n3, outside]) {
   usePivotStore.setState({ windows: [], nextZ: 20 });
   usePlayhead.setState({ playhead: MIN, isPlaying: true });
   useSelection.setState({ selected: null });
-  useNotesStore.setState({ scenario: SCENARIO, notes, customCategories: [], skipped: 0, error: null });
+  useNotesStore.setState({ scenario: SCENARIO, notes, customCategories: [], error: null });
 }
 
 describe("NotesLayer", () => {
   beforeEach(() => setup());
 
   it("draws one hit button for each note inside the window, none outside it", () => {
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     expect(screen.getAllByRole("button")).toHaveLength(3);
   });
 
   it("names each mark as the design says (T1) and carries the tooltip lines", () => {
-    render(<NotesLayer project={project} laneCount={3} />);
-    const b = screen.getByRole("button", { name: `Open note: Question, Check the terminal., ${when(T1)}` });
-    expect(b.getAttribute("data-tip")).toBe(["Your note, category Question.", "Check the terminal.", `Time: ${when(T1)}`].join("\n"));
-    const pass = screen.getByRole("button", { name: new RegExp(`^Open note: Note, .*${when(n2.time).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) });
+    render(<NotesLayer project={project} />);
+    const b = screen.getByRole("button", { name: `Open note: Question, Check the terminal., ${moment(T1)}` });
+    expect(b.getAttribute("data-tip")).toBe(["Your note, category Question.", "Check the terminal.", `Time: ${moment(T1)}`].join("\n"));
+    const pass = screen.getByRole("button", { name: new RegExp(`^Open note: Note, .*${moment(n2.time).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) });
     expect(pass.getAttribute("data-tip")).toContain("You marked this PASS.");
     const fail = screen.getByRole("button", { name: /^Open note: Source,/ });
     expect(fail.getAttribute("data-tip")).toContain("You marked this FAIL.");
   });
 
   it("the mark is a diamond with a 1 px panel-base outline, in a 14 px hit button, at the note's time", () => {
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     const b = screen.getByRole("button", { name: /^Open note: Question/ }) as HTMLElement;
     expect(HIT_PX).toBe(14);
     expect(b.style.width).toBe("14px");
@@ -77,11 +80,11 @@ describe("NotesLayer", () => {
     expect(sq.style.outline || sq.style.boxShadow).toMatch(/1px/);
     expect(sq.getAttribute("style")).toContain("rgb(var(--panel-base))");
     // The fill is the fixed table's value for the note's slot, and nothing else.
-    expect(sq.style.background).toBe("var(--r3-on-panel)");
+    expect(sq.style.background).toBe("var(--note-r3)");
   });
 
   it("PASS has a check cut out, FAIL a cross, and a note with no mark has neither", () => {
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     const glyph = (name: RegExp) => (screen.getByRole("button", { name }) as HTMLElement).querySelector("[data-decision-glyph]")?.getAttribute("data-decision-glyph");
     expect(glyph(/^Open note: Note,/)).toBe("pass");
     expect(glyph(/^Open note: Source,/)).toBe("fail");
@@ -89,7 +92,7 @@ describe("NotesLayer", () => {
   });
 
   it("a click goes to the note: the playhead is there, playback stops, it is selected, and its window opens", () => {
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     fireEvent.click(screen.getByRole("button", { name: /^Open note: Question/ }));
     expect(usePlayhead.getState().playhead).toBe(T1);
     expect(usePlayhead.getState().isPlaying).toBe(false);
@@ -105,7 +108,7 @@ describe("NotesLayer", () => {
     let down = 0;
     render(
       <div onMouseDown={() => (down += 1)}>
-        <NotesLayer project={project} laneCount={3} />
+        <NotesLayer project={project} />
       </div>,
     );
     fireEvent.mouseDown(screen.getByRole("button", { name: /^Open note: Question/ }));
@@ -114,14 +117,14 @@ describe("NotesLayer", () => {
 
   it("draws nothing for an empty store", () => {
     setup([]);
-    const { container } = render(<NotesLayer project={project} laneCount={3} />);
+    const { container } = render(<NotesLayer project={project} />);
     expect(container.querySelector("button")).toBeNull();
   });
 
   it("a forced bad colour never reaches a style: the fallback is a table value", () => {
     const bad = { ...n1, colour: "url(javascript:boom())" } as unknown as typeof n1;
     act(() => useNotesStore.setState({ notes: [bad] }));
-    const { container } = render(<NotesLayer project={project} laneCount={3} />);
+    const { container } = render(<NotesLayer project={project} />);
     expect(container.innerHTML).not.toMatch(/url\(/);
     expect(container.innerHTML).not.toContain("boom");
     const sq = container.querySelector("[data-note-square]") as HTMLElement;
@@ -166,7 +169,7 @@ describe("where the diamond hangs under the track", () => {
     ["end", atEnd],
   ] as const)("a note at the %s of the case: the box lies wholly below the track's bottom edge and inside its width", (_where, note) => {
     setup([note]);
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     const b = screen.getByRole("button") as HTMLElement;
     for (const trackW of [160, 400, 1200]) {
       const box = diamondBox(b, trackW);
@@ -179,19 +182,10 @@ describe("where the diamond hangs under the track", () => {
 
   it("the middle note stays at its own time (the clamp only holds the two ends in)", () => {
     setup([middle]);
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     const b = screen.getByRole("button") as HTMLElement;
     const box = diamondBox(b, 400);
     expect((box.left + box.right) / 2).toBeCloseTo(200, 6);
-  });
-
-  it("is the same for any lane count: it is not placed among the lanes", () => {
-    setup([middle]);
-    const a = render(<NotesLayer project={project} laneCount={0} />);
-    const top0 = (a.container.querySelector("button") as HTMLElement).style.top;
-    a.unmount();
-    const b = render(<NotesLayer project={project} laneCount={4} />);
-    expect((b.container.querySelector("button") as HTMLElement).style.top).toBe(top0);
   });
 });
 
@@ -260,10 +254,10 @@ describe("record marks: the investigator's mark of a record under the track", ()
     useSelection.setState({ selected: null });
     useLayers.setState({ showAuths: true, showLogins: true, showPlaces: false, hiddenKinds: [], hiddenValues: {}, yoursOn: false });
     useSchema.setState({ nodes: [] });
-    useNotesStore.setState({ scenario: SCENARIO, notes: over.notes ?? [], customCategories: [], skipped: 0, error: null });
+    useNotesStore.setState({ scenario: SCENARIO, notes: over.notes ?? [], customCategories: [], error: null });
     useMarksStore.setState({ scenario: SCENARIO, nodes: over.nodes ?? [], paths: [] });
   }
-  const draw = () => render(<NotesLayer project={project} laneCount={3} lookup={lookup} />);
+  const draw = () => render(<NotesLayer project={project} lookup={lookup} />);
   const markButtons = () => screen.queryAllByRole("button").filter((b) => b.hasAttribute("data-mark"));
   const parts = (b: HTMLElement) => Array.from(b.querySelectorAll("[data-part]")).map((p) => p.getAttribute("data-part"));
 
@@ -275,7 +269,7 @@ describe("record marks: the investigator's mark of a record under the track", ()
     expect(container.querySelector("[data-note-mark]")).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     const b = screen.getByRole("button", { name: NAME });
-    expect(b.getAttribute("data-tip")).toBe(["Your mark on stop: Corner Store.", `Time: ${when(NOTE_TIME)}`, "Notes: 1"].join("\n"));
+    expect(b.getAttribute("data-tip")).toBe(["Your mark on stop: Corner Store.", `Time: ${moment(NOTE_TIME)}`, "Notes: 1"].join("\n"));
     expect(parts(b)).toEqual(["lens", "count"]);
   });
 
@@ -326,7 +320,7 @@ describe("record marks: the investigator's mark of a record under the track", ()
     expect((screen.getByRole("button", { name: NAME }).querySelector("[data-dim-group]") as HTMLElement).style.opacity).toBe("1");
   });
 
-  it("with Authorizations off an auth record's mark is gone, pinned or not (row 10, and row 8 while the pin does not win)", () => {
+  it("with Authorizations off an auth record's mark stays only when the record is pinned", () => {
     const authLink = { kind: "auth", id: "tx-1" };
     const authName = "Open your mark: auth: Corner Store";
     marks({ notes: [linked("1", authLink)] });
@@ -339,7 +333,7 @@ describe("record marks: the investigator's mark of a record under the track", ()
     off.unmount();
     act(() => useMarksStore.setState({ nodes: [makeNode({ record: authLink, pinned: true })] }));
     draw();
-    expect(screen.queryAllByRole("button", { name: authName })).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: /auth: Corner Store/ })).toHaveLength(1);
   });
 
   it("the selected record stays drawn against a switch: an auth record, Authorizations off (row 24)", () => {
@@ -377,7 +371,7 @@ describe("record marks: the investigator's mark of a record under the track", ()
     const flat: Entity = { ...RECORD, id: "np-1", coords: null };
     const flatLookup = lookupFromContext({ ...CONTEXT, entities: [flat] });
     marks({ notes: [linked("1", { kind: "stop", id: "np-1" })] });
-    render(<NotesLayer project={project} laneCount={3} lookup={flatLookup} />);
+    render(<NotesLayer project={project} lookup={flatLookup} />);
     fireEvent.click(screen.getByRole("button", { name: NAME }), { clientX: 400 });
     const w = usePivotStore.getState().windows[0];
     expect(w.kind === "record" && w.anchor).toEqual({ type: "screen", ...windowPlaceNear(400) });
@@ -445,13 +439,13 @@ describe("record marks: the investigator's mark of a record under the track", ()
   it("a mark outside the track's window is not drawn", () => {
     marks({ notes: [linked("1", REC)] });
     useMarksStore.setState({ nodes: [makeNode({ pinned: true })] });
-    render(<NotesLayer project={makeProjector(NOTE_TIME + 5000, NOTE_TIME + 9000)} laneCount={3} lookup={lookup} />);
+    render(<NotesLayer project={makeProjector(NOTE_TIME + 5000, NOTE_TIME + 9000)} lookup={lookup} />);
     expect(markButtons()).toHaveLength(0);
   });
 
   it("with no lookup no record is found: a linked note keeps its diamond and no mark draws", () => {
     marks({ notes: [linked("1", REC)] });
-    render(<NotesLayer project={project} laneCount={3} />);
+    render(<NotesLayer project={project} />);
     expect(markButtons()).toHaveLength(0);
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
@@ -483,7 +477,7 @@ describe("record marks: the investigator's mark of a record under the track", ()
       return lookup(l);
     };
     marks({ notes: [linked("1", REC), linked("2", { kind: "stop", id: "org-1" })], nodes: [makeNode({ pinned: true })] });
-    render(<NotesLayer project={project} laneCount={3} lookup={spy} />);
+    render(<NotesLayer project={project} lookup={spy} />);
     const before = asked.mock.calls.length;
     expect(before).toBeGreaterThan(0);
     act(() => usePlayhead.setState({ playhead: NOTE_TIME + 2000 }));

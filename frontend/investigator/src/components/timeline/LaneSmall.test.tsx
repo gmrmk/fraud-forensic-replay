@@ -1,5 +1,5 @@
 // frontend/investigator/src/components/timeline/LaneSmall.test.tsx
-// The folded lane keeps its bars and its number on one line. The fixture lane is written here: 100 hourly bars of a generic "Parcel · Weight" lane in
+// The folded lane keeps its bars and its number on one line. The fixture lane is written here: 100 hourly bars of a generic "Parcel, Weight" lane in
 // kg, six of them far over the plot's top. The window shows 17 of them; four of the six cut bars lie
 // outside it, so the sentence about cut bars must count the whole lane and not the window.
 // The real stories' figures (17 bars and 4,061.71 at 5:22 PM on the token story) are checked
@@ -13,13 +13,11 @@ import { TipLayer, showTipAt } from "../ui/Tip";
 import { LaneSmall } from "./LaneSmall";
 import { SMALL_LABEL_GAP_PX } from "../../lib/bar-metrics-small";
 import { amount, span } from "../../lib/time-words";
-import { laneBarWords } from "../../lib/tooltip-words/lane";
-import { laneSmallWords } from "../../lib/tooltip-words/lane-small";
+import { laneBarWords, laneFoldWords } from "../../lib/tooltip-words/lane";
 import {
   LANE_PLOT_PX,
   buildLane,
   formatLaneNumber,
-  formatScaleNumber,
   laneValueAttr,
   type LaneModel,
   type LanesSlot,
@@ -79,7 +77,6 @@ const formatTime = (ms: number): string => `t${(ms - T0) / HOUR}h`;
 interface Opts {
   lane?: LaneModel;
   whose?: string;
-  controls?: string;
   plotPx?: number;
   onToggle?: (kind: string) => void;
   onPlotMouseDown?: LanesSlot["onPlotMouseDown"];
@@ -95,7 +92,6 @@ const props = (o: Opts = {}) => {
     formatTime,
     plotPx: o.plotPx ?? 600,
     ...(o.whose !== undefined ? { whose: o.whose } : {}),
-    ...(o.controls !== undefined ? { controls: o.controls } : {}),
   };
 };
 
@@ -159,7 +155,7 @@ describe("LaneSmall bars", () => {
     const bars = qa("[data-lane-small-bar]");
     const lane = makeLane();
     const first = lane.bars.find((b) => b.t === T0 + 20 * HOUR)!;
-    const words = laneBarWords("Parcel · Weight", undefined, span(first.t, lane.step, "12h"), amount(first.value, "kg"), null);
+    const words = laneBarWords("Parcel, Weight", undefined, span(first.t, lane.step, "12h"), amount(first.value, "kg"), null);
     expect(bars[0].getAttribute("data-tip")).toBe(words.join("\n"));
     const cutTip = qa("[data-lane-small-cut]")[0].getAttribute("data-tip") ?? "";
     expect(cutTip).toContain(`The plot cuts this bar at ${amount(lane.scale.top, "kg")}.`);
@@ -196,19 +192,26 @@ describe("LaneSmall number at the line", () => {
     expect(figure(container)!.textContent).toBe(formatLaneNumber(bar.value, 2));
   });
 
-  it("stands right in the first half of its bar's step and left in the second half (call 18)", () => {
+  it("stays right of the line through its whole hour", () => {
     const { container } = mount();
-    setPlayhead(T0 + 22.25 * HOUR);
-    expect(figure(container)!.getAttribute("data-side")).toBe("right");
-    setPlayhead(T0 + 22.5 * HOUR);
-    expect(figure(container)!.getAttribute("data-side")).toBe("left");
-    setPlayhead(T0 + 22.75 * HOUR);
-    expect(figure(container)!.getAttribute("data-side")).toBe("left");
+    for (const hours of [22, 22.25, 22.5, 22.75]) {
+      setPlayhead(T0 + hours * HOUR);
+      expect(figure(container)!.getAttribute("data-side"), String(hours)).toBe("right");
+    }
+  });
+
+  it("keeps the last number in an hour with no bar", () => {
+    const whole = makeLane();
+    const { container, q } = mount({ lane: { ...whole, bars: whole.bars.filter((b) => b.t <= T0 + 22 * HOUR) } });
+    const shown = figure(container)!.textContent;
+    setPlayhead(T0 + 25 * HOUR);
+    expect(figure(container)).toBeNull();
+    expect(q("[data-lane-last]").textContent).toBe(shown);
   });
 
   it("stands left near the plot's right end, where its measured width would pass the end", () => {
     const { container } = mount({ plotPx: 600 });
-    // At 36.1 h the line is at 95 percent of 600 px: 570 px, and the figure is about 47 px wide.
+    // At 36.1 h the line is at 95 percent of 600 px: 570 px, and a number needs 72.2 px.
     setPlayhead(T0 + 36.1 * HOUR);
     expect(figure(container)!.getAttribute("data-side")).toBe("left");
   });
@@ -229,11 +232,6 @@ describe("LaneSmall name button", () => {
     expect(button().hasAttribute("aria-controls")).toBe(false);
   });
 
-  it("names the open plot when its owner gives the plot's id", () => {
-    const { button } = mount({ controls: "open-plot-id" });
-    expect(button().getAttribute("aria-controls")).toBe("open-plot-id");
-  });
-
   it("opens the lane by the lane's kind", () => {
     const onToggle = vi.fn();
     const { button } = mount({ onToggle });
@@ -246,10 +244,9 @@ describe("LaneSmall name button", () => {
     const lane = makeLane();
     const description = button().getAttribute("aria-description") ?? "";
     expect(description).toContain(
-      `${lane.scale.above} bars are over that. The plot cuts them. The largest bar is ${amount(lane.scale.max, "kg")}.`,
+      `${lane.scale.above} bars are over that. The plot cuts them. The largest bar is ${amount(lane.scale.max, "")}.`,
     );
-    const lines = laneSmallWords("Parcel · Weight", "kg", "1H", undefined, amount(lane.scale.top, "kg"), 6, amount(lane.scale.max, "kg"));
-    expect(button().getAttribute("data-tip")).toBe(lines.join("\n"));
+    expect(button().getAttribute("data-tip")).toBe(laneFoldWords(lane, undefined, false).join("\n"));
   });
 
   it("shows that sentence when the keyboard focuses the button, with no hover", () => {
@@ -275,7 +272,7 @@ describe("LaneSmall name button", () => {
 
   it("has an accessible name that is the lane's name and then what it is and what a press does", () => {
     const { button } = mount();
-    expect(button().textContent).toContain("Parcel · Weight");
+    expect(button().textContent).toContain("Parcel, Weight");
     expect(button().textContent).toContain("It is folded. It shows a small version. Press to open the lane.");
   });
 
@@ -296,19 +293,28 @@ describe("LaneSmall name button", () => {
     expect(button().getAttribute("data-tip")).toContain("Each bar shows the values of Acme Co alone in one hour.");
   });
 
-  it("prints the unit, the step and the plot's range under the name, as the open lane's header does", () => {
-    const { q } = mount();
-    const lane = makeLane();
-    expect(q("[data-lane-small-range]").textContent).toBe(`kg / 1H · 0 to ${formatScaleNumber(lane.scale.top)}`);
+  it("prints the quantity only where it adds a word to the name", () => {
+    const lane = { ...makeLane(), nodeLabel: "Failed calls", label: "Failed calls", unit: "calls" };
+    const { q } = mount({ lane });
+    expect(q("[data-lane-small-name] > span:not([aria-hidden]):not([data-lane-small-words])").textContent).toBe("Failed calls");
+  });
+
+  it("prints the name alone in its column, and says the unit and the plot's range in the button's words", () => {
+    const { q, button } = mount();
+    const column = q("[data-lane-small]").firstElementChild as HTMLElement;
+    expect(column.children).toHaveLength(1);
+    expect(column.firstElementChild).toBe(button());
+    expect(button().getAttribute("data-tip")).toContain("The unit is kg.");
+    expect(button().getAttribute("data-tip")).toContain(`The plot runs from 0 to ${amount(makeLane().scale.top, "")}.`);
   });
 });
 
 // ---- The label's gap to the plot -----------------------------------------------------------------------
-// The rule `small-label-gap` (scripts/lane-check.mjs) reads two labels of a small version: the first
-// span of the name button that is neither aria-hidden nor the sr-only words, and the range line, and
-// it takes each one's drawn end as its box's right edge less its OWN right padding. jsdom draws no
-// layout, so these tests pin the styles that give that gap (one line, an ellipsis, 12 px of padding
-// on the measured element itself); a crawl of the built site checks the pixels.
+// The rule `small-label-gap` (scripts/lane-check.mjs) reads the label of a small version, the first
+// span of the name button that is neither aria-hidden nor the sr-only words, and
+// it takes its drawn end as its box's right edge less its OWN right padding. jsdom draws no
+// layout, so these tests pin the styles that give that gap (two lines at most, 12 px of padding on
+// the measured element itself); a crawl of the built site checks the pixels.
 
 describe("LaneSmall label gap", () => {
   const LONG = "Authorizations and transfers across every channel of the whole book";
@@ -317,42 +323,42 @@ describe("LaneSmall label gap", () => {
   const longLane = (): LaneModel => ({ ...makeLane(), nodeLabel: LONG });
 
   it("uses a name of 60 characters or more, so the tests below read what they say", () => {
-    expect(`${LONG} · Weight`.length).toBeGreaterThanOrEqual(60);
+    expect(`${LONG}, Weight`.length).toBeGreaterThanOrEqual(60);
   });
 
-  it("keeps the name on one line, cut with an ellipsis, with the gap on the span the reader measures", () => {
+  it("gives the name two lines, as two lanes of one kind differ at its end, with the gap on the span the reader measures", () => {
     const { q } = mount({ lane: longLane() });
     const span = nameSpan(q);
-    for (const cls of ["truncate", "min-w-0"]) expect(span.className).toContain(cls);
+    for (const cls of ["line-clamp-2", "min-w-0"]) expect(span.className).toContain(cls);
     expect(span.style.paddingRight).toBe(`${SMALL_LABEL_GAP_PX}px`);
-  });
-
-  it("keeps the range on one line, cut with an ellipsis, with the gap on the range element itself", () => {
-    const { q } = mount({ lane: longLane() });
-    const range = q("[data-lane-small-range]");
-    for (const cls of ["truncate", "whitespace-nowrap"]) expect(range.className).toContain(cls);
-    expect(range.style.paddingRight).toBe(`${SMALL_LABEL_GAP_PX}px`);
   });
 
   it("gives the button no padding of its own that would take the place of the 12 px", () => {
     const { button } = mount({ lane: longLane() });
     expect(button().className).not.toMatch(/(^|\s)p[rx]-/);
     expect(button().style.paddingRight).toBe("");
-    for (const cls of ["whitespace-nowrap", "w-full", "min-w-0"]) expect(button().className).toContain(cls);
+    for (const cls of ["w-full", "min-w-0"]) expect(button().className).toContain(cls);
+    expect(button().className).not.toContain("whitespace-nowrap");
   });
 
   it("keeps the whole name in the button's text, in the span and in the tooltip, and cuts none in script", () => {
     const { q, button } = mount({ lane: longLane() });
-    expect(nameSpan(q).textContent).toBe(`${LONG} · Weight`);
-    expect(button().textContent).toContain(`${LONG} · Weight`);
-    expect(button().getAttribute("data-tip")).toContain(`${LONG} · Weight`);
+    expect(nameSpan(q).textContent).toBe(`${LONG}, Weight`);
+    expect(button().textContent).toContain(`${LONG}, Weight`);
+    expect(button().getAttribute("data-tip")).toContain(`${LONG}, Weight`);
+  });
+
+  it("may end a line after a slash and leaves the name's text as it is", () => {
+    const { q } = mount({ lane: { ...makeLane(), nodeLabel: "Parcels/letters" } });
+    expect(nameSpan(q).textContent).toBe("Parcels/letters, Weight");
+    expect(nameSpan(q).querySelectorAll("wbr")).toHaveLength(1);
   });
 
   it("holds the same rule for a long name of one row that is alone", () => {
     const whose = "Fiskhaven Market Montrose Pharmacy and Pilates Collective Suite";
     const { q } = mount({ lane: longLane(), whose });
     expect(nameSpan(q).textContent).toBe(whose);
-    expect(nameSpan(q).className).toContain("truncate");
+    expect(nameSpan(q).className).toContain("line-clamp-2");
     expect(nameSpan(q).style.paddingRight).toBe(`${SMALL_LABEL_GAP_PX}px`);
   });
 
@@ -367,8 +373,8 @@ describe("LaneSmall label gap", () => {
 describe("LaneSmall source", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-  const files = ["LaneSmall.tsx", "../../lib/tooltip-words/lane-small.ts"].map((f) => strip(readFileSync(resolve(here, f), "utf8")));
-  const raw = ["LaneSmall.tsx", "../../lib/tooltip-words/lane-small.ts"].map((f) => readFileSync(resolve(here, f), "utf8"));
+  const files = ["LaneSmall.tsx", "../../lib/tooltip-words/lane.ts"].map((f) => strip(readFileSync(resolve(here, f), "utf8")));
+  const raw = ["LaneSmall.tsx", "../../lib/tooltip-words/lane.ts"].map((f) => readFileSync(resolve(here, f), "utf8"));
 
   it("reads no clock and does not follow the playhead itself: only the head's pieces do", () => {
     for (const src of files) {

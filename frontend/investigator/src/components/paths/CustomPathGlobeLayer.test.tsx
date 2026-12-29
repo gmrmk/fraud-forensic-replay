@@ -1,27 +1,33 @@
 /**
- * The investigator's paths on the globe: the plate (StopPlate), the maplibre Marker that carries it
- * (PlateMarker) and the layer that draws the saved paths and the draft (CustomPathGlobeLayer).
- * The map is a fake and the Marker a recorder, so these tests say what the layer asks of the map and
- * what it renders, not what the real globe draws.
+ * The square plate (StopPlate) and the maplibre Marker that carries a circle on the globe (PlateMarker).
+ * The map is a fake and the Marker a recorder, so these tests say what is asked of the map and
+ * what is rendered, not what the real globe draws.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import type maplibregl from "maplibre-gl";
+import { StopDisc } from "./StopDisc";
 import { StopPlate } from "./StopPlate";
 import { PlateMarker } from "./PlateMarker";
-import { PLATE as GEOMETRY } from "./path-geometry";
+import { TRACK_PLATE } from "./track-geometry";
 import { plateLabel } from "../../lib/tooltip-words/paths";
 
-const live = vi.hoisted(() => ({ markers: [] as { el: HTMLElement; opts: Record<string, unknown>; lngLat: [number, number] | null }[] }));
+const live = vi.hoisted(() => ({ markers: [] as { el: HTMLElement; opts: Record<string, unknown>; lngLat: [number, number] | null; offset: unknown }[] }));
 
 vi.mock("maplibre-gl", () => {
   class Marker {
     el: HTMLElement;
     opts: Record<string, unknown>;
     lngLat: [number, number] | null = null;
-    constructor(opts: { element: HTMLElement }) {
+    offset: unknown;
+    constructor(opts: { element: HTMLElement; offset?: unknown }) {
       this.el = opts.element;
       this.opts = opts;
+      this.offset = opts.offset;
+    }
+    setOffset(offset: unknown) {
+      this.offset = offset;
+      return this;
     }
     setLngLat(ll: [number, number]) {
       this.lngLat = ll;
@@ -56,99 +62,65 @@ afterEach(() => {
 });
 
 describe("StopPlate", () => {
-  it("prints its number, and the numbers of a merged plate joined by the middle dot", () => {
-    const { container, rerender } = render(<StopPlate label={plateLabel([2])} lens={false} size="globe" />);
-    expect(container.textContent).toBe("2");
-    rerender(<StopPlate label={plateLabel([1, 3])} lens={false} size="globe" />);
-    expect(container.textContent).toBe(`1${String.fromCodePoint(0xb7)}3`);
-  });
-
-  it("carries the lens only when asked, 9 px on the globe and 7 px on the Timeline", () => {
-    const { container, rerender } = render(<StopPlate label="1" lens={false} size="globe" />);
-    expect(container.querySelector('[data-glyph="lens"]')).toBeNull();
-    rerender(<StopPlate label="1" lens size="globe" />);
-    const lens = container.querySelector('[data-glyph="lens"]');
-    expect(lens?.getAttribute("width")).toBe(String(GEOMETRY.globe.lens));
-    rerender(<StopPlate label="1" lens size="timeline" />);
-    expect(container.querySelector('[data-glyph="lens"]')?.getAttribute("width")).toBe(String(GEOMETRY.timeline.lens));
-  });
-
-  it("is mono 9 px on the globe and 8 px on the Timeline, square, on the plate ground with a 1 px ink border", () => {
-    const { container, rerender } = render(<StopPlate label="1" lens={false} size="globe" />);
-    const globe = container.firstElementChild as HTMLElement;
-    expect(globe.className).toContain("font-mono");
-    expect(globe.className).toContain("text-[9px]");
-    expect(globe.className).toContain("font-semibold");
-    expect(globe.className).toContain("tabular-nums");
-    expect(globe.className).not.toMatch(/rounded/);
-    expect(globe.style.borderWidth).toBe("1px");
-    expect(globe.style.borderStyle).toBe("solid");
-    expect(globe.style.borderColor).toBe("var(--text)");
-    expect(globe.style.color).toBe("var(--text)");
-    expect(globe.style.height).toBe(`${GEOMETRY.globe.height}px`);
-    expect(globe.style.minWidth).toBe(`${GEOMETRY.globe.minWidth}px`);
-    rerender(<StopPlate label="1" lens={false} size="timeline" />);
-    const timeline = container.firstElementChild as HTMLElement;
-    expect(timeline.className).toContain("text-[8px]");
-    expect(timeline.className).not.toContain("text-[9px]");
-    expect(timeline.style.height).toBe(`${GEOMETRY.timeline.size}px`);
-    expect(timeline.style.minWidth).toBe(`${GEOMETRY.timeline.size}px`);
+  it("is a round pill of the circles' height that reads its numbers as a list", () => {
+    const { container, rerender } = render(<StopPlate label={plateLabel([1, 3])} size="timeline" />);
+    const plate = container.firstElementChild as HTMLElement;
+    expect(plate.textContent).toBe("1, 3");
+    expect(plate.className).toContain("rounded-full");
+    expect(plate.style.borderColor).toBe("var(--text)");
+    expect(plate.style.height).toBe(`${TRACK_PLATE.size}px`);
+    expect(plate.style.minWidth).toBe(`${TRACK_PLATE.size}px`);
+    rerender(<StopPlate label="1, 3" size="day" />);
+    expect((container.firstElementChild as HTMLElement).style.height).toBe("20px");
   });
 
   it("takes an opacity only when given one", () => {
-    const { container, rerender } = render(<StopPlate label="1" lens={false} size="globe" />);
+    const { container, rerender } = render(<StopPlate label="1" size="timeline" />);
     expect((container.firstElementChild as HTMLElement).style.opacity).toBe("");
-    rerender(<StopPlate label="1" lens={false} size="globe" opacity={0.45} />);
+    rerender(<StopPlate label="1" size="timeline" opacity={0.45} />);
     expect((container.firstElementChild as HTMLElement).style.opacity).toBe("0.45");
   });
 });
 
+/** What every case gives the marker; a case says what it changes. */
+const props = { lng: 0, lat: 0, offset: [0, 0] as const, name: "n", lines: ["n"], tabIndex: 0, onActivate: () => {}, onMenu: () => {}, onKey: () => {} };
+const face = <StopDisc n={7} facts={{ disposition: "none", notes: [] }} size="map" />;
+
 describe("PlateMarker", () => {
-  it("creates a Marker anchored right at the given offset, hidden when covered, at the point", () => {
+  it("creates a Marker with its middle on the place, hidden when covered, at the given offset", () => {
     const { map } = fakeContainerMap();
-    render(
-      <PlateMarker map={map} lng={-95.5} lat={29.7} offset={[-12, 15]} name="Stop 1 of 2, Path 1" lines={["Stop 1 of 2, Path 1"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    render(<PlateMarker {...props} map={map} lng={-95.5} lat={29.7} offset={[-26, 0]}>{face}</PlateMarker>);
     expect(live.markers).toHaveLength(1);
-    expect(live.markers[0].opts).toMatchObject({ anchor: "right", offset: [-12, 15], opacityWhenCovered: 0 });
+    expect(live.markers[0].opts).toMatchObject({ anchor: "center", offset: [-26, 0], opacityWhenCovered: 0 });
     expect(live.markers[0].lngLat).toEqual([-95.5, 29.7]);
   });
 
-  it("is a button with the given name, holding the plate", () => {
+  it("is a button with the given name, holding the circle", () => {
     const { map } = fakeContainerMap();
-    render(
-      <PlateMarker
-        map={map}
-        lng={0}
-        lat={0}
-        offset={[-12, 0]}
-        name="Stop 1 of 2, Path 1. Corner"
-        lines={["Stop 1 of 2, Path 1", "Corner"]}
-        onActivate={() => {}}
-      >
-        <StopPlate label="7" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    render(<PlateMarker {...props} map={map} name="Stop 1 of 2, Path 1. Corner" lines={["Stop 1 of 2, Path 1", "Corner"]} tabIndex={-1}>{face}</PlateMarker>);
     const el = live.markers[0].el;
     expect(el.tagName).toBe("BUTTON");
     expect(el.getAttribute("type")).toBe("button");
+    expect(el.tabIndex).toBe(-1);
     expect(el.getAttribute("aria-label")).toBe("Stop 1 of 2, Path 1. Corner");
     // The tooltip is on the button itself, so keyboard focus on the button finds it as the hover does.
     expect(el.getAttribute("data-tip")).toBe("Stop 1 of 2, Path 1\nCorner");
     expect(el.getAttribute("aria-description")).toBe("Stop 1 of 2, Path 1. Corner");
     expect(el.textContent).toBe("7");
-    expect(el.className).toContain("focus-visible:ring-signal");
+    expect(el.className).toContain("focus-visible:outline-signal");
+  });
+
+  it("is not hidden on the far side, where it would lose the focus: it is see-through and takes no pointer", () => {
+    const { map } = fakeContainerMap();
+    render(<PlateMarker {...props} map={map}>{face}</PlateMarker>);
+    // The verdict markers' class hides a covered marker.
+    expect(live.markers[0].el.className).not.toContain("verdict-marker");
+    expect(live.markers[0].el.className).toContain("[&.maplibregl-marker-covered]:pointer-events-none");
   });
 
   it("stops the events the map pans on, so a press never reaches the map", () => {
     const { container, map } = fakeContainerMap();
-    render(
-      <PlateMarker map={map} lng={0} lat={0} offset={[-12, 0]} name="n" lines={["n"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    render(<PlateMarker {...props} map={map}>{face}</PlateMarker>);
     const seen: string[] = [];
     for (const type of ["mousedown", "pointerdown", "touchstart", "dblclick"]) container.addEventListener(type, () => seen.push(type));
     for (const type of ["mousedown", "pointerdown", "touchstart", "dblclick"]) {
@@ -157,29 +129,21 @@ describe("PlateMarker", () => {
     expect(seen).toEqual([]);
   });
 
-  it("stops a pointer's move on the plate, so the map's own tooltip never writes over the plate's words", () => {
+  it("stops a pointer's move on the circle, so the map's own tooltip never writes over its words", () => {
     const { container, map } = fakeContainerMap();
-    render(
-      <PlateMarker map={map} lng={0} lat={0} offset={[-12, 0]} name="n" lines={["n"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    render(<PlateMarker {...props} map={map}>{face}</PlateMarker>);
     // maplibre listens for mousemove on the canvas container, which holds the markers.
     const seen: string[] = [];
     container.addEventListener("mousemove", () => seen.push("mousemove"));
     live.markers[0].el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-    // A move on the plate's own face (the plate is the button's child) is stopped too.
+    // A move on the circle's own face (the button's child) is stopped too.
     (live.markers[0].el.firstElementChild as HTMLElement).dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
     expect(seen).toEqual([]);
   });
 
   it("still lets the events the tooltip layer reads reach the document, and the map's mouseout", () => {
     const { container, map } = fakeContainerMap();
-    render(
-      <PlateMarker map={map} lng={0} lat={0} offset={[-12, 0]} name="n" lines={["n"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    render(<PlateMarker {...props} map={map}>{face}</PlateMarker>);
     const seen: string[] = [];
     const onDocument = (e: Event) => seen.push(`document ${e.type}`);
     document.addEventListener("pointerover", onDocument);
@@ -201,48 +165,49 @@ describe("PlateMarker", () => {
     const onActivate = vi.fn();
     const outside = vi.fn();
     container.addEventListener("click", outside);
-    render(
-      <PlateMarker map={map} lng={0} lat={0} offset={[-12, 0]} name="n" lines={["n"]} onActivate={onActivate}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    render(<PlateMarker {...props} map={map} onActivate={onActivate}>{face}</PlateMarker>);
     act(() => live.markers[0].el.click());
     expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenCalledWith(live.markers[0].el);
     expect(outside).not.toHaveBeenCalled();
   });
 
-  it("keeps its Marker while only the name or the handler change, and makes a new one when the offset moves", () => {
+  it("tells when the pointer comes and leaves, and once more when the circle goes from under it", () => {
     const { map } = fakeContainerMap();
-    const view = render(
-      <PlateMarker map={map} lng={1} lat={2} offset={[-12, 0]} name="a" lines={["a"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    const onPoint = vi.fn();
+    const view = render(<PlateMarker {...props} map={map} onPoint={onPoint}>{face}</PlateMarker>);
+    const { el } = live.markers[0];
+    el.dispatchEvent(new Event("pointerenter"));
+    el.dispatchEvent(new Event("pointerleave"));
+    el.dispatchEvent(new Event("pointerenter"));
+    expect(onPoint.mock.calls).toEqual([[true], [false], [true]]);
+    view.unmount();
+    expect(onPoint.mock.calls.at(-1)).toEqual([false]);
+    expect(onPoint).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps its Marker, its element and the focus when the place and the offset change", () => {
+    const { map } = fakeContainerMap();
+    const view = render(<PlateMarker {...props} map={map} lng={1} lat={2} name="a">{face}</PlateMarker>);
     const first = live.markers[0];
-    view.rerender(
-      <PlateMarker map={map} lng={1} lat={2} offset={[-12, 0]} name="b" lines={["a"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    first.el.focus();
+    view.rerender(<PlateMarker {...props} map={map} lng={3} lat={4} offset={[-52, 26]} name="b">{face}</PlateMarker>);
     expect(live.markers).toEqual([first]);
     expect(first.el.getAttribute("aria-label")).toBe("b");
-    view.rerender(
-      <PlateMarker map={map} lng={1} lat={2} offset={[-12, 15]} name="b" lines={["a"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
-    expect(live.markers).toHaveLength(1);
-    expect(live.markers[0]).not.toBe(first);
-    expect(live.markers[0].opts.offset).toEqual([-12, 15]);
+    expect(first.lngLat).toEqual([3, 4]);
+    expect(first.offset).toEqual([-52, 26]);
+    expect(document.activeElement).toBe(first.el);
+  });
+
+  it("takes the focus when asked to, once it is on the map", () => {
+    const { map } = fakeContainerMap();
+    render(<PlateMarker {...props} map={map} take>{face}</PlateMarker>);
+    expect(document.activeElement).toBe(live.markers[0].el);
   });
 
   it("removes its Marker on unmount", () => {
     const { map } = fakeContainerMap();
-    const view = render(
-      <PlateMarker map={map} lng={1} lat={2} offset={[-12, 0]} name="a" lines={["a"]} onActivate={() => {}}>
-        <StopPlate label="1" lens={false} size="globe" />
-      </PlateMarker>,
-    );
+    const view = render(<PlateMarker {...props} map={map}>{face}</PlateMarker>);
     view.unmount();
     expect(live.markers).toEqual([]);
     expect(screen.queryByRole("button")).toBeNull();

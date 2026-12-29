@@ -1,9 +1,9 @@
 """The rules engine must not read the ground-truth `is_fraud` label.
 
 A detector that looks the answer up (`WHERE is_fraud = 1`) cannot explain how it
-found anything: the evidence is circular. These tests zero every `is_fraud`
+found anything: the finding is circular. These tests zero every `is_fraud`
 column in a copy of a real pack, re-run the manifest rules, and require the same
-decisions, severities and evidence. Only `subject_path_kind` (fraud vs auth path
+decisions, word for word. Only `subject_path_kind` (fraud vs auth path
 colouring on the globe) may follow the label; it is display-only.
 """
 
@@ -15,7 +15,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-from _rule_fixtures import _GEO_RULE, _insert_tx, _seed_full_signature, _seed_impossible_pair
+from _rule_fixtures import _GEO_RULE, _seed_full_signature, _seed_impossible_pair
 
 import db
 import rules as rules_module
@@ -25,7 +25,7 @@ from db import connect, init_db
 from generators.concordia.clock import ScenarioClock
 from generators.concordia.pipeline import build_pack
 from generators.concordia.sim.scripted import PRIYA_ATO_READBACK, STEP_MINUTES, WINDOW_START
-from rules.shared import _kill_chain_evidence
+from rules.shared import _first_wire_rows
 
 _SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
 _DISPLAY_ONLY = {"subject_path_kind"}  # path colouring; legitimately follows the label
@@ -117,41 +117,26 @@ def test_priya_rules_ignore_the_fraud_label(priya_db, tmp_path):
     assert {"login-anomaly", "account-change-velocity"} <= kinds
 
 
-def test_marcus_impossible_travel_values_are_pinned(marcus_db, tmp_path):
-    """Severity and the precursor/cluster evidence keep their authored values."""
+def test_marcus_impossible_travel_severity_is_pinned(marcus_db, tmp_path):
     m = _manifest("card-fraud", tmp_path)
     (geo,) = [
         d for d in _decisions(marcus_db, m.rules, m.focal) if d["rule"]["kind"] == "geo-velocity"
     ]
     assert geo["severity"] == 0.98  # peak Lagos risk 981 / 1000
-    ev = {e["label"]: e for e in geo["evidence"]}
-    assert ev["Risk scores"]["value"] == "940 / 942 / 967 / 981 (of 1000)"
-    assert ev["Skimmer signature"]["value"].startswith("4x chip-fallback-swipe")
-    assert ev["Precursor"]["value"] == "$1 CNP micro-test - Brookharp Audio (risk 610)"
-    # The arc lands on the declined ATM attempt, so the stand-in line says it was declined.
-    assert ev["Auth routing"]["value"] == "STIP - issuer offline, stand-in declined"
-    conn = sqlite3.connect(marcus_db)
-    try:
-        micro_id = conn.execute(
-            "SELECT id FROM transactions WHERE card_id = ? AND amount = 0.99",
-            (m.focal["card_id"],),
-        ).fetchone()[0]
-    finally:
-        conn.close()
-    assert ev["Precursor"]["entity_ref"] == micro_id  # the $0.99 card-not-present probe
 
 
-def test_priya_kill_chain_baseline_is_pinned(priya_db, tmp_path):
+def test_priya_takeover_values_are_pinned(priya_db, tmp_path):
     m = _manifest("priya-ato", tmp_path)
     (ato,) = [
         d for d in _decisions(priya_db, m.rules, m.focal) if d["verdict"] == "ACCOUNT TAKEOVER"
     ]
-    ev = {e["label"]: e["value"] for e in ato["evidence"]}
-    assert ev["Amount vs baseline"] == "$4,200 wire ~ 105x the account's median P2P ($40.00)"
+    printed = {i["label"]: i["value"] for i in ato["inputs"]}
+    assert printed["First wire"] == "105 times the usual payment"
+    assert printed["Payee"] == "Added 13 min before the wire"
     assert ato["severity"] == 0.9
 
 
-# --- hand-built shapes: bounds of the label-free cluster and precursor ---
+# --- hand-built shapes: bounds of the label-free cluster ---
 
 
 def _tx(conn, tid, ts, *, amount=50.0, cp=1, country="US", lat=29.78, lng=-95.46, risk=0):
@@ -199,39 +184,12 @@ def test_cluster_is_bounded_to_the_hour_after_landing(tmp_path):
     conn = connect(dbfile)
     conn.execute("PRAGMA foreign_keys = OFF")
     _lagos_pair(conn)
-    _tx(conn, "lag2", "2026-05-27T05:48:00Z", country="NG", lat=6.45, lng=3.47, risk=600)
+    _tx(conn, "lag2", "2026-05-27T05:48:00Z", country="NG", lat=6.45, lng=3.47, risk=700)
     _tx(conn, "later", "2026-05-29T05:18:00Z", country="NG", lat=6.45, lng=3.47, risk=999)
     conn.commit()
     conn.close()
     (d,) = _geo(dbfile)
-    ev = {e["label"]: e["value"] for e in d.evidence}
-    assert ev["Risk scores"] == "500 / 600 (of 1000)"  # the 999 two days on is another episode
-    assert d.severity == 0.61  # peak 600 sits under the ~668 mph speed-scaled floor (0.6147)
-
-
-def test_precursor_is_a_card_testing_burst_inside_the_lookback(tmp_path):
-    dbfile = tmp_path / "data" / "precursor.db"
-    init_db(dbfile)
-    conn = connect(dbfile)
-    conn.execute("PRAGMA foreign_keys = OFF")
-    _lagos_pair(conn)
-    _tx(conn, "sub", "2026-05-27T01:00:00Z", amount=12.99, cp=0)  # CNP but above the probe size
-    _tx(conn, "lone", "2026-05-27T04:00:00Z", amount=2.5, cp=0)  # one micro charge is no burst
-    _tx(conn, "old1", "2026-04-01T01:00:00Z", amount=1.0, cp=0)  # a real burst, but weeks before
-    _tx(conn, "old2", "2026-04-01T01:05:00Z", amount=1.5, cp=0)
-    conn.commit()
-    conn.close()
-    (d,) = _geo(dbfile)
-    assert "Precursor" not in {e["label"] for e in d.evidence}
-
-    conn = connect(dbfile)
-    conn.execute("PRAGMA foreign_keys = OFF")
-    _tx(conn, "mate", "2026-05-27T04:10:00Z", amount=7.0, cp=0)  # completes the burst
-    conn.commit()
-    conn.close()
-    (d,) = _geo(dbfile)
-    pre = next(e for e in d.evidence if e["label"] == "Precursor")
-    assert pre["entity_ref"] == "lone"  # the smallest probe of the burst
+    assert d.severity == 0.7  # the peak of the hour; the 999 two days on is another episode
 
 
 def _zero_risk_severity(tmp_path, name, landing_ts):
@@ -274,7 +232,7 @@ def _tamsinmere(conn, tid, ts, amount, session=""):
     )
 
 
-def test_kill_chain_baseline_excludes_the_flagged_session(tmp_path):
+def test_the_usual_payment_excludes_the_flagged_session(tmp_path):
     """The P2P baseline is the account's history OUTSIDE the flagged session: P2P sent
     inside the takeover session must not shift the median. Three large in-session
     tamsinmere transfers would pull an unfiltered median from $42.50 up to $5,000 and shrink the
@@ -294,10 +252,10 @@ def test_kill_chain_baseline_excludes_the_flagged_session(tmp_path):
     )
     conn.commit()
     try:
-        ev = {e["label"]: e["value"] for e in _kill_chain_evidence(conn, "sess-takeover")}
+        rows = _first_wire_rows(conn, "sess-takeover")
     finally:
         conn.close()
-    assert ev["Amount vs baseline"] == "$4,200 wire ~ 99x the account's median P2P ($42.50)"
+    assert rows == [{"label": "First wire", "value": "99 times the usual payment"}]
 
 
 # --- the minimal fixtures the rest of the suite uses, labelled vs unlabelled ---
@@ -307,10 +265,6 @@ def test_kill_chain_baseline_excludes_the_flagged_session(tmp_path):
 def test_fixture_signature_is_label_blind_scoped_and_unscoped(tmp_path, focal):
     dbfile = tmp_path / "data" / "sig.db"
     _seed_full_signature(dbfile)
-    conn = connect(dbfile)
-    conn.execute("PRAGMA foreign_keys = OFF")
-    _insert_tx(conn, [("micro2", "2026-05-27T05:09:00Z", 4.99, 0, 1, "cnp_token", 650)])
-    conn.close()  # the fixture's lone $1 probe + this one form a card-testing burst
     blind = tmp_path / "data" / "sig-blind.db"
     shutil.copy(dbfile, blind)
     _zero_labels(blind)
@@ -324,7 +278,6 @@ def test_fixture_signature_is_label_blind_scoped_and_unscoped(tmp_path, focal):
 
     labeled, unlabeled = run(dbfile), run(blind)
     assert labeled and labeled[0]["severity"] == 0.98
-    assert any(e["label"] == "Precursor" for e in labeled[0]["evidence"])
     assert _strip_display(unlabeled) == _strip_display(labeled)
 
 

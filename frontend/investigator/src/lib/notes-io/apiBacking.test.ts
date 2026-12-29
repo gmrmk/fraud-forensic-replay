@@ -158,6 +158,12 @@ describe("api backing: failures", () => {
     await expect(api.backing.remove(NOTE.id)).rejects.toBeInstanceOf(NotesIoError);
   });
 
+  it("a 404 on update throws not_found, which the store tells apart from a refusal", async () => {
+    const { fetch } = fakeFetch({ status: 404, body: { detail: { code: "not_found", where: "", message: "m" } } });
+    const e = await createApiBacking(fetch).backing.update(NOTE.id, clone(FIELDS)).catch((x: unknown) => x);
+    expect((e as NotesIoError).code).toBe("not_found");
+  });
+
   it("an import refusal throws the backend's code, from the allow-list only", async () => {
     const file = buildNotesFile(SCENARIO, [], [NOTE]);
     const { fetch } = fakeFetch(
@@ -176,7 +182,9 @@ describe("api backing: failures", () => {
 describe("api backing through the real store: the page checks every reply again", () => {
   it("a 4xx on create resolves a value the store refuses: it says 'refused' and echoes nothing", async () => {
     const reply = { status: 422, body: { detail: { code: "card_number", where: "body.content[0].text", message: `The note has ${VISA}` } } };
-    const { fetch } = fakeFetch({ body: { notes: [], categories: [], skipped: 0 } }, reply);
+    // The load, then the load that a create makes first, then the refused create.
+    const list = { body: { notes: [], categories: [], skipped: 0 } };
+    const { fetch } = fakeFetch(list, list, reply);
     const api = createApiBacking(fetch);
     const store = createNotesStore(api.backing);
     await store.getState().load(SCENARIO);
@@ -198,7 +206,6 @@ describe("api backing through the real store: the page checks every reply again"
     const r = await store.getState().load(SCENARIO);
     expect(r.ok).toBe(true);
     expect(store.getState().notes.map((n) => n.id)).toEqual([good.id]);
-    expect(store.getState().skipped).toBe(4);
     expect(store.getState().customCategories).toEqual(["Lead"]);
   });
 
@@ -206,6 +213,7 @@ describe("api backing through the real store: the page checks every reply again"
     const { fetch } = fakeFetch(
       { body: { notes: [NOTE], categories: [], skipped: 0 } },
       { body: { ...clone(NOTE), id: "note-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" } },
+      { body: { notes: [NOTE], categories: [], skipped: 0 } },
       { status: 201, body: { id: NOTE.id } },
     );
     const store = createNotesStore(createApiBacking(fetch).backing);

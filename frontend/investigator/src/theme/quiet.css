@@ -1,0 +1,273 @@
+/* The app's design, the same in every colour scheme: a scheme brings its colours alone. The app's words are
+   written in natural case and set in capitals by a class; its sizes are a handful of literal classes. So the
+   design is a layer: it reads those classes and gives them its own values. */
+:root[data-color] {
+  --mono: var(--body);
+  --radius-lg: 14px;
+  --radius-md: 9px;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-color] .rounded-md { border-radius: 9px; }
+:root[data-color] :is(.instrument, .glass) { corner-shape: round; }
+
+/* Sizes: nothing under 12 px. */
+:root[data-color] :is(.text-\[8px\], .text-\[8\.5px\]) { font-size: 12px; }
+:root[data-color] .text-\[9px\] { font-size: 12.5px; }
+:root[data-color] :is(.text-\[10px\], .text-\[11px\], .text-\[12px\]) { font-size: 13.5px; }
+:root[data-color] .text-\[13px\] { font-size: 14.5px; }
+:root[data-color] [style*="font-size: 8px"], :root[data-color] [style*="font-size: 8.5px"], :root[data-color] [style*="font-size: 9px"] { font-size: 12.5px !important; letter-spacing: 0 !important; }
+:root[data-color] [style*="font-size: 10px"] { font-size: 13.5px !important; letter-spacing: 0 !important; }
+/* The count after a value is a size smaller than the value. */
+:root[data-color] [data-badge] { font-size: 12.5px; }
+
+/* Sentence case, no tracking. */
+:root[data-color] .uppercase, :root[data-color] [style*="text-transform: uppercase"] { text-transform: none !important; letter-spacing: 0; }
+:root[data-color] [class*="tracking-"] { letter-spacing: 0; }
+
+:root[data-color] :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* The words that stand in capitals in the data or in the code (a decision's action, a rule's name, a
+   kind on the strip): sentence case by the first letter. ML and the takeover's short word keep theirs. */
+:root[data-color] .ticker .now-label,
+:root[data-color] .uppercase.underline-offset-2,
+:root[data-color] [data-verdict-capsule] > [data-tone]:not([data-short]),
+:root[data-color] [data-queue-flag] > span,
+:root[data-color] button[data-disposition] > span { text-transform: lowercase !important; }
+:root[data-color] .ticker .now-label::first-letter,
+:root[data-color] .uppercase.underline-offset-2::first-letter,
+:root[data-color] [data-verdict-capsule] > [data-tone]:not([data-short])::first-letter,
+:root[data-color] [data-queue-flag] > span::first-letter,
+:root[data-color] button[data-disposition] > span::first-letter { text-transform: uppercase; }
+/* A first letter is styled in a block only, and these three are flex boxes by their classes. */
+:root[data-color] .ticker .now-label { display: block; align-content: center; }
+:root[data-color] [data-verdict-capsule] > [data-tone] { display: block; }
+:root[data-color] [data-verdict-capsule] > [data-tone] > span { margin-left: 4px; }
+
+/* Headings: a section's name in the text colour, a size over its rows. */
+:root[data-color] .uppercase.text-\[10px\].tracking-widest:not(button, .ticker-kind-label) { font-size: 14.5px; }
+/* A name inside a switch keeps its own tone, which says whether the row is on. */
+:root[data-color] .uppercase.text-\[10px\].tracking-widest:not(button, .ticker-kind-label, button[aria-pressed] *) { color: var(--text) !important; }
+:root[data-color] :is(.uppercase.tracking-ultra, .font-display.tracking-ultra, aside[data-tip-beside] [data-yours-list] .uppercase) { font-size: 15.5px; font-weight: 650; color: var(--text) !important; }
+
+/* The clock in its tab and the numbers at the line are written in one size. */
+:root[data-color] :is([data-head-tab], [data-lane-figure], [data-lane-last], [data-row-figure], [data-small-count-figure]) { font-size: 12.5px; }
+:root[data-color] [data-head-tab] { border-radius: 5px !important; }
+
+/* Go to the event, in the list's quiet ink. */
+:root[data-color] button[aria-label="Go to this event on the map"] { color: var(--text-muted); }
+:root[data-color] button[aria-label="Go to this event on the map"]:hover { color: var(--text); background: rgb(var(--text-rgb) / 0.08); }
+
+/* The list: one flat surface. The fold keeps its 44 px strip. */
+:root[data-color] { --list-w: 400px; }
+@media (max-width: 1100px) { :root[data-color] { --list-w: 332px; } }
+:root[data-color] aside[data-tip-beside] { width: var(--list-w); margin-top: 77px; max-height: min(calc(var(--vh-c) * 0.6), calc(var(--vh-c) - var(--bottom-stack-c) - 97px)); background: rgb(var(--panel-base)) !important; box-shadow: inset 0 0 0 1px rgb(var(--edge-light) / var(--panel-hairline)), var(--elev-ambient) !important; }
+:root[data-color] aside[data-list="folded"] { clip-path: inset(0 calc(var(--list-w) - 44px) 0 0 round 14px) !important; }
+:root[data-color]:has(aside[data-list="open"]) .path-strip-band { left: calc(0.75rem + var(--list-w) + 8px - var(--strip-at)); }
+:root[data-color] aside[data-list] > div:first-child > button { background: none; }
+
+/* The menus and the map's buttons stand in one bar. */
+:root[data-color] .top-row-menu { gap: 2px; padding: 3px 5px; border-radius: 14px; background: rgb(var(--panel-base)); box-shadow: inset 0 0 0 1px rgb(var(--edge-light) / var(--panel-hairline)), var(--elev-ambient); }
+:root[data-color] .top-row-menu > :is(div, .contents) > .glass, :root[data-color] .top-row-menu > .contents > div > .glass, :root[data-color] .top-row-menu > button.glass, :root[data-color] .top-row-menu > div > button.glass { background: none; box-shadow: none; backdrop-filter: none; }
+:root[data-color] .top-row-menu .glass:not(:focus-visible) { outline: none; }
+
+/* The strip and the bar are one panel; the credit is a small one above it. */
+:root[data-color] .ticker { border-radius: 14px 14px 0 0; }
+:root[data-color] [data-eyes="TIMELINE-ROOT"] { border-radius: 0 0 14px 14px; background: rgb(var(--panel-base)); }
+:root[data-color] [data-map-credit] { height: 24px; padding: 0 10px; margin-bottom: 8px; border-radius: 9px; background: rgb(var(--panel-base)); }
+
+/* The colours a person gives to a note. The default scheme's ramp is grey, so they have values of their own there. */
+:root[data-color="quiet"] { --note-r0: #7db4ff; --note-r1: #45c9c4; --note-r2: #7ed08a; --note-r3: #c3a2ff; --note-r4: #d9c79a; }
+:root[data-color="quiet"][data-theme="light"] { --note-r0: #1f5fbf; --note-r1: #0b7472; --note-r2: #2a7638; --note-r3: #7440c2; --note-r4: #75601f; }
+
+/* One ring for the focus: the text field of a note draws it on its box, not again on the text inside. */
+:root[data-color] .focus-within\:ring-signal { --tw-ring-color: var(--text); --tw-ring-offset-width: 0px; }
+:root[data-color] .focus-within\:ring-signal:focus-within { box-shadow: 0 0 0 2px var(--text); }
+:root[data-color] .ProseMirror:focus-visible { outline: none; }
+
+/* Corners: what scrolls inside the Inspector ends with the panel's own; the strip for a new path is a small panel. */
+:root[data-color] [data-inspector-scroll] { border-radius: 0 0 14px 14px; }
+:root[data-color] .instrument.\!rounded-none { border-radius: 9px !important; }
+
+/* A day under the charts stays on one line. */
+:root[data-color] [data-eyes="TIMELINE-ROOT"] .absolute.tracking-widest.-translate-x-1\/2 { white-space: nowrap; }
+
+
+/* The windows: a flat rounded surface with a hairline, the name in the text colour. */
+:root[data-color] [data-window-frame] { outline-color: var(--text-muted) !important; outline-width: 1px; outline-offset: 0; border-radius: 14px; filter: drop-shadow(0 10px 28px rgb(0 0 0 / 0.35)) !important; }
+:root[data-color] [data-window-frame] > .chrome-zoom { border-radius: 14px; }
+:root[data-color] [data-window-frame]:has([data-window-header] button[aria-label="Fold the window"]) > .chrome-zoom { clip-path: inset(0 round 14px) !important; }
+:root[data-color] [data-window-header] { background: none; border-bottom-color: var(--hairline) !important; }
+:root[data-color] [data-window-header] > .uppercase { font-size: 14px; font-weight: 600; color: var(--text) !important; }
+
+/* A long name takes a second line in a window's header. Folded, the window shows the first. */
+:root[data-color] [data-window-header] { height: auto; min-height: 34px; align-items: flex-start; padding-block: 5px; }
+:root[data-color] [data-window-header] > .uppercase { padding-top: 2px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+:root[data-color] :is([data-window-body], .top-row-menu [role="dialog"]) button:is(.border, [style*="1px solid"]) { border-radius: 9px; }
+/* The Notes menu's classes are cut for letters of 9 and 10 px: these need taller lines, and a mark's two lines a taller row. */
+:root[data-color] .top-row-menu [role="dialog"] .leading-\[13px\] { line-height: 17px; }
+:root[data-color] :is([aria-label="Your Marks"], [aria-label="Notes in this scenario"]) button { height: auto; padding-block: 5px; }
+:root[data-color] :is([aria-label="Your Marks"], [aria-label="Notes in this scenario"]) button > .leading-\[11px\] { line-height: 17px; }
+/* The menus end in the same corners at the foot, where the shade lies over them. */
+:root[data-color] .top-row-menu [role="dialog"] :is(.instrument, .instrument > .overflow-y-auto) { border-radius: 14px !important; }
+
+/* A lane's own lines: the second line of a name keeps clear of the first. */
+:root[data-color] [data-lane-lines-toggle] { line-height: 12px; }
+
+/* Appearance: Dark, Light and the scheme's name are single words written small in the code. */
+:root[data-color] [role="dialog"][aria-label="Appearance"] :is(button, select) { text-transform: capitalize !important; }
+
+/* The menu of stories is as wide as its longest name, so no name is cut. */
+:root[data-color] [role="listbox"][aria-label="Scenario"] { width: max-content; max-width: calc(100vw - 48px); }
+
+/* ---- The layout of the text ---------------------------------------------------------------------- */
+
+/* The mark of a fold: a solid triangle of about 8 by 10 px. */
+:root[data-color] [data-fold-mark] { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 8px; font-size: 0; }
+:root[data-color] [data-fold-mark] > svg { top: -5px !important; width: 11.6px; height: 24px; }
+
+/* The left list in columns: when, where, the state, the amount. One grid, so every line shares its edges. */
+:root[data-color] [data-narrative-columns] { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; column-gap: 8px; padding: 0 26px 6px 14px; }
+:root[data-color] [data-narrative-columns] > * { grid-column: 1 / -1; margin: 0 -26px 0 -14px; padding: 7px 26px 7px 14px; line-height: 19px; }
+:root[data-color] [data-narrative-columns] > [data-line] { display: grid; grid-template-columns: subgrid; align-items: baseline; }
+:root[data-color] aside[data-tip-beside] > [data-list-head] { border-bottom: 0; padding: 10px 12px 6px 10px; }
+:root[data-color] [data-narrative-columns] > [data-day] { padding-block: 14px 4px; line-height: 17px; }
+:root[data-color] [data-line][role="button"]:hover { background: rgb(var(--text-rgb) / 0.05); }
+:root[data-color] [data-line][aria-current] { background: rgb(var(--text-rgb) / 0.1); }
+/* That ground is lighter than the panel the alarm colour is read against: a red state word takes some of the text's. */
+:root[data-color] [data-line][aria-current] [data-state][class*="alarm"] { color: color-mix(in srgb, var(--alarm-on-panel) 70%, var(--text)); }
+:root[data-color] [data-line] [data-place] { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
+:root[data-color] [data-line] [data-amount] { text-align: right; white-space: nowrap; }
+:root[data-color] [data-line] [data-time] { white-space: nowrap; }
+/* The time column keeps the room of a 12 hour time under the 24 hour clock too, so the switch moves no column. */
+:root[data-color] [data-line] > [data-time]::after { content: "00:00 AM"; display: block; height: 0; visibility: hidden; }
+/* The counts have a line of their own under the state, on every row that has them, so no row moves under the pointer. */
+:root[data-color] [data-line] > [data-time] { grid-area: 1 / 1; }
+:root[data-color] [data-line] > [data-place] { grid-area: 1 / 2 / span 2; }
+:root[data-color] [data-line] > [data-state] { grid-row: 1; }
+:root[data-color] [data-line] > [data-counts] { grid-area: 2 / 3 / auto / -1; align-self: start; display: flex; gap: 4px; }
+:root[data-color] [data-line] > [data-counts]:empty { display: none; }
+:root[data-color] [data-counts] > button { min-width: 36px; margin: 0; padding: 0; line-height: 19px; text-align: left; background: none !important; }
+:root[data-color] [data-counts] > button:hover { text-decoration: underline; }
+:root[data-color] [data-counts] > [data-tone="cyan"] { color: inherit !important; }
+:root[data-color] [data-counts] > [data-tone="red"] { color: var(--alarm-on-panel) !important; }
+:root[data-color] [data-line][aria-current] [data-counts] > [data-tone="red"] { color: color-mix(in srgb, var(--alarm-on-panel) 70%, var(--text)) !important; }
+:root[data-color] [data-line] [data-go] { position: absolute; right: 4px; top: 7px; }
+:root[data-color] [data-line] [data-go] button { height: 19px; }
+/* An open Matches writes what else a record says under its name. */
+:root[data-color] [data-line] > [data-detail] { grid-area: 3 / 2 / auto / -1; display: flex; flex-wrap: wrap; column-gap: 10px; line-height: 17px; }
+
+/* The title card is as wide as the list under it, and the story's name is in the text colour. That the
+   data is synthetic stands on the first line, at the right, so that a long name never cuts it. */
+:root[data-color] .top-row > :first-child { width: var(--list-w); padding: 8px 14px; border-radius: 14px !important; }
+:root[data-color] :is(.top-row > .instrument, .ticker, [data-eyes="TIMELINE-ROOT"], .instrument[aria-label="Inspector"]) { outline: none; box-shadow: var(--elev-ambient); }
+:root[data-color] .top-row > :first-child > .flex { padding-right: 96px; }
+:root[data-color] [data-synthetic] { position: absolute; top: -26px; right: 0; color: var(--text-muted); }
+:root[data-color] [data-synthetic] > span { display: none; }
+:root[data-color] .top-row [aria-haspopup="listbox"] { align-items: center; }
+:root[data-color] .top-row [aria-haspopup="listbox"] .text-muted { color: var(--text); }
+
+/* A narrow window: the state stands under the amount, the counts under the time, and the title card is a little smaller. */
+@media (max-width: 1100px) {
+  :root[data-color] [data-narrative-columns] { grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) max-content; }
+  :root[data-color] [data-line] > [data-counts] { grid-area: 2 / 1; }
+  :root[data-color] [data-counts] > button { min-width: 30px; }
+  :root[data-color] .top-row > :first-child > .flex { padding-right: 82px; }
+  :root[data-color] .top-row > :first-child > .flex > span.uppercase { font-size: 13.5px; }
+  :root[data-color] [data-synthetic] { font-size: 12px; }
+  :root[data-color] [data-line] [data-amount] { grid-column: 3; grid-row: 1; }
+  :root[data-color] [data-line] [data-state] { grid-column: 3; grid-row: 2; text-align: right; }
+  /* With no amount to stand under, the state takes the first line. */
+  :root[data-color] [data-line]:has(> [data-amount]:empty) > [data-state] { grid-row: 1; }
+}
+
+/* An open Matches or rule stands inside the list: its head starts where its rows do, its cross is large enough
+   to press, and a rule's name has the size of the list's. */
+:root[data-color] [data-match-head] { padding: 8px 8px 6px 14px; }
+:root[data-color] [data-match-head] [data-close] { display: grid; place-items: center; width: 28px; height: 28px; margin-top: -4px; padding: 0; border-radius: 9px; color: var(--text); font-size: 24px; font-weight: 400; }
+:root[data-color] [data-match-head] [data-close]:hover { background: rgb(var(--text-rgb) / 0.1); }
+:root[data-color] [data-rule-name] > * > :first-child { font-size: 15.5px; font-weight: 650; }
+:root[data-color] [data-rule-head] { padding-inline: 14px; }
+/* No button stands at the end of these lines, so they end where the values above them do. */
+:root[data-color] [data-match-list] [data-narrative-columns] { padding-right: 14px; }
+:root[data-color] [data-match-list] [data-narrative-columns] > * { margin-right: -14px; padding-right: 14px; }
+
+/* The Inspector's head: its kind and its name at the left, its three buttons at the right. */
+:root[data-color] [data-inspector-head] { gap: 2px; padding: 7px 8px 7px 14px; }
+:root[data-color] [data-inspector-head] > div { display: contents; }
+:root[data-color] [data-inspector-head] > div > :last-child { flex: 1; margin-left: 6px; }
+:root[data-color] [data-inspector-head] button { order: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--text); }
+:root[data-color] [data-inspector-head] button:hover { background: rgb(var(--text-rgb) / 0.1); }
+:root[data-color] [data-inspector-head] button svg { width: 17px; height: 17px; }
+:root[data-color] [data-inspector-head] button[aria-label="Close inspector"] { font-size: 24px; font-weight: 400; line-height: 1; }
+
+/* The strip: the two arrows with the counts between them, then the entry, and the status last. */
+:root[data-color] .ticker { height: auto; min-height: 46px; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--hairline); }
+:root[data-color] .ticker > .fb-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 0; border-radius: 9px; background: var(--hairline); color: var(--text); }
+:root[data-color] .ticker > .fb-icon:hover { background: rgb(var(--text-rgb) / 0.2); }
+:root[data-color] .ticker [role="group"] { padding: 3px; border-radius: 9px; background: rgb(var(--panel-floor)); }
+:root[data-color] .ticker [role="group"] button { height: 26px; gap: 6px; padding: 0 10px; border: 0; border-radius: 7px; box-shadow: none; font-size: 13.5px; font-weight: 600; }
+:root[data-color] .ticker [role="group"] button[aria-pressed="true"] { background: var(--hairline); }
+:root[data-color] .ticker .now-label { width: auto; padding: 0 4px; border: 0; }
+:root[data-color] .ticker .ticker-kind-label { font-size: 13.5px !important; font-weight: 600; color: var(--kind-label, var(--kind-token, var(--kind-fallback))) !important; }
+:root[data-color] .ticker .kind-fraud { --kind-label: var(--alarm-on-panel); }
+:root[data-color] .ticker .event { min-height: 32px; padding: 0 8px; border-radius: 9px; }
+:root[data-color] .ticker .event .text-\[9px\] { font-size: 13.5px; }
+/* A decision on the strip is a word in its colour. Its plate stays on the globe, where it lies on the map. */
+:root[data-color] .ticker .grid > * { padding-inline: 8px 0; }
+:root[data-color] .ticker .grid > .grid { padding: 0; }
+:root[data-color] .ticker .grid > .grid > button { padding-inline: 8px 0; border-radius: 9px; }
+:root[data-color] .ticker [data-verdict-capsule] { padding: 0 !important; background: none !important; }
+:root[data-color] .ticker [data-verdict-capsule] > [data-tone] { padding: 0 !important; border: 0 !important; }
+:root[data-color] .ticker :is([data-verdict-capsule], [data-verdict-capsule] + span) { font-size: 13.5px; }
+:root[data-color] .ticker .grid .gap-x-3 { column-gap: 10px; }
+:root[data-color] .ticker [data-note] { line-height: 18px; }
+
+/* The Timeline's row: the fold with the time left under it, the day's figures, the transport. */
+:root[data-color] [data-bar-head] { gap: 6px 20px; margin-bottom: 8px; }
+:root[data-color] [data-bar-head]:last-child { margin-bottom: 0; }
+:root[data-color] [data-time-left] { padding-left: 20px; line-height: 17px; white-space: nowrap; }
+/* The room of the longest time left, under a day: the figures beside it stand still as the case plays. */
+:root[data-color] [data-time-left]::after { content: "00 h 00 min left"; display: block; height: 0; visibility: hidden; }
+:root[data-color] [data-day-totals] > div { padding: 3px 12px 4px; }
+:root[data-color] [data-day-totals] dt { line-height: 16px; }
+:root[data-color] [data-day-totals] dd { font-size: 17px; font-weight: 700; line-height: 21px; }
+:root[data-color] [data-bar-head] button:is([aria-label="Play"], [aria-label="Pause"]) { border: 0; background: var(--hairline); }
+:root[data-color] :is([data-day-chart], [data-day-room]) { margin-bottom: 6px; }
+:root[data-color] [data-timeline-axis] { height: 17px; }
+:root[data-color] [data-timeline-axis] span { color: var(--text-muted); line-height: 17px; white-space: nowrap; }
+
+/* A fold's second line starts under its name, not under its mark. */
+:root[data-color] [data-lane-lines-second] { padding-left: 20px; }
+/* The lines a lane unfolds into: their names start where the lane's own name does, clear of the line above. */
+:root[data-color] [data-lane-line-name] { padding: 1px 6px 0 20px !important; line-height: 12px !important; max-height: 27px !important; }
+:root[data-color] [data-stack-lines] > * { margin-top: 5px !important; }
+
+/* The choice of what the rows group by is a quiet button. */
+:root[data-color] [data-group-by] { padding: 0 9px; border: 0 !important; border-radius: 7px; background: var(--hairline); }
+:root[data-color] [data-group-by] [data-fold-mark] { margin: 0 0 0 6px; }
+
+/* The circles of the stops: large on the globe and in the list, smaller over the chart and on the track, where the
+   number still has 12 px. */
+:root[data-color] [data-stop-disc] { font-size: 12px; font-weight: 700; }
+:root[data-color] :is([data-stop-disc="map"], [data-stop-disc="list"]) { width: 22px; height: 22px; font-size: 12.5px; }
+/* Three digits need more than the circle holds, and in the list no neighbour stands beside it. */
+:root[data-color] [data-stop-disc="list"][data-long] { width: auto; padding-inline: 3px; }
+:root[data-color] [data-stop-disc="day"] { width: 20px; height: 20px; }
+:root[data-color] [data-stop-disc="track"] { min-width: 16px; height: 16px; }
+:root[data-color] [data-stop-disc="small"] { width: 14px; height: 14px; }
+
+/* On white no yellow reads as a word or as a thin ring, so in light Waiting stands on its yellow in a dark ink:
+   the word, the hourglass and the circle. An open plate is dark, and its hourglass is yellow there. */
+:root[data-color][data-theme="light"] :is([data-verdict-capsule] > [data-tone="wait"], [data-word="wait"], [data-glyph="hourglass"]):not([data-open="true"] *) { background: rgb(var(--verdict-wait-rgb)); }
+:root[data-color][data-theme="light"] [data-stop-disc][data-waits]:not([data-later]) { background: rgb(var(--verdict-wait-rgb)) !important; }
+:root[data-color][data-theme="light"] :is([data-yours-list] [data-word="wait"], .ticker [data-verdict-capsule] > [data-tone="wait"]) { margin-left: -4px; padding: 0 4px !important; border-radius: 4px !important; }
+
+/* A low window: the day's figures on one line and a lower chart, so the map keeps its room. */
+@media (max-height: 800px) {
+  :root[data-color] .ticker { min-height: 40px; padding-block: 3px; }
+  :root[data-color] [data-day-chart] { height: 24px !important; }
+  :root[data-color] [data-bar-head] > :first-child { flex-direction: row; align-items: center; gap: 12px; }
+  :root[data-color] [data-time-left] { padding-left: 0; }
+  :root[data-color] [data-day-totals] > div { display: flex; align-items: baseline; gap: 8px; padding-block: 2px; }
+  :root[data-color] [data-day-totals] dd { font-size: 14.5px; line-height: 20px; }
+}

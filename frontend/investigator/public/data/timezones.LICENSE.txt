@@ -27,7 +27,7 @@ is NOT derived from this dataset.
 This NOTICE is kept next to the asset (mirroring the OFL-*.txt font licenses in
 public/fonts/) per the project data-integrity rule: vendored-data provenance and
 license are recorded, never papered over. A clickable credit also appears under
-the "Time zones" switch in the settings gear menu (src/components/ThemeSwitcher.tsx).
+About in the settings menu (src/components/MapCredit.tsx, AboutCredits).
 
 Known approximations (measured 2026-10-05 against tzBandAt)
 ----------------------------------------------------------

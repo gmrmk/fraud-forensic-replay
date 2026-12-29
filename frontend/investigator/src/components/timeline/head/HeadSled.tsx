@@ -11,7 +11,7 @@ import type { TimelineProjector } from "../../../lib/timeline-projector";
 const LINE = "rgb(var(--text-rgb))";
 /** The veil: the bar's own surface colour at half strength, so what it covers reads as the same
  *  thing, fainter. */
-const VEIL = "rgb(var(--glass-tint) / 0.5)";
+const VEIL = "rgb(var(--panel-base) / 0.5)";
 
 /** The sled's place: at the playhead, or parked at the edge it has passed. */
 function sledX(at: number): string {
@@ -26,11 +26,9 @@ export interface HeadSledProps {
   grids: readonly BucketGrid[];
   /** Px from the box's left edge to the plot (a rows block carries a name column). */
   left?: number;
-  /** Px by which the line runs on under the box, to meet the next plot. */
-  bleed?: number;
 }
 
-export function HeadSled({ project, grids, left = 0, bleed = 0 }: HeadSledProps) {
+export function HeadSled({ project, grids, left = 0 }: HeadSledProps) {
   const playhead = usePlayhead((s) => s.playhead);
   const at = project.pct(playhead);
   const veilAt = project.pct(headEdge(playhead, grids));
@@ -39,7 +37,7 @@ export function HeadSled({ project, grids, left = 0, bleed = 0 }: HeadSledProps)
     <div
       data-head-sled
       aria-hidden="true"
-      style={{ position: "absolute", top: 0, bottom: -bleed, left, right: 0, overflow: "hidden", pointerEvents: "none", zIndex: 5 }}
+      style={{ position: "absolute", top: 0, bottom: 0, left, right: 0, overflow: "hidden", pointerEvents: "none", zIndex: 5 }}
     >
       {/* The veil has a sled of its own: it moves only when the hour changes. */}
       <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: "100%", transform: sledX(veilAt) }}>

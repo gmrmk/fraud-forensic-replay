@@ -1,8 +1,7 @@
 // frontend/investigator/src/lib/geo.ts
 /**
  * Great-circle geometry on [lng, lat] points (pure). Used by the Paths
- * builder to densify long jumps into spherical arcs. Replaces the prior
- * backend pyproj geodesics - visually identical on a 3px ribbon at globe scale.
+ * builder to densify long jumps into spherical arcs.
  */
 type LngLat = [number, number];
 

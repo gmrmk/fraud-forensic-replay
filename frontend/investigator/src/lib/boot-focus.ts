@@ -28,7 +28,7 @@ import type { EntityMatch } from "./matches";
 import { reachedDecisions } from "./active-decision";
 import { caseStepEvents } from "./case-events";
 import type { ScenarioNode } from "./scenarios";
-import { overlaysOf, TONE_ORDER } from "./verdicts";
+import { overlaysOf, TONE_ORDER, type DecisionView } from "./verdicts";
 import type {
   AccountEvent,
   LoginEvent,
@@ -87,7 +87,7 @@ export function bootFocusEntity(
   const byId = indexRows(rows);
   for (const d of reached) {
     // The LAST trigger id is the landing event (same convention as
-    // activeDecision / reachedDecisions).
+    // reachedDecisions).
     const triggerId = d.triggerEntityIds[d.triggerEntityIds.length - 1];
     const match = triggerId ? byId.get(triggerId) : undefined;
     if (match) return match;
@@ -115,15 +115,20 @@ export function bootFocusEntity(
  * Playhead-independent, like bootFocusEntity: nothing here reads a clock or the playhead.
  */
 export function overlayFocusEntity(nodes: readonly ScenarioNode[], rows: BootFocusRows): EntityMatch | null {
+  const [top] = overlaysOf(rows.entities ?? [], nodes).sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
+  return top ? landingOf(top, nodes, rows) : null;
+}
+
+/** The record one decision lands on, by the rule above: the case opens on it and the strip's steps go
+ *  to it. Null while an event the decision names has not loaded. */
+export function landingOf(d: DecisionView, nodes: readonly ScenarioNode[], rows: BootFocusRows): EntityMatch | null {
   const entities = rows.entities ?? [];
-  const [top] = overlaysOf(entities, nodes).sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
-  if (!top) return null;
   const byId = indexRows(rows);
-  if (top.events.length === 0) return byId.get(top.id) ?? null;
-  if (top.events.some((id) => !byId.has(id))) return null;
-  const named = new Set(top.events);
+  if (d.events.length === 0) return byId.get(d.id) ?? null;
+  if (d.events.some((id) => !byId.has(id))) return null;
+  const named = new Set(d.events);
   const steps = caseStepEvents({ ...rows, entities }, nodes).filter((e) => named.has(e.id));
   // A pack whose named events are all bars has no step to stand on: the last one named lands.
-  const landing = steps.length > 0 ? steps[steps.length - 1].id : top.events[top.events.length - 1];
+  const landing = steps.length > 0 ? steps[steps.length - 1].id : d.events[d.events.length - 1];
   return byId.get(landing) ?? null;
 }

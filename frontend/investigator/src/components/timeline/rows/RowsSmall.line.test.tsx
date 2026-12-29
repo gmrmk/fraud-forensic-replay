@@ -46,7 +46,7 @@ function makeSet(heading: string, rows: number, events: readonly Ev[], bars: rea
   const trackOf = new Map<string, number>();
   const ticks: RowTick[] = events.map((e, n) => {
     trackOf.set(`e${n}`, e.row);
-    return { id: `e${n}`, kind: "k", label: `e${n}`, secondary: "", facts: [], t: e.t, session: null, challengeVar: null, newDevice: false, blocked: false };
+    return { id: `e${n}`, kind: "k", label: `e${n}`, secondary: "", facts: [], t: e.t, challengeVar: null, newDevice: false, blocked: false };
   });
   const set: TrackSet = {
     by: "g",
@@ -79,7 +79,6 @@ function slotFor(from: number, to: number): LanesSlot & { onPlotMouseDown: Retur
 }
 const setPlayhead = (ms: number) => act(() => usePlayhead.setState({ playhead: ms }));
 const figure = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-small-count-figure]");
-const label = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-small-label]");
 const bars = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-small-count]")];
 const heightOf = (bar: HTMLElement) => parseFloat((bar.firstElementChild as HTMLElement).style.height);
 
@@ -100,7 +99,7 @@ beforeEach(() => {
   useClockForm.setState({ h24: false });
 });
 
-describe("the number's side of the line (call 18)", () => {
+describe("the number's side of the line", () => {
   const side = (playhead: number, plotPx: number, window: [number, number]) => {
     const slot = slotFor(window[0], window[1]);
     setPlayheadSync(playhead);
@@ -111,13 +110,8 @@ describe("the number's side of the line (call 18)", () => {
   };
   const wide: [number, number] = [EVENING - 2 * HOUR, EVENING + 8 * HOUR];
 
-  it("stands right of the line at a quarter of its hour", () => {
-    expect(side(EVENING + 15 * MIN, 2000, wide)).toBe("right");
-  });
-
-  it("stands left of the line at a half of its hour, and at three quarters", () => {
-    expect(side(EVENING + 30 * MIN, 2000, wide)).toBe("left");
-    expect(side(EVENING + 45 * MIN, 2000, wide)).toBe("left");
+  it("stays right of the line through its whole hour", () => {
+    for (const minutes of [0, 15, 30, 45, 59]) expect(side(EVENING + minutes * MIN, 2000, wide), String(minutes)).toBe("right");
   });
 
   it("stands left near the plot's right end, where its width would pass the end", () => {
@@ -139,11 +133,10 @@ describe("under a solo", () => {
   const solo = makeSet("Group", 30, events, [{ row: 2, t: EVENING, value: 5 }]);
   const slot = slotFor(MORNING - 2 * HOUR, EVENING + 4 * HOUR);
 
-  it("prints that row's own count at the line, and says events in the name cell", () => {
+  it("prints that row's own count at the line", () => {
     setPlayheadSync(EVENING + 22 * MIN);
     const { container } = render(<RowsSmall set={solo.set} ticks={solo.ticks} slot={slot} grids={grids} soloKey="v:g2" plotPx={1000} />);
     expect(figure(container)?.textContent).toBe("2");
-    expect(label(container)?.textContent).toBe("Events / 1H · 0 to 2");
     setPlayhead(MORNING + 20 * MIN);
     expect(figure(container)?.textContent).toBe("1");
   });
@@ -166,11 +159,10 @@ describe("under a solo", () => {
 describe("with nothing to draw", () => {
   const slot = slotFor(EVENING, EVENING + DAY);
 
-  it("draws no strip and no range label for a fixture with no named rows", () => {
+  it("draws no strip for a fixture with no named rows", () => {
     const none = makeSet("Group", 0, [], []);
     const { container } = render(<RowsSmall set={none.set} ticks={none.ticks} slot={slot} grids={[]} soloKey={null} plotPx={1000} />);
     expect(container.querySelector("[data-small-plot]")).toBeNull();
-    expect(container.querySelector("[data-small-label]")).toBeNull();
     expect(container.textContent).not.toMatch(/0 to 0/i);
     expect(container.innerHTML).toBe("");
   });
@@ -186,7 +178,6 @@ describe("with nothing to draw", () => {
     const empty = makeSet("Group", 4, [], []);
     const { container } = render(<RowsSmall set={empty.set} ticks={empty.ticks} slot={slot} grids={[]} soloKey={null} plotPx={1000} onOpen={() => undefined} />);
     expect(container.querySelector("[data-small-open]")).not.toBeNull();
-    expect(container.querySelector("[data-small-label]")).toBeNull();
   });
 });
 
@@ -250,8 +241,6 @@ describe("the rows' button on the line (when the line carries it)", () => {
     expect(button.className).not.toMatch(/(^|\s)p[rx]-/);
     expect(button.getAttribute("data-tip")).toContain(long.set.heading);
     expect(button.getAttribute("aria-label")).toContain(long.set.heading);
-    expect(label(container)?.style.paddingRight).toBe(`${SMALL_LABEL_GAP_PX}px`);
-    expect(label(container)?.className).toContain("truncate");
   });
 });
 

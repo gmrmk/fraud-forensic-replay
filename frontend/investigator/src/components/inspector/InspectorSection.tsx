@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Eyebrow } from "../ui";
 import { tip } from "../ui/Tip";
+import { titleLabel } from "../../lib/plain-case";
 import { sectionFoldName, sectionFoldWords } from "../../lib/tooltip-words/inspector";
 
 interface Props {
@@ -31,12 +32,13 @@ interface Props {
 export function InspectorSection({ title, children, trailing, foldSummary, "data-eyes": eyesId }: Props) {
   const [folded, setFolded] = useState(false);
   const bodyId = useId();
+  const heading = titleLabel(title);
   if (foldSummary === undefined) {
     return (
       <div className="border-t border-panel-border" data-eyes={eyesId}>
         <div className="px-3 py-1.5 flex items-baseline justify-between">
           <Eyebrow size="xs" tone="muted">
-            {title}
+            {heading}
           </Eyebrow>
           {trailing}
         </div>
@@ -53,14 +55,14 @@ export function InspectorSection({ title, children, trailing, foldSummary, "data
           type="button"
           aria-expanded={open}
           aria-controls={bodyId}
-          aria-label={sectionFoldName(title, open)}
-          {...tip(sectionFoldWords(title, open))}
+          aria-label={sectionFoldName(heading, open)}
+          {...tip(sectionFoldWords(heading, open))}
           onClick={() => setFolded((f) => !f)}
           className="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 px-3 text-left transition-colors hover:bg-text/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent"
         >
           <FoldIcon size={12} aria-hidden="true" className="shrink-0 text-muted" />
           <Eyebrow size="xs" tone="muted">
-            {title}
+            {heading}
           </Eyebrow>
         </button>
         {trailing}

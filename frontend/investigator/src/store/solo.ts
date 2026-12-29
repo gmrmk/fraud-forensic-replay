@@ -7,8 +7,7 @@
  * share link (a later item carries it there).
  */
 import { create } from "zustand";
-import { soloHasData, type Solo } from "../lib/solo";
-import type { PivotContext } from "../lib/matches";
+import type { Solo } from "../lib/solo";
 
 export interface SoloState {
   solo: Solo | null;
@@ -28,11 +27,3 @@ export const useSolo = create<SoloState>((set) => ({
   },
   clear: () => set({ solo: null }),
 }));
-
-/** Clear the solo when its value has left the data (a scenario change, a reload that dropped the
- *  row). Pass a context that holds every kind the rows read, bars included, or a row with bars and
- *  no node reads as gone. Run it when the data changes, as syncSessionFilter does for its filter. */
-export function syncSolo(context: PivotContext): void {
-  const { solo, clear } = useSolo.getState();
-  if (solo && !soloHasData(solo, context)) clear();
-}

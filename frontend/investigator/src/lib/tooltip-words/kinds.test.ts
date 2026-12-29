@@ -140,24 +140,9 @@ describe("the Layers switches in the control's words", () => {
 });
 
 describe("the rail's drawn label", () => {
-  it("reads exactly what totalText reads while nothing is hidden", () => {
-    expect(totalLabel(NOUN, 231, 231)).toBe("Total Events: 231");
-    expect(totalLabel(NOUN, 231)).toBe("Total Events: 231");
-    expect(totalLabel(NOUN, 231, 231)).toBe(totalText(NOUN, 231, 231));
-    expect(totalLabel(NOUN, 1, 1)).toBe("Total Event: 1");
-    expect(totalLabel(NOUN, 0, 0)).toBe(totalText(NOUN, 0, 0));
-  });
-
-  it("drops the word Total and keeps the ratio while the switches hide events, the plural following the total", () => {
-    expect(totalLabel(NOUN, 87, 231)).toBe("Events: 87 / 231");
-    expect(totalLabel(NOUN, 19, 99)).toBe("Events: 19 / 99");
-    expect(totalLabel(NOUN, 0, 24)).toBe("Events: 0 / 24");
-    expect(totalLabel(NOUN, 0, 1)).toBe("Event: 0 / 1");
-    expect(totalLabel("scan", 3, 12)).toBe("Scans: 3 / 12");
-  });
-
-  it("holds at most 19 characters for a four-digit count out of a four-digit total", () => {
-    expect(totalLabel(NOUN, 1234, 5678).length).toBeLessThanOrEqual(19);
+  it("is the noun alone, in the plural", () => {
+    expect(totalLabel(NOUN)).toBe("Events");
+    expect(totalLabel("scan")).toBe("Scans");
   });
 
   it("leaves the control's full words to totalText", () => {
@@ -169,11 +154,10 @@ describe("the rail's drawn label", () => {
 
 describe("the writing rules a script can check", () => {
   it("keeps the drawn label free of an -ing form, a dash and a word the term table replaces", () => {
-    for (const s of [totalLabel(NOUN, 87, 231), totalLabel(NOUN, 231, 231), totalLabel(NOUN, 0, 1)]) {
-      expect(s, s).not.toMatch(/\b[a-z]+ing\b/i);
-      expect(s, s).not.toMatch(new RegExp("[" + String.fromCharCode(0x2013, 0x2014) + "]"));
-      expect(s, s).not.toMatch(/\b(busiest|largest|dot|unfold|close|closed|moment|replay)\b/i);
-    }
+    const s = totalLabel(NOUN);
+    expect(s).not.toMatch(/\b[a-z]+ing\b/i);
+    expect(s).not.toMatch(new RegExp("[" + String.fromCharCode(0x2013, 0x2014) + "]"));
+    expect(s).not.toMatch(/\b(busiest|largest|dot|unfold|close|closed|moment|replay)\b/i);
   });
 
   it("ends every sentence with a full stop and keeps each within 25 words", () => {

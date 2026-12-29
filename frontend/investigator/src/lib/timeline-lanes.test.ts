@@ -8,22 +8,19 @@ import {
   barPieces,
   barWidthPct,
   bucketAt,
+  lastBar,
   buildDeclaredLane,
   buildLane,
-  buildLanes,
   cssRgb,
   declarationOfNode,
   displayText,
   emptyLaneLike,
   formatLaneNumber,
-  formatScaleNumber,
-  formatStep,
   laneKinds,
   laneName,
   lanePlotLabel,
   lanePositions,
   laneScale,
-  laneScaleText,
   laneValueAttr,
   laneValueText,
   magnitudeNodes,
@@ -33,7 +30,10 @@ import {
   type LaneBar,
   type LaneDeclaration,
   type LaneModel,
+  laneHeadParts,
+  laneTitle,
 } from "./timeline-lanes";
+import { buildCaseLanes } from "./lane-feed";
 import { HOURLY_197 } from "./lane-series.fixture";
 import { magnitudeAt } from "./magnitude";
 import { makeProjector } from "./timeline-projector";
@@ -292,7 +292,7 @@ describe("buildLane", () => {
   });
 });
 
-describe("buildLanes and magnitudeNodes", () => {
+describe("buildCaseLanes and magnitudeNodes", () => {
   const overlay: ScenarioNode = {
     kind: "verdict",
     label: "Verdict",
@@ -309,10 +309,10 @@ describe("buildLanes and magnitudeNodes", () => {
     expect(magnitudeNodes([second, overlay, plain, concrete, node]).map((n) => n.kind)).toEqual(["crate", "parcel"]);
   });
 
-  it("buildLanes gives a lane per usable node and none for a kind with no usable row", () => {
+  it("buildCaseLanes gives a lane per usable node and none for a kind with no usable row", () => {
     const entities = [...hourly([1, 2]), row("c", 4, T0, "crate")];
-    expect(buildLanes([node, plain, second], entities).map((l) => l.kind)).toEqual(["parcel", "crate"]);
-    expect(buildLanes([node, second], hourly([1, 2])).map((l) => l.kind)).toEqual(["parcel"]);
+    expect(buildCaseLanes([node, plain, second], entities).map((l) => l.kind)).toEqual(["parcel", "crate"]);
+    expect(buildCaseLanes([node, second], hourly([1, 2])).map((l) => l.kind)).toEqual(["parcel"]);
   });
 });
 
@@ -325,6 +325,16 @@ describe("displayText", () => {
     expect(displayText("   ", 24)).toBe("");
     expect(displayText("abcd", 3)).toBe("");
     expect(displayText("abc", 3)).toBe("abc");
+  });
+});
+
+describe("lastBar", () => {
+  it("is the last bar that has begun, over or not, and none before the first", () => {
+    const bars = [1, 2, 5].map((h) => ({ t: T0 + h * HOUR, value: h, height: 1, cut: false }));
+    const lane = { bars, step: HOUR } as unknown as Parameters<typeof lastBar>[0];
+    const read = (h: number) => lastBar(lane, T0 + h * HOUR)?.value ?? null;
+    expect([0.99, 1, 1.99, 2, 2.5, 3, 4.99, 5, 99].map(read)).toEqual([null, 1, 1, 2, 2, 2, 2, 5, 5]);
+    expect(lastBar({ ...lane, bars: [] }, T0)).toBeNull();
   });
 });
 
@@ -390,39 +400,32 @@ describe("number and text formats", () => {
     expect(laneValueAttr(4133.565, 2)).toBe("4133.57");
     expect(formatLaneNumber(12000, 0)).toBe("12,000");
   });
+});
 
-  it("formatScaleNumber is compact to two significant digits", () => {
-    expect(formatScaleNumber(500)).toBe("500");
-    expect(formatScaleNumber(4133.57)).toBe("4.1K");
-    expect(formatScaleNumber(2_300_000)).toBe("2.3M");
-    expect(formatScaleNumber(270)).toBe("270");
-    expect(formatScaleNumber(279.74)).toBe("280");
-    expect(formatScaleNumber(0.054)).toBe("0.054");
+describe("a lane's head says each word once", () => {
+  const parts = (nodeLabel: string, label: string, unit: string) => laneHeadParts({ nodeLabel, label, unit });
+
+  it("drops a part whose words the parts before it hold", () => {
+    expect(parts("Failed calls", "Failed calls", "calls")).toEqual({ label: "", unit: "" });
+    expect(parts("Daily requests", "Requests", "requests")).toEqual({ label: "", unit: "" });
+    expect(parts("Daily usage", "Requests", "requests")).toEqual({ label: "Requests", unit: "" });
   });
 
-  it("formatStep takes the largest unit that divides the step, not the largest it passes (added after the review)", () => {
-    expect(formatStep(90 * 60_000)).toBe("90M");
-    expect(formatStep(36 * HOUR)).toBe("36H");
+  it("keeps a part that adds one word", () => {
+    expect(parts("Safeguard hour", "Safeguard events", "events")).toEqual({ label: "Safeguard events", unit: "" });
+    expect(parts("Token usage", "Spend", "USD")).toEqual({ label: "Spend", unit: "USD" });
+    expect(parts("Parcel", "", "")).toEqual({ label: "", unit: "" });
   });
 
-  it("formatStep gives the largest whole unit, and an empty string when there is none", () => {
-    expect(formatStep(HOUR)).toBe("1H");
-    expect(formatStep(15 * 60_000)).toBe("15M");
-    expect(formatStep(24 * HOUR)).toBe("1D");
-    expect(formatStep(30_000)).toBe("30S");
-    for (const bad of [0, -1, Number.NaN, 1500]) expect(formatStep(bad), String(bad)).toBe("");
+  it("names a lane by its node, with the quantity only where it adds a word", () => {
+    expect(laneTitle({ nodeLabel: "Failed calls", label: "Failed calls", unit: "calls" })).toBe("Failed calls");
+    expect(laneTitle({ nodeLabel: "Token usage", label: "Spend", unit: "USD" })).toBe("Token usage, Spend");
   });
 });
 
 describe("lane texts", () => {
   const full = buildLane(hourly(HOURLY_197), { ...node, label: "Token meter", magnitudeLabel: "Cost", magnitudeUnit: "EUR" }) as LaneModel;
   const bare = buildLane([row("a", 40, T0)], node) as LaneModel;
-  const calm = buildLane(hourly(S2), node) as LaneModel;
-
-  it("laneScaleText, with and without cut bars", () => {
-    expect(laneScaleText(full)).toBe("0 to 500 · 6 over · largest 4.1K");
-    expect(laneScaleText(calm)).toBe("0 to 270");
-  });
 
   it("laneName adds the quantity's label when there is one", () => {
     expect(laneName(full)).toBe("Token meter Cost");
@@ -664,9 +667,9 @@ describe("a lane built from a declaration", () => {
     expect(buildDeclaredLane([], spend)).toBeNull();
   });
 
-  describe("buildLanes with the manifest's lanes", () => {
+  describe("buildCaseLanes with the manifest's lanes", () => {
     it("draws the declared lanes over concrete kinds, in the declared order, with the first kind's palette", () => {
-      const lanes = buildLanes(nodes, rows, [spend, rank]);
+      const lanes = buildCaseLanes(nodes, rows, [spend, rank]);
       expect(lanes.map((l) => l.id)).toEqual(["lane-a", "lane-b"]);
       expect(lanes.map((l) => l.palette)).toEqual(["#00e5ff", "#00e5ff"]);
       expect(lanes.map((l) => l.kind)).toEqual(["auth", "auth"]);
@@ -674,12 +677,12 @@ describe("a lane built from a declaration", () => {
     });
 
     it("a declared top reaches the lane's scale", () => {
-      const [lane] = buildLanes(nodes, rows, [{ ...spend, top: 100 }]);
+      const [lane] = buildCaseLanes(nodes, rows, [{ ...spend, top: 100 }]);
       expect(lane.scale).toEqual({ top: 100, max: 300, above: 1 });
     });
 
     it("two lanes over the same kinds are told apart by id, name and label, and read out apart", () => {
-      const lanes = buildLanes(nodes, rows, [spend, rank]);
+      const lanes = buildCaseLanes(nodes, rows, [spend, rank]);
       expect(new Set(lanes.map((l) => l.id)).size).toBe(2);
       expect(laneValueText(lanes, T + 10 * 60_000)).toBe(
         ", Authorizations Spend 300 USD, Authorizations Highest model rank 98.81 pct",
@@ -688,13 +691,13 @@ describe("a lane built from a declaration", () => {
 
     it("a node's lane stays first and keeps its id, and the declared lanes follow", () => {
       const parcels = [row("a", 3, T), row("b", 4, T + HOUR)];
-      const lanes = buildLanes([node, ...nodes], [...parcels, ...rows], [spend]);
+      const lanes = buildCaseLanes([node, ...nodes], [...parcels, ...rows], [spend]);
       expect(lanes.map((l) => l.id)).toEqual(["parcel", "lane-a"]);
     });
 
     it("leaves out a declared lane whose id a node's lane already has, and keeps the node's", () => {
       const parcels = [row("a", 3, T), row("b", 4, T + HOUR)];
-      const lanes = buildLanes([node, ...nodes], [...parcels, ...rows], [{ ...spend, id: "parcel" }, rank]);
+      const lanes = buildCaseLanes([node, ...nodes], [...parcels, ...rows], [{ ...spend, id: "parcel" }, rank]);
       expect(lanes.map((l) => l.id)).toEqual(["parcel", "lane-b"]);
       expect(lanes[0].nodeLabel).toBe("Parcel");
     });
@@ -703,7 +706,7 @@ describe("a lane built from a declaration", () => {
       const unscored = rows.map((r) => tx(r.id, r.kind, r.fields.amount as number, null, r.timestamp));
       const noKey = rows.map((r) => ({ ...r, fields: { amount: r.fields.amount } }));
       for (const set of [unscored, noKey]) {
-        expect(buildLanes(nodes, set, [spend, rank]).map((l) => l.id)).toEqual(["lane-a"]);
+        expect(buildCaseLanes(nodes, set, [spend, rank]).map((l) => l.id)).toEqual(["lane-a"]);
       }
     });
 
@@ -731,19 +734,19 @@ describe("a lane built from a declaration", () => {
         42,
       ];
       for (const entry of bad) {
-        expect(buildLanes(nodes, rows, [entry, rank]).map((l) => l.id), JSON.stringify(entry)).toEqual(["lane-b"]);
+        expect(buildCaseLanes(nodes, rows, [entry, rank]).map((l) => l.id), JSON.stringify(entry)).toEqual(["lane-b"]);
       }
     });
 
     it("a second lane with an id already used is left out", () => {
-      expect(buildLanes(nodes, rows, [spend, { ...rank, id: "lane-a" }]).map((l) => l.label)).toEqual(["Spend"]);
+      expect(buildCaseLanes(nodes, rows, [spend, { ...rank, id: "lane-a" }]).map((l) => l.label)).toEqual(["Spend"]);
     });
 
     it("lanes that are not a list, or are left out, give today's lanes", () => {
       const parcels = [row("a", 3, T)];
-      const today = buildLanes([node], parcels);
+      const today = buildCaseLanes([node], parcels);
       for (const none of [undefined, null, "lanes", { 0: spend }, []]) {
-        expect(buildLanes([node], parcels, none), String(none)).toEqual(today);
+        expect(buildCaseLanes([node], parcels, none), String(none)).toEqual(today);
       }
     });
   });
@@ -760,7 +763,6 @@ describe("emptyLaneLike (a lane the one row alone has no value for)", () => {
 
   it("keeps the lane's top and counts no bar and no largest value", () => {
     expect(empty.scale).toEqual({ top: full.scale.top, max: 0, above: 0 });
-    expect(laneScaleText(empty)).toBe(`0 to ${formatScaleNumber(full.scale.top)}`);
   });
 
   it("finds no bucket at any time", () => {

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useLayers } from "./layers";
 import { usePaths } from "./paths";
+import { usePathSession } from "../components/paths/path-session";
 import { useSchema } from "./schema";
 import { useTheme } from "./theme";
 import { buildPath } from "../lib/paths";
@@ -155,5 +156,31 @@ describe("usePaths for a slot kind", () => {
         expect(result.current[0].color, `${theme} ${color}`).toEqual(resolveEntityColorRgb01("fraud", theme, color));
       }
     }
+  });
+});
+
+describe("usePaths leaves out a path that is switched off", () => {
+  beforeEach(() => {
+    useSchema.setState({ nodes: [hopNode] });
+    useLayers.setState({ pathKinds: { hop: true } });
+    usePathSession.setState({ hidden: [] });
+  });
+
+  it("drops the line with that id and brings it back", () => {
+    const events = { hop: hops };
+    const { result } = renderHook(() => usePaths(events));
+    expect(result.current).toHaveLength(1);
+    act(() => usePathSession.getState().setHidden(["data:hop:"]));
+    expect(result.current).toEqual([]);
+    act(() => usePathSession.getState().setHidden([]));
+    expect(result.current).toHaveLength(1);
+  });
+
+  it("keeps the same array while the switch is of a saved path, so no line is built again", () => {
+    const events = { hop: hops };
+    const { result } = renderHook(() => usePaths(events));
+    const first = result.current;
+    act(() => usePathSession.getState().toggleHidden("path-of-my-own"));
+    expect(result.current).toBe(first);
   });
 });

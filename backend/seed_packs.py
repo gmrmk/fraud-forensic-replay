@@ -1,11 +1,9 @@
 """Helpers the pack generators share: `iso`, `numbered` and `write_pack`, then `place_row` and
 `carry_network`, which put a city on every row that names a network.
 
-The first three are the helpers `seed_platform.py` holds (`_iso`, `_numbered`, `write`), with two
-changes the new packs need. `numbered` takes its tie columns as an argument, because most new
-kinds carry no `org_id`. `iso` refuses a stamp with no zone, because a naive stamp would take
-the machine's clock zone and a seeded pack must not depend on it. `seed_platform.py` keeps its
-own copies; the duplication is a later refactor, not done here.
+`numbered` takes its tie columns as an argument, because the kinds do not share them. `iso`
+refuses a stamp with no zone, because a naive stamp would take the machine's clock zone and a
+seeded pack must not depend on it.
 
 `place_row` copies a network's city, country and coordinates onto a row that names it, and refuses
 a row whose typed place disagrees with the table. `carry_network` names the network of an event

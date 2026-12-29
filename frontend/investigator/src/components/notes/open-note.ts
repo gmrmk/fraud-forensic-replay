@@ -4,12 +4,17 @@
  * is: the playhead seeks to its time, playback pauses, the note is selected, and the camera pans
  * to the linked record when there is one. Then its window opens (or is raised).
  */
+import type { RecordRef } from "../../lib/marks/types";
 import { noteToEntity, type ResolveLink } from "../../lib/notes/entity";
 import type { Note } from "../../lib/notes/types";
-import { useNavigation } from "../../store/navigation";
-import { usePivotStore } from "../../store/pivot";
-import { chromeToWindowNow } from "../../store/text-size";
 import { NOTE_WINDOW_DIMS } from "../../lib/window-dims";
+import { noteOpenedFrom } from "../../lib/window-focus";
+import { openRecordWindow } from "../../store/marks";
+import { useNavigation } from "../../store/navigation";
+import { useNotesStore } from "../../store/notes";
+import { usePivotStore } from "../../store/pivot";
+import { usePlayhead } from "../../store/playhead";
+import { chromeToWindowNow } from "../../store/text-size";
 import type { RecordInfo, RecordLookup } from "./record-lookup";
 
 /** A door's box in window pixels (a DOMRect satisfies it). */
@@ -61,6 +66,22 @@ export function noteTimeFor(info: RecordInfo | null, playhead: number): number {
 export function windowPlaceNear(clientX: number): { x: number; y: number } {
   const width = typeof window === "undefined" ? 1280 : window.innerWidth;
   return { x: Math.max(8, Math.min(width - 316, Math.round(clientX) - 150)), y: 80 };
+}
+
+/**
+ * Write about a record: its window, and a new note in it with the cursor in the words. The one door of every
+ * "Write a note" on a record. `at` is the place of a window whose record has none; `opener` takes the focus back
+ * when that window is closed.
+ */
+export function writeAbout(record: RecordRef, lookup: RecordLookup, { at, opener = null }: { at?: { x: number; y: number }; opener?: HTMLElement | null } = {}): void {
+  const scenario = useNotesStore.getState().scenario;
+  if (scenario === null) return;
+  const card = openRecordWindow(record, lookup, at);
+  if (card === null) return;
+  // Kept for the card's own close. No focus request goes with it, which would take the cursor from the words.
+  noteOpenedFrom(card, opener);
+  const time = noteTimeFor(lookup(record), usePlayhead.getState().playhead);
+  usePivotStore.getState().openNote({ seed: { scenario, time, link: record } }, undefined, card);
 }
 
 export function openSavedNote(note: Note, lookup: RecordLookup | null, at?: { x: number; y: number }): void {

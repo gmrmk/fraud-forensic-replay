@@ -7,7 +7,6 @@ import {
   chromeToWindow,
   readTextSize,
   textFactor,
-  windowToChrome,
   writeTextSize,
   type TextSize,
 } from "../lib/text-size";
@@ -35,11 +34,6 @@ export const useTextSize = create<TextSizeState>((set) => ({
 
 // Applied when this module loads, before any render, so the first measure is at the right scale.
 applyTextSize(useTextSize.getState().size);
-
-/** For code that is not a component: a window length as the chrome's pixels, at the step now held. */
-export function windowToChromeNow(px: number): number {
-  return windowToChrome(px, useTextSize.getState().size);
-}
 
 /** For code that is not a component: the chrome's pixels as a window length, at the step now held. */
 export function chromeToWindowNow(px: number): number {

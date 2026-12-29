@@ -2,6 +2,9 @@
  * The two runtime corrections to the OpenFreeMap liberty style. Dark recolours it; light keeps
  * it as shipped and takes the green outline off the area fills.
  */
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, vi } from "vitest";
 import { applyDarkLiberty, applyLightLiberty } from "./darkenLiberty";
 import type { Map as MapLibreMap } from "maplibre-gl";
@@ -13,18 +16,23 @@ const LIBERTY = [
   { id: "landcover_wood", type: "fill", "source-layer": "landcover", paint: { "fill-antialias": false, "fill-color": "hsla(98,61%,72%,0.7)", "fill-opacity": 0.4 } },
   { id: "landuse_school", type: "fill", "source-layer": "landuse", paint: { "fill-color": "rgb(236,238,204)" } },
   { id: "water", type: "fill", "source-layer": "water", paint: { "fill-color": "rgb(158,189,255)" } },
+  { id: "landcover_wetland", type: "fill", "source-layer": "landcover", minzoom: 12, paint: { "fill-opacity": 0.8, "fill-pattern": "wetland_bg_11" } },
+  { id: "road_area_pattern", type: "fill", "source-layer": "transportation", paint: { "fill-pattern": "pedestrian_polygon" } },
   { id: "building", type: "fill", "source-layer": "building", paint: { "fill-color": "hsl(35,8%,85%)", "fill-outline-color": "hsla(35,6%,79%,0.32)" } },
   { id: "ml-ocean-base", type: "fill", paint: { "fill-color": "#f8f4f0", "fill-outline-color": "#00ff00" } },
 ];
 
 function fakeMap(layers: unknown[] = LIBERTY) {
   const setPaintProperty = vi.fn();
-  const map = { getStyle: () => ({ layers }), setPaintProperty, setLight: vi.fn() } as unknown as MapLibreMap;
+  const setLayoutProperty = vi.fn();
+  const map = { getStyle: () => ({ layers }), setPaintProperty, setLayoutProperty, setLight: vi.fn() } as unknown as MapLibreMap;
   /** The last value set for one paint property of one layer. */
   const painted = (id: string, prop: string): unknown =>
     setPaintProperty.mock.calls.filter(([layer, name]) => layer === id && name === prop).at(-1)?.[2];
-  return { map, setPaintProperty, painted };
+  return { map, setPaintProperty, setLayoutProperty, painted };
 }
+
+const RELIEF = { id: "natural_earth", type: "raster", source: "ne2_shaded", maxzoom: 7, paint: { "raster-opacity": 0.6 } };
 
 /** WCAG relative luminance of a #rrggbb colour. */
 function luminance(hex: string): number {
@@ -64,6 +72,17 @@ describe("applyLightLiberty", () => {
 });
 
 describe("applyDarkLiberty", () => {
+  it("hides the relief layer, so its pictures are not asked for; light leaves it as it is", () => {
+    // A see-through layer still counts as in use, and MapLibre fetches its pictures.
+    const dark = fakeMap([RELIEF]);
+    applyDarkLiberty(dark.map);
+    expect(dark.setLayoutProperty.mock.calls).toEqual([["natural_earth", "visibility", "none"]]);
+    const light = fakeMap([RELIEF]);
+    applyLightLiberty(light.map);
+    expect(light.setLayoutProperty).not.toHaveBeenCalled();
+    expect(light.setPaintProperty).not.toHaveBeenCalled();
+  });
+
   it("tells water from land: the two tones stand at least a tenth apart in contrast", () => {
     // Land has no polygons of its own in this style (it is the base colour and the area fills),
     // so with water at the same tone the coastlines vanish and the labels float on black.
@@ -86,9 +105,34 @@ describe("applyDarkLiberty", () => {
     expect(painted("water", "fill-outline-color")).toBe(painted("water", "fill-color"));
   });
 
+  it("takes the light picture off a patterned fill, which would hide its dark colour", () => {
+    const { map, setPaintProperty, painted } = fakeMap();
+    applyDarkLiberty(map);
+    expect(painted("landcover_wetland", "fill-pattern")).toBeNull();
+    expect(painted("landcover_wetland", "fill-color")).toBe(painted("park", "fill-color"));
+    expect(painted("road_area_pattern", "fill-pattern")).toBeNull();
+    expect(painted("road_area_pattern", "fill-color")).toBe("hsl(220, 6%, 26%)");
+    // A fill with no pattern is not touched: setting one reloads the layer's tiles.
+    expect(setPaintProperty.mock.calls.filter(([, name]) => name === "fill-pattern")).toHaveLength(2);
+  });
+
   it("leaves the app's own layers alone", () => {
     const { map, setPaintProperty } = fakeMap();
     applyDarkLiberty(map);
     expect(setPaintProperty.mock.calls.filter(([layer]) => String(layer).startsWith("ml-"))).toEqual([]);
+  });
+});
+
+describe("past the flat world's edge", () => {
+  // The map draws nothing there and its element shows through, so the sheet has to know the colour of the water.
+  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../index.css"), "utf8");
+  const ground = (rule: string): string => css.split("\n").find((line) => line.trim().startsWith(`${rule} {`))?.match(/background-color: (#[0-9a-f]{6});/)?.[1] ?? "none";
+
+  it("the sea goes on in the colour of the map's own water, dark and light", () => {
+    const { map, painted } = fakeMap();
+    applyDarkLiberty(map);
+    expect(ground('[data-theme="dark"] [data-map-shape="flat"]')).toBe(painted("water", "fill-color"));
+    const light = ground('[data-map-shape="flat"]').slice(1).match(/../g)?.map((pair) => parseInt(pair, 16));
+    expect(`rgb(${light?.join(",")})`).toBe(LIBERTY.find((l) => l.id === "water")?.paint["fill-color"]);
   });
 });

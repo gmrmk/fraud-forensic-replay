@@ -21,7 +21,9 @@
  * (BadgeMarker): the plate's is a button that stops the pointer events maplibre listens for and takes
  * a native click; all ride the `verdict-marker` class, so a mark on the far side of the globe is
  * hidden and leaves the tab order. A press on a plate opens the record's window and moves neither the
- * playhead nor the selection. The ring's size follows the halo of the record's kind (a magnitude
+ * playhead nor the selection; a right-click on a plate (a single one, or a member of an unfolded pile)
+ * opens that record's menu (`store/tag-menu.ts`), and on a pile's own plate the list of its records.
+ * The ring's size follows the halo of the record's kind (a magnitude
  * kind's grows with its value), measured against the whole pack as the globe layer does, and not
  * followed through the transient `sel` and `land` factors.
  *
@@ -53,7 +55,8 @@ import { useMarkViews, useOpenRecordKeys } from "./useMarkViews";
 import { useSoloIds } from "../../hooks/useSoloIds";
 import type { RecordLookup } from "../notes/record-lookup";
 import { openRecordWindow } from "../../store/marks";
-import { useClockForm } from "../../store/clock-form";
+import { useMoment } from "../../hooks/useMoment";
+import { openTagMenuFrom } from "../../store/tag-menu";
 import { usePivotData } from "../../store/pivot-data";
 import { useSchema } from "../../store/schema";
 import { isOccludedByGlobe } from "../../lib/node-anchor";
@@ -61,7 +64,6 @@ import { mapIsFlat } from "../../lib/globe/projection";
 import { magnitudeMaxima, magnitudeOf } from "../../lib/magnitude";
 import { recordKey } from "../../lib/marks/types";
 import { markName, markTip, pileName, pileTip } from "../../lib/tooltip-words/marks";
-import { when, when24 } from "../../lib/time-words";
 
 const STOPPED = ["mousedown", "pointerdown", "touchstart", "dblclick"] as const;
 const PLATE_CLASS =
@@ -117,8 +119,14 @@ function PlateMarker({ map, view, lookup, open, lngLat, corner, lens, time }: Pl
       // No spot is passed: the window tethers to the record's place (a record with a place is on the globe).
       openRecordWindow(latest.current.record, latest.current.lookup);
     };
+    // A right-click (or the menu key) opens the record's menu; the plate is the opener, so Escape gives it focus back.
+    const onContext = (e: MouseEvent) => openTagMenuFrom(e, [latest.current.record], "plate");
     el.addEventListener("click", onClick);
-    return () => el.removeEventListener("click", onClick);
+    el.addEventListener("contextmenu", onContext);
+    return () => {
+      el.removeEventListener("click", onClick);
+      el.removeEventListener("contextmenu", onContext);
+    };
   }, [el]);
 
   const name = markName(view.kindLabel, view.headline);
@@ -179,7 +187,7 @@ interface Drawn {
 const NOTHING: Drawn = { rings: [], plates: [], far: [] };
 
 export function GlobeMarks({ map, lookup }: { map: maplibregl.Map | null; lookup: RecordLookup }) {
-  const h24 = useClockForm((s) => s.h24);
+  const clock = useMoment();
   const { marks, views } = useMarkViews(lookup);
   const solo = useSoloIds();
   const open = useOpenRecordKeys();
@@ -303,7 +311,6 @@ export function GlobeMarks({ map, lookup }: { map: maplibregl.Map | null; lookup
   if (unfolded !== null && shown === null) setUnfolded(null);
 
   if (!map) return null;
-  const clock = h24 ? when24 : when;
   const timeOf = (v: MarkView) => (v.time === null ? null : clock(v.time));
   return (
     <>

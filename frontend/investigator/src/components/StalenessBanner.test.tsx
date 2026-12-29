@@ -17,6 +17,8 @@ function stubHealth(bootIds: string[]) {
   return fetchMock;
 }
 
+const SENTENCE = "The server restarted, so this view may be out of date.";
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -38,7 +40,7 @@ describe("StalenessBanner", () => {
     stubHealth(["boot-1", "boot-2"]);
     render(<StalenessBanner reload={vi.fn()} />);
     await act(() => vi.advanceTimersByTimeAsync(35_000));
-    expect(screen.getByText(/SERVER RESTARTED/)).toBeTruthy();
+    expect(screen.getByText(SENTENCE)).toBeTruthy();
   });
 
   // The banner adopts the Instrument-B material - an
@@ -74,6 +76,14 @@ describe("StalenessBanner", () => {
     expect(alert.classList.contains("stale-banner")).toBe(true);
     expect(alert.classList.contains("h-8")).toBe(true);
     expect(alert.classList.contains("py-1.5")).toBe(false); // a fixed height, not one made of padding
+  });
+
+  it("types its words in sentence case and sets none in capitals", async () => {
+    stubHealth(["boot-1", "boot-2"]);
+    render(<StalenessBanner reload={vi.fn()} />);
+    await act(() => vi.advanceTimersByTimeAsync(35_000));
+    expect(screen.getByRole("button").textContent).toBe("Reload");
+    expect(screen.getByRole("alert").innerHTML).not.toContain("uppercase");
   });
 
   it("reloads on the button", async () => {
@@ -123,6 +133,6 @@ describe("StalenessBanner", () => {
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     // Advance past the next 30s interval tick (sees boot-B → stale)
     await act(() => vi.advanceTimersByTimeAsync(30_000));
-    expect(screen.getByText(/SERVER RESTARTED/)).toBeTruthy();
+    expect(screen.getByText(SENTENCE)).toBeTruthy();
   });
 });

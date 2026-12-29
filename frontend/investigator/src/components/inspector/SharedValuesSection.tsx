@@ -26,8 +26,7 @@ import {
   sharedRowName,
   sharedRowWords,
 } from "../../lib/tooltip-words/inspector";
-import type { TimeForm } from "../../lib/time-words";
-import { useClockForm } from "../../store/clock-form";
+import { useTimeForm } from "../../hooks/useMoment";
 import { useStoryInk } from "../../store/kind-ink";
 import { useDrawInputs } from "../../store/marks";
 import { useMatches } from "../../store/matches";
@@ -36,7 +35,7 @@ import { usePivotData } from "../../store/pivot-data";
 import { useSchema } from "../../store/schema";
 
 const ROW_CLASS =
-  "flex h-6 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-text/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent";
+  "flex h-6 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-text/10 aria-pressed:bg-text/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent";
 
 export function SharedValuesSection({ entity }: { entity: Entity }) {
   const nodes = useSchema((s) => s.nodes);
@@ -48,9 +47,10 @@ export function SharedValuesSection({ entity }: { entity: Entity }) {
   // The one function's inputs (the Layers switches, the playhead, whether its bounds have loaded): the
   // counts below are the Layers menu's, so a figure here agrees with the row there.
   const drawInputs = useDrawInputs();
-  const openMatches = useMatches((s) => s.open);
+  const toggle = useMatches((s) => s.toggle);
+  const active = useMatches((s) => s.active);
   const navigate = useNavigation((s) => s.navigate);
-  const form: TimeForm = useClockForm((s) => s.h24) ? "24h" : "12h";
+  const form = useTimeForm();
   const onMenu = useOnMenu();
   const ink = useStoryInk();
 
@@ -69,7 +69,7 @@ export function SharedValuesSection({ entity }: { entity: Entity }) {
   // in them.
   const press = (event: MouseEvent<HTMLButtonElement>, row: SharedRow) => {
     if (row.open.type === "matches") {
-      openMatches(row.open.field, row.open.value);
+      toggle(row.open.field, row.open.value);
       return;
     }
     const panel = event.currentTarget.closest<HTMLElement>('aside[aria-label="Inspector"]');
@@ -108,6 +108,11 @@ export function SharedValuesSection({ entity }: { entity: Entity }) {
               type="button"
               key={row.key}
               aria-label={sharedRowName(row.kindLabel, row.fieldLabel, reached, total)}
+              aria-pressed={
+                row.open.type === "matches"
+                  ? active?.mode === "field" && active.field === row.open.field && active.value === row.open.value
+                  : undefined
+              }
               {...tip(lines)}
               onClick={(e) => press(e, row)}
               className={ROW_CLASS}

@@ -21,6 +21,8 @@ export interface Entity {
    *  honest absence, not a Null-Island sentinel. */
   coords: { lat: number; lng: number } | null;
   fields: Record<string, unknown>;
+  /** The event was refused: it is counted and drawn, and adds nothing to a sum. */
+  refused?: boolean;
   displayMetadata: EntityDisplayMetadata;
 }
 

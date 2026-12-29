@@ -6,19 +6,17 @@ import globeSource from "./GlobeMap.tsx?raw";
 // are tested in isolation.
 describe("GlobeMap wires the radar pulse", () => {
   // closes G11.
-  it("imports and calls useRadarPulse with the map, the loaded flag and the fraud marker ref", () => {
+  it("imports and calls useRadarPulse with the map, the loaded flag and the stops", () => {
     expect(globeSource).toMatch(/import\s*\{\s*useRadarPulse\s*\}\s*from\s*["']\.\/useRadarPulse["']/);
     const call = /useRadarPulse\(\{([^}]*)\}\)/.exec(globeSource);
     expect(call, "a useRadarPulse({ ... }) call").not.toBeNull();
     const args = call![1].split(",").map((a) => a.trim()).filter(Boolean).sort();
-    expect(args).toEqual(["fraudMarkersRef", "mapLoadedRef", "mapRef"]);
+    expect(args).toEqual(["mapLoadedRef", "mapRef", "stopsRef"]);
   });
 
-  it("mirrors the visible fraud transactions into fraudMarkersRef as { id, ts }", () => {
-    const mirror = /fraudMarkersRef\.current\s*=\s*fraudTransactions\.map\(\(t\)\s*=>\s*\(\{([^}]*)\}\)\)/.exec(globeSource);
-    expect(mirror, "the ref mirror assignment").not.toBeNull();
-    expect(mirror![1]).toMatch(/\bid:\s*t\.id\b/);
-    expect(mirror![1]).toMatch(/\bts:\s*Date\.parse\(t\.timestamp\)/);
+  it("gives it the visible stops of the lines that are on", () => {
+    expect(globeSource).toMatch(/landingStops\(paths, dataPaths, \{ transactions, logins, genericEntities \}\)/);
+    expect(globeSource).toMatch(/stopsRef\.current = stops;/);
   });
 
   it("no longer drives the map motion through animejs", () => {

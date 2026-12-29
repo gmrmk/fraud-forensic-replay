@@ -9,15 +9,26 @@
  *   w0, w1              the visible zoom window, Unix ms (both or neither)
  *   lng lat zoom pitch bearing   the camera, as lib/globe/deepLink reads them
  *   theme, color        written through unchanged; their stores read them
+ *   off, on             one key for each switch of Layers that is off its default: `off` names auths,
+ *                       logins, a kind or `kind:value`; `on` names places or zones
  *   map                 the shape of the map, globe or flat, written through unchanged; store/map-mode reads it
  *   by                  the field the rows are grouped by (a field name; the hook checks the manifest)
  *   solo                the soloed row's value, 1 to 128 characters, no control character
+ *   match, value        the open Matches: the attribute (a field name) and its value (as `solo`); both or neither
+ *   rule                the decision whose Matches are open (an id); `match` wins over it
+ *   path                the picked path's id, 1 to 160 characters, no control character
+ *   side                the side of the left list: story, paths or yours
+ *   walk                the count of the strip the arrows walk: events, decisions or stops
  *
  * A link is untrusted input. Reading is forgiving and strict at once: a value that does not
  * parse, or an id that is not a plain id, is dropped, never guessed at.
  */
 import { parseDeepLink, type DeepLinkParams } from "./globe/deepLink";
 import { isFieldName } from "./tracks";
+import type { Side } from "../store/left-list";
+
+/** A count of the strip other than the first. */
+export type Walk = "events" | "decisions" | "stops";
 
 export interface ShareLink extends DeepLinkParams {
   scenario?: string;
@@ -29,6 +40,16 @@ export interface ShareLink extends DeepLinkParams {
   by?: string;
   /** The value of one row, soloed. It carries no field: it is read under the grouping in force. */
   solo?: string;
+  /** The open Matches of an attribute. The hook checks it against the loaded rows. */
+  match?: { field: string; value: string };
+  rule?: string;
+  path?: string;
+  side?: Side;
+  walk?: Walk;
+  /** Switch names of Layers that are off; store/layers says what each one means. */
+  off?: string[];
+  /** Switch names of Layers that are on although they start off. */
+  on?: string[];
 }
 
 const SCENARIO_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -43,6 +64,18 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
  *  because the solo matches the value exactly. */
 function isSoloValue(value: string): boolean {
   return value.length > 0 && value.length <= SOLO_VALUE_MOST && !CONTROL_CHARACTER.test(value);
+}
+
+/** A path's id holds a record's value, so it takes any character but a control one. */
+const isPathId = (id: string): boolean => id.length > 0 && id.length <= 160 && !CONTROL_CHARACTER.test(id);
+
+/** A switch of Layers as a link may name it: a plain name, or `name:value`. The value may be empty,
+ *  because Layers has a row for the records that carry none. */
+function isSwitchName(text: string): boolean {
+  const colon = text.indexOf(":");
+  if (colon < 0) return isFieldName(text);
+  const value = text.slice(colon + 1);
+  return isFieldName(text.slice(0, colon)) && (value === "" || isSoloValue(value));
 }
 
 export function parseShareLink(search: string): ShareLink {
@@ -81,6 +114,21 @@ export function parseShareLink(search: string): ShareLink {
   if (by !== null && isFieldName(by)) out.by = by;
   const solo = q.get("solo");
   if (solo !== null && isSoloValue(solo)) out.solo = solo;
+  const field = q.get("match");
+  const value = q.get("value");
+  const rule = q.get("rule");
+  if (field !== null && value !== null && isFieldName(field) && isSoloValue(value)) out.match = { field, value };
+  else if (rule !== null && RECORD_ID.test(rule)) out.rule = rule;
+  const path = q.get("path");
+  if (path !== null && isPathId(path)) out.path = path;
+  const side = q.get("side");
+  if (side === "story" || side === "paths" || side === "yours") out.side = side;
+  const walk = q.get("walk");
+  if (walk === "events" || walk === "decisions" || walk === "stops") out.walk = walk;
+  const off = q.getAll("off").filter(isSwitchName);
+  if (off.length > 0) out.off = off;
+  const on = q.getAll("on").filter(isFieldName);
+  if (on.length > 0) out.on = on;
   return out;
 }
 
@@ -102,12 +150,20 @@ export interface ShareState {
   camera?: ShareCamera | null;
   theme?: string | null;
   color?: string | null;
+  /** The switches of Layers that are off their default. */
+  off?: readonly string[];
+  on?: readonly string[];
   /** The shape of the map, globe or flat. */
   map?: string | null;
   /** The grouping in force when it is not the manifest's own. */
   by?: string | null;
   /** The soloed row's value. */
   solo?: string | null;
+  match?: { field: string; value: string } | null;
+  rule?: string | null;
+  path?: string | null;
+  side?: Side | null;
+  walk?: Walk | null;
 }
 
 const isNum = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
@@ -138,8 +194,19 @@ export function buildShareLink(state: ShareState): string {
   }
   if (state.theme) add("theme", state.theme);
   if (state.color) add("color", state.color);
+  // Ahead of `map`: a change of the shape alone inserts its key before `by` and `solo`.
+  for (const name of state.off ?? []) add("off", name);
+  for (const name of state.on ?? []) add("on", name);
   if (state.map) add("map", state.map);
   if (state.by) add("by", state.by);
   if (state.solo) add("solo", state.solo);
+  if (state.match) {
+    add("match", state.match.field);
+    add("value", state.match.value);
+  }
+  if (state.rule) add("rule", state.rule);
+  if (state.path) add("path", state.path);
+  if (state.side) add("side", state.side);
+  if (state.walk) add("walk", state.walk);
   return parts.join("&");
 }

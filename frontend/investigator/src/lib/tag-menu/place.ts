@@ -14,6 +14,11 @@ export const MENU_GAP = 3;
 /** Near edge wins when the menu is larger than the view (as the note window's own clamp does). */
 const clampAxis = (v: number, size: number, view: number): number => Math.max(MENU_EDGE, Math.min(v, view - size - MENU_EDGE));
 
+/** A box that has grown or shrunk keeps its top and its left edge, and moves only as far as the view asks. */
+export function keepPlace(at: { left: number; top: number }, size: { w: number; h: number }, view: { w: number; h: number }): { left: number; top: number } {
+  return { left: clampAxis(at.left, size.w, view.w), top: clampAxis(at.top, size.h, view.h) };
+}
+
 /**
  * Top left of the menu in window px, and the side its tooltips take.
  * With a door box (a Timeline node): left is the box's left, flipped to the box's right edge minus the

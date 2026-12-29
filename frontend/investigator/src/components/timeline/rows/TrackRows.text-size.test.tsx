@@ -40,7 +40,6 @@ function mount() {
       grids={[{ step: HOUR, firstBucketStart: T0 }]}
       mirror
       prominence={0.5}
-      paint={(k) => `rgb(var(--${k}-rgb))`}
       onPanel={(k) => `var(--${k}-on-panel)`}
       kindFor={(k) => k}
       kindLabel={(k) => k}
@@ -56,7 +55,7 @@ function mount() {
 }
 
 const cap = (c: HTMLElement): number => Number.parseFloat((c.querySelector("[data-track-scroller]") as HTMLElement).style.maxHeight);
-const listAt = (innerHeight: number): number => rowListHeight({ innerHeight, named: 30, rest: 0, depthPx: 0 });
+const listAt = (innerHeight: number): number => rowListHeight({ innerHeight, named: 30, rest: 0, besidePx: 0 });
 
 beforeEach(() => {
   usePlayhead.setState({ playhead: T0 + 3 * HOUR });

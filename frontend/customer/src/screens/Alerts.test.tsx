@@ -30,8 +30,8 @@ const at = (iso: string) => useClock.setState({ t: Date.parse(iso), playing: fal
 it("with only the declined attempt visible the callout prints the distance in miles, not the word far", () => {
   at("2026-05-27T07:41:30-05:00");
   const { container, getByText } = render(<Alerts />);
-  expect(getByText("DECLINED")).toBeInTheDocument();
-  expect(container.textContent).toMatch(/Card-present activity 6,526 mi from your last purchase/);
+  expect(getByText("Declined")).toBeInTheDocument();
+  expect(container.textContent).toMatch(/in Lagos, Nigeria, 6,526 mi from your last purchase/);
   expect(container.textContent).not.toMatch(/activity far from/);
 });
 
@@ -41,13 +41,14 @@ it("with only an online test charge flagged the screen lists it and names no Lag
   });
   at("2026-05-21T09:15:00-05:00");
   const { container, getByText } = render(<Alerts />);
-  expect(getByText("1 active")).toBeInTheDocument();
+  expect(getByText("Harbor Cash Point")).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/active/);
   expect(container.textContent).not.toMatch(/Lagos/);
-  expect(container.textContent).not.toMatch(/Card-present activity/);
+  expect(container.textContent).not.toMatch(/from your last purchase/);
 });
 
 it("once the approved charge posts the callout still prints the same distance", () => {
   at("2026-05-27T07:42:30-05:00");
   const { container } = render(<Alerts />);
-  expect(container.textContent).toMatch(/Card-present activity 6,526 mi from your last purchase/);
+  expect(container.textContent).toMatch(/in Lagos, Nigeria, 6,526 mi from your last purchase/);
 });

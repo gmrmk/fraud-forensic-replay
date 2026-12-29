@@ -13,10 +13,10 @@ const smaller = (): HTMLElement => screen.getByRole("button", { name: "Smaller t
 const larger = (): HTMLElement => screen.getByRole("button", { name: "Larger text" });
 const figure = (): HTMLElement => document.querySelector("output") as HTMLElement;
 
-describe("the Text size row", () => {
-  it("is a group named Text size, with two buttons and the figure between them", () => {
+describe("the Text Size row", () => {
+  it("is a group named Text Size, with two buttons and the figure between them", () => {
     render(<TextSizeRow />);
-    const group = screen.getByRole("group", { name: "Text size" });
+    const group = screen.getByRole("group", { name: "Text Size" });
     const kids = [...group.querySelectorAll("button, output")].map((e) => e.tagName);
     expect(kids).toEqual(["BUTTON", "OUTPUT", "BUTTON"]);
     expect(group.querySelector("output")?.textContent).toBe("100%");
@@ -32,7 +32,7 @@ describe("the Text size row", () => {
     expect(container.querySelectorAll("svg text")).toHaveLength(0);
     for (const s of container.querySelectorAll("svg")) expect(s.getAttribute("aria-hidden")).toBe("true");
     // The only words are the row's name and the figure.
-    expect(container.textContent).toBe("Text size100%");
+    expect(container.textContent).toBe("Text Size100%");
   });
 
   it("steps up and down and shows the figure", () => {
@@ -86,7 +86,7 @@ describe("the Text size row", () => {
     render(<TextSizeRow />);
     expect(smaller().getAttribute("data-tip")).toBe("Smaller text\nPress to make the text smaller. The next size is 90 percent.");
     expect(larger().getAttribute("data-tip")).toBe("Larger text\nPress to make the text larger. The next size is 112 percent.");
-    expect(figure().getAttribute("data-tip")).toBe("Text size\nThe text is at 100 percent of the default size.");
+    expect(figure().getAttribute("data-tip")).toBe("Text Size\nThe text is at 100 percent of the default size.");
     fireEvent.click(smaller());
     expect(smaller().getAttribute("data-tip")).toBe("Smaller text\nThe text is at its smallest size, 90 percent.");
   });
@@ -95,9 +95,9 @@ describe("the Text size row", () => {
 describe("the row in the gear menu", () => {
   it("sits in the Appearance dialog", () => {
     render(<ThemeSwitcher />);
-    expect(screen.queryByRole("group", { name: "Text size" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Text Size" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /appearance/i }));
     const dialog = screen.getByRole("dialog", { name: /appearance/i });
-    expect(dialog.contains(screen.getByRole("group", { name: "Text size" }))).toBe(true);
+    expect(dialog.contains(screen.getByRole("group", { name: "Text Size" }))).toBe(true);
   });
 });

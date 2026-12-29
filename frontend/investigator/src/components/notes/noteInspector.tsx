@@ -1,6 +1,6 @@
 /**
  * The Inspector's renderer for a selected note (design section 7): the entity rows, read-only,
- * with the button "Edit the note." App registers it with
+ * with the button "Edit note". App registers it with
  * `entityRendererRegistry.set("note", { inspectorBody: noteInspectorBody })` (the next piece);
  * `noteInspectorBody` is in noteInspectorBody.ts, so that this file exports a component only.
  *
@@ -11,19 +11,19 @@ import { InspectorField } from "../inspector/InspectorField";
 import { NoteBody } from "./NoteBody";
 import { openSavedNote } from "./open-note";
 import { useNotesStore } from "../../store/notes";
-import { useClockForm } from "../../store/clock-form";
-import { when, when24 } from "../../lib/time-words";
+import { useMoment } from "../../hooks/useMoment";
 import type { Entity } from "../../lib/entity";
 import { noteToEntity } from "../../lib/notes/entity";
 import { checkCategoryName } from "../../lib/notes/categories";
 import { checkBody, checkLink, isNoteId } from "../../lib/notes/schema";
 import { BUTTONS, DECISION, INSPECTOR_ROWS } from "../../lib/tooltip-words/notes";
+import { plainMarks } from "../../lib/plain-case";
 import { tip } from "../ui/Tip";
 
 const isDecision = (v: unknown): v is "pass" | "fail" | "none" => v === "pass" || v === "fail" || v === "none";
 
 export function NoteInspector({ entity }: { entity: Entity }) {
-  const h24 = useClockForm((s) => s.h24);
+  const clock = useMoment();
   const id = isNoteId(entity.id) ? entity.id : null;
   // The note as the store holds it now: an edit saved in the note's window shows here at once. The copy in the
   // selection is drawn only when the note is no longer in the store.
@@ -42,13 +42,13 @@ export function NoteInspector({ entity }: { entity: Entity }) {
       <div className="text-[9px] uppercase tracking-[0.16em] text-muted">{INSPECTOR_ROWS.title}</div>
       {category.ok ? <InspectorField label={INSPECTOR_ROWS.category} field="category" value={category.value} /> : null}
       {/* D6: a linked note shares its record's mark, so only a note with no record shows a PASS or FAIL of its own. */}
-      {decision && link === null ? <InspectorField label={INSPECTOR_ROWS.decision} field="decision" value={DECISION.choices[decision].name} /> : null}
-      {timestamp !== null ? <InspectorField label={INSPECTOR_ROWS.time} field="timestamp" value={(h24 ? when24 : when)(timestamp)} /> : null}
+      {decision && link === null ? <InspectorField label={plainMarks(INSPECTOR_ROWS.decision)} field="decision" value={plainMarks(DECISION.choices[decision].name)} /> : null}
+      {timestamp !== null ? <InspectorField label={INSPECTOR_ROWS.time} field="timestamp" value={clock(timestamp)} /> : null}
       {link && link.ok && link.value ? <InspectorField label={INSPECTOR_ROWS.link} field="link_id" value={`${link.value.kind}: ${link.value.id}`} /> : null}
       {body.ok && body.value.content.length > 0 ? (
         <div>
           <div className="mb-0.5 text-[9px] uppercase tracking-[0.16em] text-muted">{INSPECTOR_ROWS.body}</div>
-          <div className="[&_p]:my-0 [&_ul]:my-0.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_blockquote]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-panel-border-strong [&_blockquote]:pl-2 [&_blockquote]:text-muted">
+          <div className="[&_p]:my-0 [&_ul]:my-0.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4 [&_blockquote]:my-0.5 [&_blockquote]:pl-4 [&_blockquote]:text-muted">
             <NoteBody body={body.value} />
           </div>
         </div>

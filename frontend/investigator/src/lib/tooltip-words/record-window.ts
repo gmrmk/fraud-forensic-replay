@@ -3,12 +3,8 @@
 // Labels are plain names of at most three words; each
 // tooltip and state line is one sentence that says what a thing is or what a press does. None states a
 // conclusion about a case. "Add a note at the playhead." is not here: the window reuses `ADD_ROW` of
-// `notes.ts`. The words of the Fail category list come last.
-//
-// The middle dot is built from its code point, so no source file holds the character.
-
-/** The middle dot (U+00B7). */
-export const MID = String.fromCharCode(0xb7);
+// `notes.ts`. The words of the list of reasons come last.
+import { CATEGORY_ADD } from "./notes";
 
 /** The Inspector's lens button: its name and its tooltip. */
 export const OPENER = {
@@ -17,7 +13,7 @@ export const OPENER = {
 } as const;
 
 /** The window's title and its dialog name: the record's own id, then "Your mark". */
-export const WINDOW_TITLE = (id: string): string => `${id} ${MID} Your mark`;
+export const WINDOW_TITLE = (id: string): string => `${id}, Your mark`;
 
 /**
  * The frame's pin button is the record's pin. Keyed by the record's CURRENT state: `unpinned` is the
@@ -49,39 +45,58 @@ export const heldTip = (word: string): string => `Your mark is ${word}; press ag
 /** The window's first line when the lookup finds no record. */
 export const MISSING = "This record is not in the data.";
 
-/** The window's status line after a refused press. */
-export const STATUS = {
-  backingFailed: "Not saved: the backend did not answer.",
-  limitReached: "Not saved: this scenario is at its limit of marked records.",
-  refused: "Not saved: the backend refused it.",
-  /** The Fail category field's own limit line (the typed list holds 100 names in all). */
-  categoryLimit: "Not saved: the list is at its limit of fail categories.",
+/** The card's foot: the record's place in a path, and the arrows to the stops beside it. */
+export const STOP = {
+  position: (n: number, total: number): string => `Stop ${n} of ${total}`,
+  /** Only a path the investigator made is theirs; one of the data goes by its name. */
+  path: (name: string, own = true): string => (own ? `Your path, ${name}` : name),
+  previous: { name: "Previous stop", tip: "Go to the stop before this one.", none: "This is the first stop." },
+  next: { name: "Next stop", tip: "Go to the stop after this one.", none: "This is the last stop." },
 } as const;
 
-// ---- The Fail category ----
-// A typed Fail category belongs to every story, so no word below
-// names one scenario. The field's own sentences ("Category name", the three refusals, "Add", "Cancel")
-// are reused from `notes.ts` (`CATEGORY_ADD`, `CATEGORY_FIELD_BUTTONS`), not repeated here.
+/** The card's foot: the way to the whole record. */
+export const ALL_FIELDS = { name: "All fields", tip: "Show every field of this record in the Inspector." } as const;
+
+/** The window's status line after a refused press. */
+export const STATUS = {
+  backingFailed: "Not saved.",
+  limitReached: "Not saved: this scenario is at its limit of marked records.",
+  refused: "Not saved: refused.",
+  /** The typing field's own limit line (the typed list holds 100 names in all). */
+  categoryLimit: "Not saved: the list is at its limit of reasons.",
+} as const;
+
+// ---- The reason of a FAIL ----
+// The store calls it a category and the person reads a reason. A typed one belongs to every story, so no
+// word below names one scenario. The field's two buttons are those of `notes.ts` (`CATEGORY_FIELD_BUTTONS`).
 
 /** The row's label, and the trigger's name. */
-export const FAIL_CATEGORY = { name: "Fail category", tip: "The category of your FAIL mark." } as const;
+export const FAIL_CATEGORY = { name: "Reason", tip: "The reason of your FAIL mark." } as const;
 
 /** The list's last row. */
-export const TYPE_ROW = { name: "Type a category", tip: "Type a category of your own." } as const;
+export const TYPE_ROW = { name: "Add a reason", tip: "Type a reason of your own." } as const;
+
+/** The field for a reason of one's own: its name and the lines of a refusal. */
+export const REASON_ADD = {
+  field: "New reason",
+  exists: "This reason exists already.",
+  card: CATEGORY_ADD.card,
+  tooLong: CATEGORY_ADD.tooLong,
+} as const;
 
 /** A row of the story's own failing words (the outcome of a FAIL decision in the data). */
 export const STORY_WORD_TIP = "An outcome word of a FAIL decision in the data.";
 
-/** A row of a category the investigator typed. */
-export const TYPED_TIP = "A category you typed.";
+/** A row of a reason the investigator typed. */
+export const TYPED_TIP = "A reason you typed.";
 
 /** The chosen row, in place of its origin line. */
-export const CHOSEN_TIP = "Your chosen category; press again to clear it.";
+export const CHOSEN_TIP = "Your chosen reason; press again to clear it.";
 
-/** The trigger's value while no category is chosen (the Inspector's empty value). */
-export const NONE_CHOSEN = "-";
+/** The trigger's value while no reason is chosen: what a press on it does. */
+export const NONE_CHOSEN = "Choose a reason";
 
 /** The typing field's and its two buttons' tooltips. */
-export const FIELD_TIP = "The name of a new fail category.";
+export const FIELD_TIP = "A new reason in your own words.";
 export const ADD_TIP = "Add this name to the list and choose it.";
 export const CANCEL_TIP = "Close the field and keep the list as it is.";

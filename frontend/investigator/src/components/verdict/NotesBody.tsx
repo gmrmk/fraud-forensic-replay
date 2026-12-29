@@ -4,13 +4,17 @@
  */
 import { InspectorField } from "../inspector/InspectorField";
 import { VerdictCapsule } from "./VerdictCapsule";
+import { plainCase } from "../../lib/plain-case";
 import { decisionOf, statusAddsInformation } from "../../lib/verdicts";
-import { formatHoustonDateTime } from "../../lib/houston-day";
+import { useStamp } from "../../hooks/useMoment";
 import type { Entity } from "../../lib/entity";
 import type { ScenarioNode } from "../../lib/scenarios";
 
 const SECTION_LABEL = "font-mono text-[9px] text-[color:var(--text-faint)] tracking-[0.18em] uppercase mt-2";
-const At = ({ raw }: { raw: string }) => <span title={raw}>{formatHoustonDateTime(raw)}</span>;
+function At({ raw }: { raw: string }) {
+  const stamp = useStamp();
+  return <span title={raw}>{stamp(raw)}</span>;
+}
 
 export function NotesBody({ entity, node }: { entity: Entity; node: ScenarioNode }) {
   const d = decisionOf(entity, node);
@@ -20,7 +24,7 @@ export function NotesBody({ entity, node }: { entity: Entity; node: ScenarioNode
         <div className="flex items-center gap-2 mb-1">
           <VerdictCapsule segments={[{ word: d.word, tone: d.tone, count: 1 }]} />
           {statusAddsInformation(d.word, d.status) && (
-            <span className="font-mono text-[9px] text-[color:var(--text-faint)] tracking-[0.18em] uppercase">{d.status}</span>
+            <span className="font-mono text-[9px] text-[color:var(--text-faint)] tracking-[0.18em] uppercase">{plainCase(d.status)}</span>
           )}
         </div>
         <InspectorField label="Target" value={d.target} />

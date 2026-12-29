@@ -6,7 +6,7 @@ import { useSchema } from "../store/schema";
 import type { Entity } from "./entity";
 import type { ScenarioNode } from "./scenarios";
 
-// The day band counts the records the track draws as dots: the card story's lists and, for a story
+// The chart by day counts the records the track draws as dots: the card story's lists and, for a story
 // of its own kinds, the manifest kinds the track draws as dots. A kind drawn as bars (a magnitude)
 // and a decision kind the manifest places on the map are not dots, so the band does not count them.
 

@@ -3,10 +3,10 @@
  * below, never by building a string from the stored value, so a stored colour cannot carry a
  * url(), an expression or any text of its own into a style.
  *
- * The values are the on-panel variables of the active palette (theme/css-gen.ts). Today only
- * r1, r2, r3 and the faint grey have one. The piece that draws the notes (P4) adds
- * --r0-on-panel and --r4-on-panel the same way (legibleOnPanel); until then those two slots
- * resolve to nothing in CSS.
+ * The five ramp slots read a note variable. index.css gives each one the on-panel variable of the
+ * active palette (theme/css-gen.ts), and a scheme with a grey ramp gives its own colours instead
+ * (theme/quiet.css). `muted` reads the faint grey of the palette directly. Each value is one bare
+ * var(), with no fallback inside it, so that jsdom can read it back from a style.
  *
  * Lookups go through a switch, never through an object indexed by the value: an object returns
  * a function for "constructor" and "toString".
@@ -14,11 +14,11 @@
 import type { ColourSlot } from "./types";
 
 export const COLOUR_CSS: Readonly<Record<ColourSlot, string>> = Object.freeze({
-  r0: "var(--r0-on-panel)",
-  r1: "var(--r1-on-panel)",
-  r2: "var(--r2-on-panel)",
-  r3: "var(--r3-on-panel)",
-  r4: "var(--r4-on-panel)",
+  r0: "var(--note-r0)",
+  r1: "var(--note-r1)",
+  r2: "var(--note-r2)",
+  r3: "var(--note-r3)",
+  r4: "var(--note-r4)",
   muted: "var(--text-faint-on-panel)",
 });
 

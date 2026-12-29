@@ -1,15 +1,31 @@
 // frontend/investigator/src/theme/tokens.test.ts
 import { describe, it, expect } from "vitest";
-import { PALETTES, tagFillOf, tagSurfacesOf, TAG_FILL_MAX } from "./tokens";
+import { PALETTES, inspectorSurfaceOf, tagFillOf, TAG_FILL_MAX } from "./tokens";
 import { THEMES, COLOR_MODES } from "./axes";
 import { contrastRatio, compositeOver } from "./legibility";
 import { hexToRgb01 } from "./to-rgb";
 import { KIND_SLOT, slotFor } from "./entity-mapping";
 
+// The grey of a thing a match does not light: one for each theme in every scheme, seen against the
+// ground and well under the faint text. It is weak by intent: what it stands for is in the list too.
+describe("the unlit grey", () => {
+  it("is the drawing's", () => {
+    expect(PALETTES.dark.quiet.neutral.unlit).toBe("#4b4e53");
+    expect(PALETTES.light.quiet.neutral.unlit).toBe("#b9bcc0");
+  });
+  it.each(THEMES.flatMap((t) => COLOR_MODES.map((c) => [t, c] as const)))("%s %s stands 1.5 to 2.3 to 1 off the ground, under the faint text", (theme, color) => {
+    const { bg, unlit, textFaint } = PALETTES[theme][color].neutral;
+    const off = (hex: string) => contrastRatio(hexToRgb01(hex), hexToRgb01(bg));
+    expect(off(unlit)).toBeGreaterThanOrEqual(1.5);
+    expect(off(unlit)).toBeLessThanOrEqual(2.3);
+    expect(off(unlit)).toBeLessThan(off(textFaint));
+  });
+});
+
 // The tags' fill (the count and the ML tag): the tag's own
 // colour at a percent per palette cell, the largest whole percent (at most TAG_FILL_MAX) at which
-// every tag text still holds 4.5 to 1 over its own fill over the surface it sits on. Two
-// surfaces: the Inspector's panel (also the trace window's body) and the matches window's rule card.
+// every tag text still holds 4.5 to 1 over its own fill over the surface it sits on: the
+// Inspector's panel, which is also the body of every window.
 describe("tag fill token", () => {
   const q8 = (c: number) => Math.round(c * 255) / 255;
   const over = (text: [number, number, number], pct: number, surface: [number, number, number]) => {
@@ -17,26 +33,23 @@ describe("tag fill token", () => {
     return [q8(r), q8(g), q8(b)] as [number, number, number];
   };
 
-  it("holds 4.5 to 1 for every tag text over its fill over every surface, in all 12 cells, and never exceeds 13 percent", () => {
+  it("holds 4.5 to 1 for every tag text over its fill, in every cell, between 9 and 13 percent", () => {
     expect(TAG_FILL_MAX).toBe(13);
     const failures: string[] = [];
     for (const theme of THEMES) for (const color of COLOR_MODES) {
       const p = PALETTES[theme][color];
-      const fill = tagFillOf(p);
-      const surfaces = tagSurfacesOf(p);
+      const pct = tagFillOf(p);
+      const surface = inspectorSurfaceOf(p);
       // The count's two colours (r1, alarm) and every colour the ML tag can take (the action
       // slots: alarm for DECLINE, r3 for FLAG, STEP-UP and REVIEW, r1 for ALLOW).
       const texts = { r1: p.onPanel.r1, alarm: p.onPanel.alarm, r3: p.onPanel.r3 };
-      for (const [surfaceName, pct] of [["panel", fill.panel], ["card", fill.card]] as const) {
-        expect(pct, `${theme}.${color} ${surfaceName}`).toBeLessThanOrEqual(13);
-        expect(pct, `${theme}.${color} ${surfaceName}`).toBeGreaterThanOrEqual(0);
-        expect(Number.isInteger(pct)).toBe(true);
-        for (const [name, hex] of Object.entries(texts)) {
-          const text = hexToRgb01(hex);
-          const surface = surfaces[surfaceName];
-          const c = contrastRatio(text, over(text, pct, surface));
-          if (c < 4.5) failures.push(`${theme}.${color} ${name} on ${surfaceName} at ${pct}% = ${c.toFixed(2)}`);
-        }
+      expect(pct, `${theme}.${color}`).toBeLessThanOrEqual(13);
+      expect(pct, `${theme}.${color}`).toBeGreaterThanOrEqual(9);
+      expect(Number.isInteger(pct)).toBe(true);
+      for (const [name, hex] of Object.entries(texts)) {
+        const text = hexToRgb01(hex);
+        const c = contrastRatio(text, over(text, pct, surface));
+        if (c < 4.5) failures.push(`${theme}.${color} ${name} at ${pct}% = ${c.toFixed(2)}`);
       }
     }
     expect(failures).toEqual([]);
@@ -45,27 +58,16 @@ describe("tag fill token", () => {
   it("is the largest such percent: one more percent fails for some tag text, unless the cap is reached", () => {
     for (const theme of THEMES) for (const color of COLOR_MODES) {
       const p = PALETTES[theme][color];
-      const fill = tagFillOf(p);
-      const surfaces = tagSurfacesOf(p);
-      for (const [surfaceName, pct] of [["panel", fill.panel], ["card", fill.card]] as const) {
-        if (pct >= 13) continue;
-        const worst = Math.min(
-          ...[p.onPanel.r1, p.onPanel.alarm, p.onPanel.r3].map((hex) => {
-            const t = hexToRgb01(hex);
-            return contrastRatio(t, over(t, pct + 1, surfaces[surfaceName]));
-          }),
-        );
-        expect(worst, `${theme}.${color} ${surfaceName} at ${pct + 1}%`).toBeLessThan(4.5);
-      }
+      const pct = tagFillOf(p);
+      if (pct >= 13) continue;
+      const worst = Math.min(
+        ...[p.onPanel.r1, p.onPanel.alarm, p.onPanel.r3].map((hex) => {
+          const t = hexToRgb01(hex);
+          return contrastRatio(t, over(t, pct + 1, inspectorSurfaceOf(p)));
+        }),
+      );
+      expect(worst, `${theme}.${color} at ${pct + 1}%`).toBeLessThan(4.5);
     }
-  });
-
-  it("is per surface because the card pulls an Inspector cell down by more than 1 point in some cell", () => {
-    // The decision rule (FILL-TABLE.md): a surface that would pull an Inspector cell down by more
-    // than 1 point gets its own value. Dark deuteranopia and protanopia: 13 on the panel, 11 on
-    // the card. If this ever fails, one token would do.
-    const cells = THEMES.flatMap((t) => COLOR_MODES.map((c) => tagFillOf(PALETTES[t][c])));
-    expect(cells.some((f) => f.panel - f.card > 1)).toBe(true);
   });
 });
 
@@ -152,26 +154,10 @@ describe("PALETTES spot values - alarm overrides", () => {
   });
 });
 
-describe("PALETTES spot values - glass firm-up", () => {
-  it("dark.neon.material.glassFill === 0.74 (firm-up applied)", () => {
-    expect(PALETTES.dark.neon.material.glassFill).toBe(0.74);
-  });
-
-  it("dark.rainbow.material.glassFill === 0.52 (base, no firm-up)", () => {
-    expect(PALETTES.dark.rainbow.material.glassFill).toBe(0.52);
-  });
-
-  it("light.tritanopia.material.glassBlur === '9px' (firm-up applied)", () => {
-    expect(PALETTES.light.tritanopia.material.glassBlur).toBe("9px");
-  });
-});
-
-describe("PALETTES on-panel kind legibility (Slice 2-H)", () => {
-  // The ticker dot/label resolve --kind-token to --<slot>-on-panel. Every kind
-  // color must clear WCAG AA (4.5:1) against the instrument panel in EVERY cell -
-  // the literal globe slots failed 39/72 cells (deuteranopia auth navy = 1.15:1)
-  // because they are tuned for the dark globe, not panel text. The panel is a
-  // gradient (panelTop..panelBase..panelFloor), so test the worst case: all stops.
+describe("PALETTES on-panel kind legibility", () => {
+  // The strip's words resolve --kind-token to --<slot>-on-panel. Every kind
+  // color must clear WCAG AA (4.5:1) on the panel and on its floor, bare and with the
+  // kind's own tint: the literal globe slots do not (deuteranopia's auth navy).
   const triplet01 = (t: string): [number, number, number] => {
     const [r, g, b] = t.split(/\s+/).map((n) => parseInt(n, 10) / 255);
     return [r, g, b];
@@ -189,7 +175,7 @@ describe("PALETTES on-panel kind legibility (Slice 2-H)", () => {
     }
   });
 
-  it("exposes the caption colour and the four ticker kind-label colours as hex in every cell (C2c)", () => {
+  it("exposes the caption colour and the four ticker kind-label colours as hex in every cell", () => {
     for (const theme of THEMES) {
       for (const color of COLOR_MODES) {
         const { onPanel } = PALETTES[theme][color];
@@ -201,23 +187,7 @@ describe("PALETTES on-panel kind legibility (Slice 2-H)", () => {
     }
   });
 
-  it("exposes the caption colour and the four ticker kind-label colours as hex in every cell (C2c)", () => {
-    for (const theme of THEMES) {
-      for (const color of COLOR_MODES) {
-        const { onPanel } = PALETTES[theme][color];
-        expect(onPanel.caption, `${theme}.${color} caption`).toMatch(/^#[0-9a-f]{6}$/i);
-        for (const kind of ["fraud", "auth", "login", "account_event"] as const) {
-          expect(onPanel.tickerKind[kind], `${theme}.${color} ${kind}`).toMatch(/^#[0-9a-f]{6}$/i);
-        }
-      }
-    }
-  });
-
-  // The .event row paints the kind tint (rgb(var(--slot-rgb) / 0.10) at the pulse
-  // peak) OVER the instrument panel, and the dot/label sit on THAT composited
-  // surface - not the bare panel. So the legibility floor must hold against
-  // panel-stop ⊕ rawSlot@0.10, the surface the user actually sees every 2.4s.
-  const PULSE_PEAK_ALPHA = 0.1;
+  const TINT = 0.1;
   const rawSlotHex = (
     p: (typeof PALETTES)["dark"]["rainbow"],
     slot: ReturnType<typeof slotFor>,
@@ -234,20 +204,19 @@ describe("PALETTES on-panel kind legibility (Slice 2-H)", () => {
     expect(PALETTES.dark.neon.onPanel.r1.toLowerCase()).toBe("#00e5ff");
   });
 
-  it("every kind's on-panel color clears 4.5:1 against the pulse-tinted panel in all 12 cells", () => {
+  it("every kind's on-panel color clears 4.5:1 on the panel and its floor, bare and tinted, in every cell", () => {
     const failures: string[] = [];
     for (const theme of THEMES) {
       for (const color of COLOR_MODES) {
         const p = PALETTES[theme][color];
-        const stops = [p.material.panelTop, p.material.panelBase, p.material.panelFloor].map(triplet01);
+        const stops = [p.material.panelBase, p.material.panelFloor].map(triplet01);
         for (const kind of Object.keys(KIND_SLOT)) {
           const slot = slotFor(kind);
           const onPanel = hexToRgb01(p.onPanel[slot as Exclude<keyof typeof p.onPanel, "tickerKind">]);
           const rawSlot = hexToRgb01(rawSlotHex(p, slot));
           for (const stop of stops) {
-            const tinted = compositeOver(rawSlot, PULSE_PEAK_ALPHA, stop);
-            const c = contrastRatio(onPanel, tinted);
-            if (c < 4.5) failures.push(`${theme}/${color}/${kind} = ${c.toFixed(2)}:1 (pulse-tinted)`);
+            const c = Math.min(contrastRatio(onPanel, stop), contrastRatio(onPanel, compositeOver(rawSlot, TINT, stop)));
+            if (c < 4.5) failures.push(`${theme}/${color}/${kind} = ${c.toFixed(2)}:1`);
           }
         }
       }
@@ -260,20 +229,15 @@ describe("PALETTES panel-text token legibility (light theme)", () => {
   // Panel TEXT reads the RAW tokens, not the ticker-only onPanel clamp:
   // text-dim → --text-faint-rgb = neutral.textFaint, and text-signal / bg-signal
   // → --alarm-rgb = alarm (css-gen.ts). So the raw light tokens must themselves
-  // clear WCAG AA (4.5:1) as small text on the panel. The panel is a gradient and
-  // panelFloor is the darkest (worst-case) light stop - the same convention
-  // legibility.ts uses. This guards the gap that let textFaint (#6C7686 = 3.73:1
-  // on panelFloor) and alarm (#D62719 = 4.10:1) ship as sub-AA panel text
-  // (M2 step A, 2026-06-20).
+  // clear WCAG AA (4.5:1) as small text on the panel, its floor and the page's ground.
   const triplet01 = (t: string): [number, number, number] => {
     const [r, g, b] = t.split(/\s+/).map((n) => parseInt(n, 10) / 255);
     return [r, g, b];
   };
-  const light = PALETTES.light.rainbow; // base-light cell: no alarm override, no glass firm-up
+  const light = PALETTES.light.rainbow;
   const lightSurfaces = (): [number, number, number][] => [
-    triplet01(light.material.panelTop),
     triplet01(light.material.panelBase),
-    triplet01(light.material.panelFloor), // darkest stop - the worst case
+    triplet01(light.material.panelFloor),
     hexToRgb01(light.neutral.bg),
     hexToRgb01(light.neutral.surface),
   ];
@@ -287,14 +251,11 @@ describe("PALETTES panel-text token legibility (light theme)", () => {
 
   it("EVERY light color-mode's alarm clears 4.5:1 as panel text on every light surface", () => {
     // alarm is consumed as panel TEXT (text-signal: StalenessBanner, loadError) via the
-    // raw --alarm-rgb, in WHATEVER color-mode is active - incl. the DEFAULT (neon). A
-    // base-only fix left neon-light at its #D62719 override (sub-AA). This loops all 6
-    // light modes so the default mode can't silently keep a sub-AA alarm-text gap.
+    // raw --alarm-rgb, in whatever color-mode is active.
     const failures: string[] = [];
     for (const color of COLOR_MODES) {
       const cell = PALETTES.light[color];
       const surfaces: [number, number, number][] = [
-        triplet01(cell.material.panelTop),
         triplet01(cell.material.panelBase),
         triplet01(cell.material.panelFloor),
         hexToRgb01(cell.neutral.bg),
@@ -324,19 +285,14 @@ describe("PALETTES verdict colours (decision capsules and queue flags)", () => {
     }
   });
 
-  it("the verdict on-panel colours clear 4.5:1 on the worst panel stop and on the tinted capsule fill in all 12 cells", () => {
+  it("the verdict on-panel colours clear 4.5:1 on the panel's harder surface in every cell", () => {
     const failures: string[] = [];
     for (const theme of THEMES) for (const color of COLOR_MODES) {
       const p = PALETTES[theme][color];
-      const worst = triplet01(theme === "dark" ? p.material.panelTop : p.material.panelFloor);
+      const worst = triplet01(theme === "dark" ? p.material.panelBase : p.material.panelFloor);
       for (const slot of ["pass", "wait", "queue"] as const) {
-        const fg = hexToRgb01(p.onPanel[slot]);
-        // Capsules and flags paint the tone at 0.14 over the page background.
-        const capsule = compositeOver(hexToRgb01(p.verdict[slot]), 0.14, hexToRgb01(p.neutral.bg));
-        for (const [where, bg] of [["panel", worst], ["capsule", capsule]] as const) {
-          const c = contrastRatio(fg, bg);
-          if (c < 4.5) failures.push(`${theme}.${color}.${slot} on ${where} = ${c.toFixed(2)}:1`);
-        }
+        const c = contrastRatio(hexToRgb01(p.onPanel[slot]), worst);
+        if (c < 4.5) failures.push(`${theme}.${color}.${slot} = ${c.toFixed(2)}:1`);
       }
     }
     expect(failures).toEqual([]);

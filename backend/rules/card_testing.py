@@ -9,7 +9,7 @@ from rules.shared import (
     _CT_MIN_COUNT,
     _CT_WINDOW_MIN,
     Decision,
-    _minutes_between,
+    _longest_gap,
     _probe_bursts,
     _subject_card_rows,
 )
@@ -29,37 +29,23 @@ def _eval_card_testing(
         return []
 
     last = burst[-1]
-    span_min = _minutes_between(burst[0]["timestamp"], last["timestamp"])
     peak = max(int(r.get("risk_score") or 0) for r in burst)
-    inputs = [
-        {
-            "label": "Probes",
-            "value": " · ".join(f"${r['amount']:.2f} {r['merchant_name']}" for r in burst),
-        },
-        {"label": "Burst window", "value": f"{span_min:.0f} min"},
-    ]
     thresholds = [
         {
-            "label": "Probe count",
+            "label": "Small online charges",
             "actual": str(len(burst)),
-            "bound": f">= {_CT_MIN_COUNT} within {_CT_WINDOW_MIN:.0f}-min gaps",
-            "breached": True,
+            "bound": f"{_CT_MIN_COUNT} or more",
         },
         {
-            "label": "Charge size",
-            "actual": f"max ${max(float(r['amount']) for r in burst):.2f}",
-            "bound": f"<= ${_CT_MAX_AMOUNT:.2f} each",
-            "breached": True,
+            "label": "Largest charge",
+            "actual": f"${max(float(r['amount']) for r in burst):.2f}",
+            "bound": f"${_CT_MAX_AMOUNT:.2f} or less",
         },
-    ]
-    evidence = [
         {
-            "label": f"Probe {i + 1}",
-            "value": f"${r['amount']:.2f} CNP - {r['merchant_name']} "
-            f"(risk {r.get('risk_score', '?')})",
-            "entity_ref": r["id"],
-        }
-        for i, r in enumerate(burst)
+            "label": "Longest gap",
+            "actual": _longest_gap(burst),
+            "bound": f"{_CT_WINDOW_MIN:.0f} min or less",
+        },
     ]
     return [
         Decision(
@@ -72,11 +58,10 @@ def _eval_card_testing(
             },
             subject_path_kind="fraud" if last.get("is_fraud") == 1 else "auth",
             trigger_entity_ids=[r["id"] for r in burst],
-            inputs=inputs,
+            inputs=[],
             thresholds=thresholds,
             verdict=rule.get("verdict", "CARD TESTING"),
             decision=rule.get("decision", "FLAG"),
-            evidence=evidence,
             severity=round((peak if peak else 500) / 1000.0, 2),
         )
     ]

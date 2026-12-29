@@ -24,11 +24,11 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { setupLayers } from "./setupLayers";
+import { bindGenericMarkers } from "./generic-markers";
 import { attachWorldBase } from "./worldBase";
 import { resolvePalette } from "../../theme/resolve";
 import type { LoginEvent, Place, Transaction } from "../../types";
 import type maplibregl from "maplibre-gl";
-import { useNavigation } from "../../store/navigation";
 
 // The world layer fetches a file; under test it is a spy that returns a spy, so no
 // fetch happens and the world layer registers no listeners on the mock map.
@@ -87,7 +87,9 @@ function makeMockMap() {
     },
   );
 
+  const canvas = { style: {} };
   const map = {
+    queryRenderedFeatures: vi.fn(() => [] as unknown[]),
     setProjection: vi.fn(),
     setSky: vi.fn(),
     getLayer: vi.fn(() => undefined), // no "background" layer -> skip the void-fix block
@@ -98,7 +100,7 @@ function makeMockMap() {
     getCenter: vi.fn(() => ({ lng: 0, lat: 0 })),
     addSource: vi.fn(),
     addLayer: vi.fn(),
-    getCanvas: vi.fn(() => ({ style: {} })),
+    getCanvas: vi.fn(() => canvas),
     on,
     off,
   } as unknown as maplibregl.Map;
@@ -110,16 +112,13 @@ function makeMockMap() {
     delegated,
     base,
     liveDelegated: () => delegated.length,
-    /** Fire a delegated click on a layer, counting how many handlers run. */
+    /** Press the canvas over one record's halo, counting how many click listeners run. */
     fireClick: (layerId: string, feature: Record<string, unknown>) => {
-      let fired = 0;
-      for (const d of delegated) {
-        if (d.type === "click" && d.layerId === layerId) {
-          fired += 1;
-          d.fn({ features: [{ properties: feature }] });
-        }
-      }
-      return fired;
+      vi.mocked(map.getLayer).mockImplementation(((id: string) => (id === layerId ? { id } : undefined)) as never);
+      vi.mocked(map.queryRenderedFeatures).mockReturnValue([{ layer: { id: layerId }, properties: feature }] as never);
+      const clicks = base.filter((b) => b.type === "click");
+      clicks.forEach((b) => b.fn({ point: { x: 0, y: 0 }, originalEvent: { target: map.getCanvas() } }));
+      return clicks.length;
     },
   };
 }
@@ -127,20 +126,18 @@ function makeMockMap() {
 const tx = (id: string, lng: number, lat: number, fraud = false): Transaction =>
   ({ id, merchant_lng: lng, merchant_lat: lat, is_fraud: fraud ? 1 : 0 }) as Transaction;
 
-function makeDeps(onTransactionClick: (t: Transaction) => void) {
-  const markerHandlersRef = {
-    current: {
-      transactions: [tx("t1", -95, 29, true)],
-      logins: [] as LoginEvent[],
-      places: [] as Place[],
-      onTransactionClick,
-      navigate: useNavigation.getState().navigate,
-    },
+const records = {
+  transactions: [tx("t1", -95, 29, true), tx("t2", 3, 6)],
+  logins: [{ id: "l1" }] as LoginEvent[],
+  places: [{ id: "p1" }] as Place[],
+};
+
+function makeDeps(navigate = vi.fn()) {
+  const markerHandlersRef = { current: { ...records, navigate } };
+  const linesRef = { current: { coloured: [], grey: [] } };
+  return { markerHandlersRef, linesRef } as unknown as Parameters<typeof setupLayers>[1] & {
+    markerHandlersRef: Parameters<typeof bindGenericMarkers>[1];
   };
-  const pathsRef = { current: [] };
-  return { markerHandlersRef, pathsRef } as unknown as Parameters<
-    typeof setupLayers
-  >[1];
 }
 
 const palette = resolvePalette("dark", "neon");
@@ -148,14 +145,14 @@ const palette = resolvePalette("dark", "neon");
 describe("setupLayers listener lifecycle (ERR-048 / H1)", () => {
   it("returns a teardown function", () => {
     const { map } = makeMockMap();
-    const teardown = setupLayers(map, makeDeps(() => {}), palette);
+    const teardown = setupLayers(map, makeDeps(), palette);
     expect(typeof teardown).toBe("function");
   });
 
   it("attaches the world layer once with the map, and teardown detaches it once", () => {
     const m = makeMockMap();
     vi.mocked(attachWorldBase).mockClear();
-    const teardown = setupLayers(m.map, makeDeps(() => {}), palette);
+    const teardown = setupLayers(m.map, makeDeps(), palette);
     expect(attachWorldBase).toHaveBeenCalledTimes(1);
     expect(attachWorldBase).toHaveBeenCalledWith(m.map);
     const detach = vi.mocked(attachWorldBase).mock.results[0]!.value as ReturnType<typeof vi.fn>;
@@ -166,14 +163,14 @@ describe("setupLayers listener lifecycle (ERR-048 / H1)", () => {
 
   it("registers delegated marker listeners on the first run", () => {
     const m = makeMockMap();
-    setupLayers(m.map, makeDeps(() => {}), palette);
-    // 3 marker binds (click+enter+leave = 9)
-    expect(m.liveDelegated()).toBe(9);
+    setupLayers(m.map, makeDeps(), palette);
+    // The pointer over three layers of dots (enter+leave = 6). The presses are lib/globe/globe-press.
+    expect(m.liveDelegated()).toBe(6);
   });
 
   it("teardown removes every delegated listener it registered", () => {
     const m = makeMockMap();
-    const teardown = setupLayers(m.map, makeDeps(() => {}), palette);
+    const teardown = setupLayers(m.map, makeDeps(), palette);
     teardown();
     expect(m.liveDelegated()).toBe(0);
   });
@@ -181,27 +178,33 @@ describe("setupLayers listener lifecycle (ERR-048 / H1)", () => {
   it("does NOT grow delegated listeners across swap cycles when teardown runs between rebuilds", () => {
     const m = makeMockMap();
     // Initial load.
-    let teardown = setupLayers(m.map, makeDeps(() => {}), palette);
+    let teardown = setupLayers(m.map, makeDeps(), palette);
     const afterFirst = m.liveDelegated();
     // Three destructive theme swaps: teardown the prior run, then rebuild
     // (mirrors GlobeMap's swapBasemap -> style.load -> teardown + runSetup).
     for (let i = 0; i < 3; i++) {
       teardown();
-      teardown = setupLayers(m.map, makeDeps(() => {}), palette);
+      teardown = setupLayers(m.map, makeDeps(), palette);
     }
     expect(m.liveDelegated()).toBe(afterFirst);
   });
 
   it("a single marker click fires its handler exactly once after N swaps (the bug)", () => {
     const m = makeMockMap();
-    const onTransactionClick = vi.fn();
-    let teardown = setupLayers(m.map, makeDeps(onTransactionClick), palette);
+    const navigate = vi.fn();
+    // As GlobeMap does it: the layers, then the presses, each torn down before the next run.
+    const run = () => {
+      const deps = makeDeps(navigate);
+      const offs = [setupLayers(m.map, deps, palette), bindGenericMarkers(m.map, deps.markerHandlersRef)];
+      return () => offs.forEach((off) => off());
+    };
+    let teardown = run();
     for (let i = 0; i < 4; i++) {
       teardown();
-      teardown = setupLayers(m.map, makeDeps(onTransactionClick), palette);
+      teardown = run();
     }
     const fired = m.fireClick("ml-auths-halo", { id: "t1" });
     expect(fired).toBe(1);
-    expect(onTransactionClick).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 });

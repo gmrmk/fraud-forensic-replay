@@ -10,6 +10,10 @@ import { TickerBar } from "./TickerBar";
 import { usePlayhead } from "../store/playhead";
 import { buildTickerStream } from "../lib/ticker-stream";
 import type { ScenarioNode } from "../lib/scenarios";
+import { act as press } from "@testing-library/react";
+import { useClockForm } from "../store/clock-form";
+import { DecisionLine } from "./DecisionLine";
+import type { DecisionView } from "../lib/verdicts";
 
 const node: ScenarioNode = {
   kind: "auth",
@@ -62,5 +66,20 @@ describe("TickerBar's time formatter", () => {
     expect(timeOf()).toContain("12:30 PM");
     act(() => usePlayhead.setState({ playhead: MS[3] }));
     expect(timeOf()).toContain("3:45 PM");
+  });
+});
+describe("the strip under the clock's switch", () => {
+  it("writes the event's time and the decision's time in 24 hour form", () => {
+    usePlayhead.setState({ playhead: MS[3], minTime: MS[0], maxTime: MS[3], isPlaying: false });
+    const strip = render(<TickerBar items={ITEMS} />);
+    const line = render(
+      <DecisionLine decisions={[{ id: "d", at: MS[3], word: "PASSED", tone: "queue", note: "n" } as unknown as DecisionView]} index={0} onPress={() => {}} />,
+    );
+    press(() => useClockForm.setState({ h24: true }));
+    expect(strip.getByTestId("ticker-event").textContent).toContain("15:45");
+    expect(strip.getByTestId("ticker-event").textContent).not.toContain("PM");
+    expect(line.container.textContent).toContain("Tue, May 26 at 15:45");
+    expect(line.container.textContent).not.toContain("3:45 PM");
+    press(() => useClockForm.setState({ h24: false }));
   });
 });

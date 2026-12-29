@@ -1,13 +1,12 @@
 // frontend/investigator/src/components/record-window/RecordWindowOpener.tsx
-// The lens button in the Inspector's header: it opens the selected record's own window (or raises the
-// one already open). It shows for every selected record, marked or not, and for no selected note. The
-// lens is faint while the record has no window open and in the text colour while it has.
+// The button of your mark in the Inspector's header: it opens the selected record's own window (or raises
+// the one already open). It shows for every selected record, marked or not, and for no selected note. It
+// draws a circle, faint while the record has no window open and in the text colour while it has.
 //
 // What this file does not do: a press writes nothing to the marks store, moves no playhead and selects
 // nothing. It opens the window through `openRecordWindow`, the one opener, with the lookup the
 // Inspector can build (the pivot data plus the selected place).
 import { linkFromSelected } from "../notes/record-lookup";
-import { BUTTON_GLYPH_PX, MarkGlyph } from "../marks/glyphs";
 import { tip } from "../ui/Tip";
 import { canonicalKind, sameRecord } from "../../lib/marks/types";
 import { popoutOpened } from "../../lib/window-focus";
@@ -43,7 +42,7 @@ export function RecordWindowOpener() {
       className={CLASS}
       style={{ color: open ? "var(--text)" : "var(--text-faint)" }}
     >
-      <MarkGlyph name="lens" size={BUTTON_GLYPH_PX} />
+      <span aria-hidden="true" data-glyph="circle" className="h-3 w-3 rounded-full border-2 border-current" />
     </button>
   );
 }

@@ -1,16 +1,15 @@
 // frontend/investigator/src/components/timeline/rows/TrackHeader.tsx
 // The rows' header: the fold button, which reads the
-// grouping's heading and the count of named rows ("SQUAD · 30"), and, while one row is alone, a
+// grouping's heading ("SQUAD"), and, while one row is alone, a
 // control that clears it. The clear control stays on screen however the rows are folded, so a solo
-// is never on without a control that ends it. The grouping control (GroupBy) mounts here, last,
-// so it stays on screen when the rows are folded; it reads its own data from the stores.
+// is never on without a control that ends it.
 import { BAR_FOCUS_RING } from "../../../lib/bar-metrics";
 import { cutName, nameChars, rowsCountName } from "../../../lib/row-ticks";
 import { rowsFoldWords } from "../../../lib/tooltip-words/rows";
+import { rowsFoldSmallWords } from "../../../lib/tooltip-words/rows-small";
 import { soloClearName, soloClearWords } from "../../../lib/tooltip-words/solo";
 import { tip } from "../../ui/Tip";
 import { FoldMark } from "../FoldMark";
-import { GroupBy } from "./GroupBy";
 
 /** The most characters of a soloed row's name the header shows. The whole name is in its words. */
 const CLEAR_CHARS = nameChars(110, 8);
@@ -36,15 +35,11 @@ export function TrackHeader({ heading, named, open, onToggle, listId, soloName, 
         aria-controls={listId}
         aria-label={rowsCountName(heading, named)}
         onClick={onToggle}
-        {...tip(rowsFoldWords(heading, named))}
+        {...tip(open ? rowsFoldWords(heading, named) : rowsFoldSmallWords(heading, named, soloName))}
         className={`flex h-6 min-w-0 items-center whitespace-nowrap uppercase text-text ${BAR_FOCUS_RING}`}
       >
         <FoldMark open={open} />
-        <span className="min-w-0 truncate">{heading}</span>
-        <span aria-hidden="true" className="shrink-0 whitespace-pre">
-          {heading ? " · " : ""}
-          {named}
-        </span>
+        <span className="min-w-0 truncate">{heading || named}</span>
       </button>
       {soloName !== null ? (
         <button
@@ -64,7 +59,6 @@ export function TrackHeader({ heading, named, open, onToggle, listId, soloName, 
           </span>
         </button>
       ) : null}
-      <GroupBy />
     </div>
   );
 }

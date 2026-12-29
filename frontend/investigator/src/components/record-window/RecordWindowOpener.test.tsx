@@ -5,7 +5,6 @@ import { RECORD, SCENARIO } from "../notes/test-support";
 import { resetNotesTransport, startNotesTransport } from "../../lib/notes-io/session";
 import type { MarksBacking } from "../../lib/notes-io/transport";
 import { takeInitialFocus } from "../../lib/window-focus";
-import { BUTTON_GLYPH_PX } from "../marks/glyphs";
 import { OPENER } from "../../lib/tooltip-words/record-window";
 import { useMarksStore } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
@@ -35,19 +34,17 @@ beforeEach(async () => {
 });
 
 describe("RecordWindowOpener", () => {
-  it("shows for a selected record, named Open your mark, with its tooltip and one hidden lens", () => {
+  it("shows for a selected record, named Open your mark, with its tooltip and one hidden circle", () => {
     useSelection.setState({ selected: { kind: "entity", entity: RECORD } });
     render(<RecordWindowOpener />);
     const button = screen.getByRole("button", { name: OPENER.name });
     expect(button.getAttribute("data-tip")).toBe(OPENER.tip);
-    const svgs = button.querySelectorAll("svg");
-    expect(svgs).toHaveLength(1);
-    expect(svgs[0].getAttribute("aria-hidden")).toBe("true");
-    expect(svgs[0].getAttribute("data-glyph")).toBe("lens");
-    expect(svgs[0].getAttribute("width")).toBe(String(BUTTON_GLYPH_PX));
+    expect(button.children).toHaveLength(1);
+    const circle = button.querySelector('[data-glyph="circle"]')!;
+    expect(circle.getAttribute("aria-hidden")).toBe("true");
+    expect(circle).toHaveClass("rounded-full", "border-current");
     expect(button.className).toContain("h-[18px]");
     expect(button.className).toContain("w-[18px]");
-    expect(button.className).not.toMatch(/rounded/);
   });
 
   it("shows nothing when nothing is selected, and nothing for a selected note", () => {

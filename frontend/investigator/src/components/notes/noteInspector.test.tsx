@@ -1,6 +1,6 @@
 /**
  * The Inspector's renderer for a selected note: the entity rows of design section 7, read-only,
- * with the button "Edit the note." Everything it draws is checked again, since an entity's
+ * with the button "Edit note" Everything it draws is checked again, since an entity's
  * fields are an unknown record.
  */
 import { describe, it, expect, beforeEach } from "vitest";
@@ -10,7 +10,7 @@ import { InspectorSection } from "../inspector/InspectorSection";
 import { noteToEntity } from "../../lib/notes/entity";
 import { usePivotStore } from "../../store/pivot";
 import { useNotesStore } from "../../store/notes";
-import { when } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import { bodyOf, doc, makeNote, para, text } from "../../lib/notes/test-fixtures";
 
 const note = makeNote({
@@ -35,9 +35,9 @@ describe("noteInspector", () => {
     }
     expect(screen.getByText("Question")).toBeTruthy();
     // D6: this note is linked (its stored decision is "fail"), so it shows no PASS or FAIL of its own.
-    expect(screen.queryByText("PASS or FAIL")).toBeNull();
-    expect(screen.queryByText("FAIL")).toBeNull();
-    expect(screen.getByText(when(note.time))).toBeTruthy();
+    expect(screen.queryByText("Pass or fail")).toBeNull();
+    expect(screen.queryByText("Fail")).toBeNull();
+    expect(screen.getByText(moment(note.time))).toBeTruthy();
     expect(screen.getByText("stop: rec-1")).toBeTruthy();
     expect(container.querySelector("strong")?.textContent).toBe("Seen at the ");
     expect(container.querySelector("ul li")?.textContent).toBe("item");
@@ -46,14 +46,14 @@ describe("noteInspector", () => {
   it("D6: a note with no record keeps its PASS or FAIL row, and a linked note with a PASS shows none", () => {
     const free = noteToEntity(makeNote({ decision: "fail", link: null }), () => null);
     const first = render(<>{noteInspectorBody(free)}</>);
-    expect(screen.getByText("PASS or FAIL")).toBeTruthy();
-    expect(screen.getByText("FAIL")).toBeTruthy();
+    expect(screen.getByText("Pass or fail")).toBeTruthy();
+    expect(screen.getByText("Fail")).toBeTruthy();
     expect(screen.queryByText("Linked record")).toBeNull();
     first.unmount();
     const linkedPass = noteToEntity(makeNote({ decision: "pass", link: { kind: "stop", id: "rec-1" } }), () => null);
     render(<>{noteInspectorBody(linkedPass)}</>);
-    expect(screen.queryByText("PASS or FAIL")).toBeNull();
-    expect(screen.queryByText("PASS")).toBeNull();
+    expect(screen.queryByText("Pass or fail")).toBeNull();
+    expect(screen.queryByText("Pass")).toBeNull();
     expect(screen.getByText("Linked record")).toBeTruthy();
   });
 
@@ -64,7 +64,7 @@ describe("noteInspector", () => {
 
   it("the button Edit the note. opens the note's window", () => {
     render(<>{noteInspectorBody(entity)}</>);
-    fireEvent.click(screen.getByRole("button", { name: "Edit the note." }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
     const w = usePivotStore.getState().windows;
     expect(w).toHaveLength(1);
     expect(w[0].kind === "note" && w[0].noteId).toBe(note.id);
@@ -110,11 +110,11 @@ describe("noteInspector", () => {
     const first = makeNote({ id: "note-eeeeeeeeeeeeeeeeeeeeeeeeeeeeee02", decision: "none", link: null });
     useNotesStore.setState({ notes: [first], scenario: first.scenario });
     render(<>{noteInspectorBody(noteToEntity(first, () => null))}</>);
-    expect(screen.queryByText("FAIL")).toBeNull();
+    expect(screen.queryByText("Fail")).toBeNull();
     act(() => {
       useNotesStore.setState({ notes: [{ ...first, decision: "fail" }] });
     });
-    expect(screen.getByText("FAIL")).toBeTruthy();
+    expect(screen.getByText("Fail")).toBeTruthy();
   });
 
   it("a note no longer in the store draws from the copy held in the selection, with the button off", () => {
@@ -126,7 +126,7 @@ describe("noteInspector", () => {
     });
     expect(container.querySelector("p")?.textContent).toBe("Kept in the selection.");
     expect(screen.getByText("Question")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Edit the note." }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Edit note" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   // Ship list entry 30: a note's rows start with the library icon of their field, and the Note heading
@@ -138,7 +138,7 @@ describe("noteInspector", () => {
     useNotesStore.setState({ notes: [free], scenario: free.scenario });
     const first = render(<>{noteInspectorBody(noteToEntity(free, () => null))}</>);
     expect(iconOf("Category")).toContain("lucide-shapes");
-    expect(iconOf("PASS or FAIL")).toContain("lucide-scale");
+    expect(iconOf("Pass or fail")).toContain("lucide-scale");
     expect(iconOf("Time")).toContain("lucide-clock");
     const heading = screen.getByText("Note");
     expect(heading.querySelector("svg")).toBeNull();

@@ -1,35 +1,30 @@
 /**
- * TimelineShell - the neutral, mode-agnostic timeline frame (TimelineShell split,
- * item P). It owns the chrome every mode shares: the outer Panel (carrying
- * data-eyes="TIMELINE-ROOT"), the readout+transport top row, the day-density
- * band (click-to-jump-playhead), the scrub track (owns useTimelineScrub), the
- * base line, the filled progress bar, the day ticks, the off-window chevrons,
+ * TimelineShell - the neutral, mode-agnostic timeline frame. It owns the chrome
+ * every mode shares: the outer Panel (carrying data-eyes="TIMELINE-ROOT"), the top
+ * row (the fold button with the time left under it, the readout, the row that is
+ * alone, the transport), the scrub track (owns useTimelineScrub), the base line, the filled progress bar, the day ticks, the off-window chevrons,
  * the playhead handle (z-5, paints OVER the overlay), and the bottom axis labels.
  *
  * Each mode plugs in its own data overlay via the render-prop `children`, which
  * receives the shell's projector (ms<->%). Case mode supplies CaseTimelineLayer
- * (event dots + story layers). The
- * projector is also published on TimelineProjectorContext so deep children read
- * it without prop-drilling.
+ * (event dots + story layers).
  *
- * Pure-move note (Phase 1): the JSX here is lifted verbatim from Timeline.tsx -
- * the DOM order inside the track is preserved EXACTLY (overlay -> base line ->
- * fill -> day ticks -> chevrons -> handle) so the case render stays pixel-identical.
+ * The order inside the track is the draw order: overlay, base line, fill, day ticks,
+ * chevrons, handle, so the frame's own marks paint over the mode's.
  *
  * The shell takes slots, every one optional and every one written to the
- * DOM only when given, so a mode that passes none draws the DOM it always drew (pinned by
- * TimelineShell.test.tsx on its case consumers): `nameColumn` (the open bar's
+ * DOM only when given: `nameColumn` (the open bar's
  * 148 px column; the inset the zoom gesture measures from), `overview`, `axisOnTop`, `corner`,
  * `rail`, `handle`, and `fold`. `fold` is the Timeline's own fold: folded, the bar is one line (the
- * fold button, the clock, the row that is alone with a control that clears it, the slider over the
+ * fold button, the readout, the row that is alone with a control that clears it, the slider over the
  * whole case with the strip inside it, and the transport). The fold button sits at one place in
  * the tree in both states, so it is one DOM node across a fold and an open and keeps the focus.
  * The shell reads no size and no solo: the caller decides which size to draw and passes the rest.
  *
- * `fold.more`: folded with it, the bar is a grid of the Timeline's line and the
- * sections' small versions, one line each; folded without it, the
+ * `fold.more`: folded with it, the slider has a line of its own under the top row, with the hours
+ * under it, and then come the sections' small versions, one line each; folded without it, the
  * bar is the one line, so one more fold is the caller leaving `more` out. The top row is the same
- * element in all three states and only its class and style change, so the fold button is one DOM
+ * element in all three states, so the fold button is one DOM
  * node across open, a line for each section, one line and open again, and keeps the focus.
  * `above`: the Timeline's depth, a control on the rail and, open, a line for
  * each kind of event between the rail and the track.
@@ -43,21 +38,19 @@ import { Panel } from "../ui";
 import { tip } from "../ui/Tip";
 import { usePlayhead } from "../../store/playhead";
 import { useClockForm } from "../../store/clock-form";
+import { useMoment } from "../../hooks/useMoment";
 import { makeProjector, type TimelineProjector } from "../../lib/timeline-projector";
 import type { LanesSlot } from "../../lib/timeline-lanes";
 import { BAR_FOCUS_RING, GUTTER, HEAD_RAIL } from "../../lib/bar-metrics";
-import { STACK_GAP_PX, STACK_NAME_PX } from "../../lib/bar-metrics-stack";
-import { BAR_PART, caseStripWords, soloClearName, soloClearWords } from "../../lib/tooltip-words/bar";
-import { when, when24 } from "../../lib/time-words";
-import { TimelineProjectorContext } from "./TimelineProjectorContext";
+import { STACK_NAME_PX } from "../../lib/bar-metrics-stack";
+import { BAR_PART, soloClearName, soloClearWords, wholeCaseWords } from "../../lib/tooltip-words/bar";
 import { MarksLayer } from "./MarksLayer";
 import { BarFold } from "./head/BarFold";
-import { HeadClock } from "./head/HeadClock";
 import type { DayCell } from "../../lib/timeline-story";
 
-/** A day-density band cell - `timeline-story.ts`'s DayCell plus an optional
- *  explicit jump target. When jumpMs is omitted the shell jumps via the
- *  projector (msAt of the cell's left edge), preserving case behavior. */
+/** A day of the chart - `timeline-story.ts`'s DayCell plus an optional
+ *  explicit jump target. When jumpMs is omitted the jump is to the cell's
+ *  left edge. */
 export type DayDensityCell = DayCell & { jumpMs?: number };
 
 /** What the rail slot is given: the lanes' slot, and a way to give the track the focus, so the
@@ -70,16 +63,18 @@ export interface RailSlot extends LanesSlot {
 export interface BarFoldSlot {
   folded: boolean;
   onToggle: () => void;
-  /** The app's word for one node ("event"), in the singular, for the clock's and the strip's words. */
+  /** The app's word for one node ("event"), in the singular, for the strip's words. */
   noun: string;
-  /** The whole case, drawn small. It is the content of the slider on the one line. */
+  /** Drawn under the fold button in every state (the time left). */
+  under?: ReactNode;
+  /** The whole case, drawn small. It is the content of the folded bar's slider. */
   strip: ReactNode;
   /** The row that is alone, when one is. The one line carries its name and a control that clears it
    *  The open bar's rows carry their own. */
   solo?: { name: string; onClear: () => void };
   /** The folded sections' small versions, one line each, drawn under the Timeline's line.
    *  Given the slot of the folded bar, whose projector is the whole case,
-   *  so the strips share the slider's scale. Folded with `more`, the bar is a grid of the Timeline's
+   *  so the strips share the slider's scale. Folded with `more`, the bar is the Timeline's
    *  line and these lines; folded without it, the bar is the one line. The shell reads no size: the
    *  caller gives `more` for the first fold and leaves it out for the one more fold. */
   more?: (slot: LanesSlot) => ReactNode;
@@ -107,12 +102,10 @@ function SoloClear({ name, onClear }: { name: string; onClear: () => void }) {
 }
 
 interface Props {
-  /** Top-left readout (the case's T-Nd delta pill). */
+  /** The figures beside the fold button. */
   readout?: ReactNode;
   /** Top-right transport. Defaults to the full case transport. */
   transport?: ReactNode;
-  /** Day-density band cells. Omit to hide the band. */
-  dayDensity?: DayDensityCell[];
   /** Which domain the scrub track maps against. "window" (zoom-aware) is the case;
    *  "bounds" is the whole span (a folded bar). Also gates wheel-zoom (window only). */
   scrubDomain?: "window" | "bounds";
@@ -130,10 +123,10 @@ interface Props {
   /** Lanes drawn under the track, inside the same wheel-zoom wrapper. Given the projector and a
    *  mouse-down handler that seeks and scrubs as the track does. Absent: no lanes. */
   lanes?: (slot: LanesSlot) => ReactNode;
-  /** The open bar's name column is drawn: the band, the track and the hours start after GUTTER, and
+  /** The open bar's name column is drawn: the overview, the track and the hours start after GUTTER, and
    *  the zoom gesture measures the plot alone. Absent: no column, as today. */
   nameColumn?: boolean;
-  /** Drawn in place of the day band (the case strip, on the open bar). */
+  /** Drawn over the track of the open bar (the chart by day). */
   overview?: ReactNode;
   /** The hours sit above the lanes (between the track and the lanes) instead of under them. */
   axisOnTop?: boolean;
@@ -145,7 +138,7 @@ interface Props {
   /** Drawn in the track in place of the handle dot and the off-window arrows (the head's line), given
    *  the shell's projector. */
   handle?: (project: TimelineProjector) => ReactNode;
-  /** The Timeline's own fold. Folded, the bar is one line: the fold button, the clock, the row that
+  /** The Timeline's own fold. Folded, the bar is one line: the fold button, the readout, the row that
    *  is alone and its clear control, the strip as the slider over the whole case, and the transport. */
   fold?: BarFoldSlot;
   /** The Timeline's own depth (a line for each kind of event). `control` stands on the rail,
@@ -180,7 +173,6 @@ const RailOutlet = memo(function RailOutlet({ rail, slot }: { rail: (slot: RailS
 export function TimelineShell({
   readout,
   transport,
-  dayDensity,
   scrubDomain = "window",
   ariaLabel = "Playhead position",
   formatValueText,
@@ -202,9 +194,8 @@ export function TimelineShell({
   const windowMax = usePlayhead((s) => s.windowMax);
   const minTime = usePlayhead((s) => s.minTime);
   const maxTime = usePlayhead((s) => s.maxTime);
-  const setPlayhead = usePlayhead((s) => s.setPlayhead);
-  const pause = usePlayhead((s) => s.pause);
   const h24 = useClockForm((s) => s.h24);
+  const clock = useMoment();
   // The id the fold button's aria-controls names: the body (the track and the lanes), which exists
   // only while the bar is open. Written to the DOM only when the bar has a fold.
   const bodyId = useId();
@@ -226,8 +217,8 @@ export function TimelineShell({
   const span = domainMax - domainMin;
   const progress = span > 0 ? (playhead - domainMin) / span : 0;
 
-  // ONE projector against the active domain, handed to the overlay (render-prop
-  // + context) so a layer never re-derives (ts - min) / span.
+  // ONE projector against the active domain, handed to the overlay by the render-prop
+  // so a layer never re-derives (ts - min) / span.
   const project = useMemo(
     () => makeProjector(domainMin, domainMax),
     [domainMin, domainMax],
@@ -271,18 +262,18 @@ export function TimelineShell({
   const focusTrack = useCallback(() => trackRef.current?.focus({ preventScroll: true }), [trackRef]);
   const railSlot = useMemo<RailSlot>(() => ({ project, onPlotMouseDown, focusTrack }), [project, onPlotMouseDown, focusTrack]);
 
-  // On the one line, the slider names what its strip counts and the span it covers, in the clock's
+  // Folded, the slider names what its strip counts and the span it covers, in the clock's
   // form. The slider carries the words, so the keyboard reaches them as the pointer does.
   const stripWords =
     fold && folded
-      ? caseStripWords(fold.noun, (h24 ? when24 : when)(minTime), (h24 ? when24 : when)(maxTime))
+      ? wholeCaseWords(fold.noun, clock(minTime), clock(maxTime))
       : null;
 
   // Granularity-adaptive axis: the faint grid marks sit at the SAME positions as
   // the labels, so the grid and labels can never disagree at any zoom.
   const labels = useMemo(
-    () => axisTicks(domainMin, domainMax),
-    [domainMin, domainMax],
+    () => axisTicks(domainMin, domainMax, !h24),
+    [domainMin, domainMax, h24],
   );
   const dayTicks = useMemo(
     () => (span > 0 ? labels.map((l) => (l.ms - domainMin) / span) : []),
@@ -311,101 +302,57 @@ export function TimelineShell({
     </div>
   );
 
+  // Folded, the slider is the picture of the whole case.
+  const slider =
+    fold && folded ? (
+      <div
+        ref={trackRef}
+        onMouseDown={onTrackMouseDown}
+        onKeyDown={onTrackKeyDown}
+        tabIndex={0}
+        className={`relative min-w-0 flex-1 cursor-pointer select-none rounded-sm ${BAR_FOCUS_RING}`}
+        role="slider"
+        aria-label={ariaLabel}
+        aria-valuemin={domainMin}
+        aria-valuemax={domainMax}
+        aria-valuenow={playhead}
+        aria-valuetext={span > 0 ? formatValueText?.(playhead) : undefined}
+        aria-keyshortcuts={keyShortcuts}
+        {...(stripWords ? tip(stripWords) : {})}
+      >
+        {fold.strip}
+      </div>
+    ) : null;
+
   return (
     <Panel material="glass" data-eyes="TIMELINE-ROOT" className="mb-3 z-10 rounded-none px-3 pt-2 pb-2">
-      {/* Top row: readout (left) + controls (right). With a fold, the fold button leads the row in
-          both states and keeps its place in the tree, so it is one DOM node across a fold and an
-          open and keeps the focus. Folded, the row is the whole bar: the button, the clock, the row
-          that is alone, the slider over the whole case, and the transport. */}
-      <div
-        {...(stacked ? { "data-bar-stack": "" } : {})}
-        className={stacked ? "grid items-center" : folded ? "flex items-center gap-4" : "flex items-center justify-between mb-2"}
-        style={stacked ? { gridTemplateColumns: `${STACK_NAME_PX}px minmax(0, 1fr) ${STACK_GAP_PX}px auto` } : undefined}
-      >
+      <div data-bar-head {...(stacked ? { "data-bar-stack": "" } : {})} className="flex flex-wrap items-center">
         {fold ? (
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex shrink-0 flex-col">
             <BarFold folded={folded} small view={stacked ? "stack" : "line"} part={BAR_PART} controls={bodyId} onToggle={fold.onToggle} />
-            {folded ? (
-              <>
-                <HeadClock maxTime={maxTime} noun={fold.noun} />
-                {fold.solo ? <SoloClear name={fold.solo.name} onClear={fold.solo.onClear} /> : null}
-              </>
-            ) : (
-              readout
-            )}
-          </div>
-        ) : (
-          readout
-        )}
-        {fold && folded ? (
-          <div
-            ref={trackRef}
-            onMouseDown={onTrackMouseDown}
-            onKeyDown={onTrackKeyDown}
-            tabIndex={0}
-            className={`relative min-w-0 flex-1 cursor-pointer select-none rounded-sm ${BAR_FOCUS_RING}`}
-            role="slider"
-            aria-label={ariaLabel}
-            aria-valuemin={domainMin}
-            aria-valuemax={domainMax}
-            aria-valuenow={playhead}
-            aria-valuetext={span > 0 ? formatValueText?.(playhead) : undefined}
-            aria-keyshortcuts={keyShortcuts}
-            {...(stripWords ? tip(stripWords) : {})}
-          >
-            {fold.strip}
+            {fold.under}
           </div>
         ) : null}
-        {/* The stack's third column, the gap before the transport: a column of its own, so that the
-            slider and the small versions' plots end together. */}
-        {stacked ? <span aria-hidden="true" data-stack-gap /> : null}
-        {transport ?? <TimelineControls />}
-        {/* The sections' lines run under the Timeline's line, across its first two columns, so a
-            strip starts and ends where the slider does. The wrapper has no padding and no height of
-            its own: a section with nothing to draw draws nothing. */}
-        {stacked && fold?.more ? (
-          <div data-stack-lines style={{ gridColumn: "1 / span 2" }}>
-            <LanesOutlet lanes={fold.more} slot={slot} />
-          </div>
-        ) : null}
+        {readout}
+        {folded && fold?.solo ? <SoloClear name={fold.solo.name} onClear={fold.solo.onClear} /> : null}
+        {stacked ? null : slider}
+        <div className="ml-auto">{transport ?? <TimelineControls showClock />}</div>
       </div>
+      {stacked ? (
+        <div style={{ marginLeft: STACK_NAME_PX }}>
+          {slider}
+          {axis}
+        </div>
+      ) : null}
+      {stacked && fold?.more ? (
+        <div data-stack-lines>
+          <LanesOutlet lanes={fold.more} slot={slot} />
+        </div>
+      ) : null}
 
-      {/* Day-summary density band (Sift's day-navigation pattern): one cell
-          per day, brightness by event count, red when a severe event landed
-          that day - the anomalous day lights up against the quiet month.
-          Click jumps the playhead to that day. */}
       {!folded && overview ? (
         <div style={nameDrawn ? { marginLeft: GUTTER } : undefined}>{overview}</div>
       ) : null}
-      {!folded && !overview && dayDensity && dayDensity.length > 1 && (
-        <div className="relative h-[5px] mb-1" aria-hidden="true" style={nameDrawn ? { marginLeft: GUTTER } : undefined}>
-          {dayDensity.map((c, i) => {
-            const max = Math.max(...dayDensity.map((x) => x.count), 1);
-            const alpha = c.count === 0 ? 0.04 : 0.12 + (c.count / max) * 0.55;
-            return (
-              <button
-                type="button"
-                key={i}
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  pause();
-                  setPlayhead(c.jumpMs ?? project.msAt(c.leftPct / 100));
-                }}
-                className="absolute top-0 h-full cursor-pointer border-none p-0"
-                style={{
-                  left: `${c.leftPct}%`,
-                  width: `calc(${c.widthPct}% - 1px)`,
-                  background: c.severe
-                    ? `rgb(var(--alarm-mark-rgb) / ${Math.max(alpha, 0.55)})`
-                    : `rgb(var(--r1-mark-rgb) / ${alpha.toFixed(3)})`,
-                }}
-                title={`${c.count} event${c.count === 1 ? "" : "s"}`}
-              />
-            );
-          })}
-        </div>
-      )}
 
       {/* Track and lanes: one wrapper holds the wheel listener. With no slot it has no class and no
           style; with a name column it is the positioned box the corner stands in; with a fold it
@@ -456,18 +403,17 @@ export function TimelineShell({
         >
           {/* The mode's data overlay mounts FIRST so the base line, fill, ticks,
               chevrons, and handle below paint OVER it (z-index ordering contract). */}
-          <TimelineProjectorContext.Provider value={project}>
-            {children(project)}
-          </TimelineProjectorContext.Provider>
+          {children(project)}
           <MarksLayer project={project} />
 
           {/* Base line - centered, anchors the playhead handle. */}
           <div className="absolute top-1/2 left-0 right-0 h-px bg-panel-border" />
           {/* Filled portion up to handle. zIndex 5: the playhead is the strip's
               unifying cursor - it must paint OVER ticks (z1), lanes (z2), the
-              transfer filament (z2), and dots (z3), never duck under them. */}
+              transfer filament (z2), and dots (z3), never duck under them. It takes no press: its one pixel would
+              otherwise eat a press on the middle of a dot or a stop's circle. */}
           <div
-            className="absolute top-1/2 left-0 h-px bg-accent-dim"
+            className="pointer-events-none absolute top-1/2 left-0 h-px bg-accent-dim"
             style={{ width: `${progress * 100}%`, zIndex: 5 }}
           />
           {/* Day ticks - centered for temporal anchoring across lanes. */}

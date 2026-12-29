@@ -13,13 +13,13 @@ vi.mock("../lib/build-flags", () => ({
 }));
 
 const LIST = [
-  { id: "card-fraud", label: "Card · Houston→Lagos" },
-  { id: "card-fraud-concordia", label: "Card · Concordia-generated" },
+  { id: "card-fraud", label: "Card, Houston to Lagos" },
+  { id: "card-fraud-concordia", label: "Card, Concordia-generated" },
 ];
 const HOME = { lat: 20.0, lng: -40.0, zoom: 2 };
 const ACTIVE = {
   id: "card-fraud",
-  label: "Card · Houston→Lagos",
+  label: "Card, Houston to Lagos",
   db: "data/replay.db",
   home: HOME,
 };
@@ -66,17 +66,30 @@ describe("ScenarioSwitcher", () => {
   it("shows the active scenario label after load", async () => {
     stubFetch();
     render(<ScenarioSwitcher reload={vi.fn()} />);
-    expect(await screen.findByText("Card · Houston→Lagos")).toBeTruthy();
+    expect(await screen.findByText("Card, Houston to Lagos")).toBeTruthy();
   });
 
   it("opens the list on click and marks the active row", async () => {
     stubFetch();
     render(<ScenarioSwitcher reload={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: /scenario/i }));
-    const activeRow = await screen.findByRole("option", { name: /Houston→Lagos/ });
+    const activeRow = await screen.findByRole("option", { name: /Houston to Lagos/ });
     expect(activeRow.getAttribute("aria-selected")).toBe("true");
     const otherRow = screen.getByRole("option", { name: /Concordia-generated/ });
     expect(otherRow.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("lists each story by its name alone and marks the open one by its fill", async () => {
+    stubFetch();
+    render(<ScenarioSwitcher reload={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /scenario/i }));
+    const [open, other] = await screen.findAllByRole("option");
+    expect(open.textContent).toBe("Card, Houston to Lagos");
+    expect(other.textContent).toBe("Card, Concordia-generated");
+    expect(open.querySelector(".rounded-full")).toBeNull();
+    expect(open.className).not.toMatch(/border/);
+    expect(open.className).toContain("bg-accent/15");
+    expect(other.className).not.toContain("bg-accent/15");
   });
 
   it("selecting another scenario POSTs and reloads", async () => {
@@ -115,7 +128,7 @@ describe("ScenarioSwitcher", () => {
     const reload = vi.fn();
     render(<ScenarioSwitcher reload={reload} />);
     fireEvent.click(await screen.findByRole("button", { name: /scenario/i }));
-    fireEvent.click(await screen.findByRole("option", { name: /Houston→Lagos/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Houston to Lagos/ }));
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(reload).not.toHaveBeenCalled();
     const selectCalls = fetchMock.mock.calls.filter(
@@ -128,7 +141,7 @@ describe("ScenarioSwitcher", () => {
     stubFetch();
     const onActive = vi.fn();
     render(<ScenarioSwitcher reload={vi.fn()} onActive={onActive} />);
-    await screen.findByText("Card · Houston→Lagos");
+    await screen.findByText("Card, Houston to Lagos");
     await waitFor(() =>
       expect(onActive).toHaveBeenCalledWith(
         expect.objectContaining({ id: "card-fraud", home: HOME }),
@@ -141,7 +154,8 @@ describe("ScenarioSwitcher", () => {
     const onError = vi.fn();
     const onActive = vi.fn();
     render(<ScenarioSwitcher reload={vi.fn()} onActive={onActive} onError={onError} />);
-    expect(await screen.findByText(/backend down/)).toBeTruthy();
+    expect(await screen.findByText("Scenario did not load.")).toBeTruthy();
+    expect(screen.queryByText(/backend down/)).toBeNull();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onActive).not.toHaveBeenCalled();
   });
@@ -150,7 +164,7 @@ describe("ScenarioSwitcher", () => {
     stubFetch();
     const onError = vi.fn();
     render(<ScenarioSwitcher reload={vi.fn()} onError={onError} />);
-    await screen.findByText("Card · Houston→Lagos");
+    await screen.findByText("Card, Houston to Lagos");
     expect(onError).not.toHaveBeenCalled();
   });
 
@@ -160,7 +174,8 @@ describe("ScenarioSwitcher", () => {
     render(<ScenarioSwitcher reload={reload} />);
     fireEvent.click(await screen.findByRole("button", { name: /scenario/i }));
     fireEvent.click(await screen.findByRole("option", { name: /Concordia-generated/ }));
-    expect(await screen.findByText(/unknown scenario/)).toBeTruthy();
+    expect(await screen.findByText("Scenario did not open.")).toBeTruthy();
+    expect(screen.queryByText(/unknown scenario/)).toBeNull();
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -229,6 +244,7 @@ describe("ScenarioSwitcher", () => {
   });
 
   it("renders the load error when the initial fetches fail", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -238,7 +254,9 @@ describe("ScenarioSwitcher", () => {
       }),
     );
     render(<ScenarioSwitcher reload={vi.fn()} />);
-    expect(await screen.findByText(/HTTP 500/)).toBeTruthy();
+    expect(await screen.findByText("Scenario did not load.")).toBeTruthy();
+    expect(screen.queryByText(/HTTP|500/)).toBeNull();
+    expect(log.mock.calls.flat().join(" ")).toContain("500");
   });
 
   // The case data loads on mount from whatever the backend has active. When the boot guard has to
@@ -260,7 +278,7 @@ describe("ScenarioSwitcher", () => {
     localStorage.setItem("ffr.scenario", "card-fraud");
     const reload = vi.fn();
     render(<ScenarioSwitcher reload={reload} />);
-    await screen.findByText(/Houston→Lagos/);
+    await screen.findByText(/Houston to Lagos/);
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -270,17 +288,19 @@ describe("ScenarioSwitcher", () => {
   it("cuts the scenario line with an ellipsis, keeps the arrow, and keeps the whole line in its tooltip", async () => {
     stubFetch();
     render(<ScenarioSwitcher reload={vi.fn()} />);
-    const label = await screen.findByText("Card · Houston→Lagos");
+    const label = await screen.findByText("Card, Houston to Lagos");
     const button = label.closest("button")!;
     const cut = label.parentElement!;
     expect(cut.className).toContain("truncate");
     expect(cut.className).toContain("min-w-0");
     // the label and its two neighbours are all inside the one cut cell; the arrow is not
-    expect(cut.textContent).toBe("Scenario ·Card · Houston→Lagos· Synthetic data");
-    expect(button.textContent).toContain("▾");
-    expect(cut.contains(button.querySelector("[class*='rotate'], [class*='transition-transform']"))).toBe(false);
+    expect(cut.textContent).toBe("Scenario: Card, Houston to Lagos, Synthetic data");
+    expect(screen.getByText("Scenario:", { exact: false, selector: ".sr-only" })).toBeTruthy(); // said, not shown
+    const arrow = button.querySelector("svg.lucide-chevron-down");
+    expect(arrow).not.toBeNull();
+    expect(cut.contains(arrow)).toBe(false);
     expect(button.style.maxWidth).toBe("100%");
-    expect(button.getAttribute("data-tip")).toBe("Scenario\nCard · Houston→Lagos · Synthetic data");
+    expect(button.getAttribute("data-tip")).toBe("Scenario\nCard, Houston to Lagos, Synthetic data");
     // the accessible name still holds every word of the line
     expect(button.textContent).toContain("Scenario");
     expect(button.textContent).toContain("Synthetic data");

@@ -314,3 +314,12 @@ describe("SpeedMenu - onSelect callback (flyout integration)", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the speed menu's face", () => {
+  it("sets its options in the body face", () => {
+    const { container } = render(<SpeedMenu />);
+    const options = container.querySelectorAll('[role="radio"]');
+    expect(options.length).toBeGreaterThan(0);
+    for (const option of options) expect(option.className).not.toContain("font-mono");
+  });
+});

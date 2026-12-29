@@ -19,7 +19,6 @@ export interface RowTick {
   /** Field lines that explain a ring on the node: the field and its value, no adjective. */
   facts: string[];
   t: number;
-  session: string | null;
   challengeVar: "r3" | "alarm" | null;
   newDevice: boolean;
   blocked: boolean;
@@ -53,7 +52,6 @@ export function rowTicks(events: readonly CaseStepEvent[]): RowTick[] {
       secondary: ent.displayMetadata.secondaryLabel ?? "",
       facts,
       t: e.t,
-      session: (ent.fields as { session_id?: string }).session_id ?? null,
       challengeVar,
       newDevice,
       blocked,
@@ -62,12 +60,36 @@ export function rowTicks(events: readonly CaseStepEvent[]): RowTick[] {
   return out;
 }
 
-/** The rest of the open bar, in px: the top row, the day band, the track, the lane, the dates and
- *  the padding. Kept here as the
- *  one place the list's height reads it. The head's rail adds to it, less the 8 px of margin the
- *  top row gives up. */
-const OTHER_CONTENT_PX = 176;
-const TOP_ROW_MARGIN_PX = 8;
+/** What stands in the open bar besides the rows' own list. */
+export interface Standing {
+  /** The window is higher than 800 px: the sheet lays the bar out low under that. */
+  tall: boolean;
+  /** The chart by day is drawn. */
+  chart: boolean;
+  /** The row of circles over the chart. */
+  circles: boolean;
+  /** How many magnitude lanes there are, and how many of them are folded. */
+  lanes: number;
+  foldedLanes: number;
+}
+
+// Each part in px as the browser draws it, its margins counted with it. A head that wraps in a narrow window is
+// taller than it is counted here.
+const PANEL_PADDING = 16;
+const TOP_ROW_MARGIN = 8;
+const TRACK = 32;
+const ROWS_HEADER = 26;
+const LANE = 53;
+const FOLDED_LANE = 29;
+const CIRCLES = 22;
+const HOURS = 21;
+
+export function standingPx({ tall, chart, circles, lanes, foldedLanes }: Standing): number {
+  const head = (tall ? 46 : 28) + TOP_ROW_MARGIN;
+  const days = chart ? (tall ? 36 : 24) + 6 : 0;
+  const lanePx = (lanes - foldedLanes) * LANE + foldedLanes * FOLDED_LANE;
+  return PANEL_PADDING + head + days + (circles ? CIRCLES : 0) + HEAD_RAIL + TRACK + ROWS_HEADER + lanePx + HOURS;
+}
 
 export interface ListHeightInput {
   innerHeight: number;
@@ -75,19 +97,21 @@ export interface ListHeightInput {
   named: number;
   /** How many rest rows stand under it. They count against the share. */
   rest: number;
-  /** The px that the open depth lines take. The list gives that room back; 0 gives the same list. */
-  depthPx: number;
+  /** The px of all that stands in the bar beside the list: `standingPx`, and the open depth lines. */
+  besidePx: number;
 }
 
 /**
  * The rows' list height in px: the larger of three rows and a half and what the window's share
- * leaves after the other content, the rest rows and the depth lines, in whole rows plus half a
- * row so that a list that goes on visibly goes on. A list whose rows all fit takes its rows.
+ * leaves after what stands round it, the rest rows (and the line over them) and the depth, in whole
+ * rows plus half a row so that a list that goes on visibly goes on. A list whose rows all fit takes its rows.
  */
-export function rowListHeight({ innerHeight, named, rest, depthPx }: ListHeightInput): number {
-  const chrome = OTHER_CONTENT_PX + (HEAD_RAIL - TOP_ROW_MARGIN_PX) + depthPx;
-  const whole = Math.max(Math.floor(LIST_FLOOR_ROWS), Math.floor((innerHeight * OPEN_BAR_SHARE - chrome - rest * ROW) / ROW));
-  return named > whole ? whole * ROW + Math.round(ROW / 2) : named * ROW;
+export function rowListHeight({ innerHeight, named, rest, besidePx }: ListHeightInput): number {
+  const half = Math.round(ROW / 2);
+  const under = rest > 0 ? rest * ROW + 1 : 0;
+  const room = innerHeight * OPEN_BAR_SHARE - besidePx - under - half;
+  const whole = Math.max(Math.floor(LIST_FLOOR_ROWS), Math.floor(room / ROW));
+  return named > whole ? whole * ROW + half : named * ROW;
 }
 
 /** How many characters of a name fit a cell `widthPx` wide at the measured advance of the face. */
@@ -153,7 +177,7 @@ export function figureLines(tracks: readonly Track[], open: ReadonlySet<string>)
     y += ROW;
     if (!open.has(track.key)) continue;
     for (const line of track.lines) {
-      if (line.bars.length > 0) lines.push({ key: lineStopKey(track.key, line.key), name: `${track.name} · ${line.name}`, bars: line.bars, top: y, h: ROW });
+      if (line.bars.length > 0) lines.push({ key: lineStopKey(track.key, line.key), name: `${track.name}, ${line.name}`, bars: line.bars, top: y, h: ROW });
       y += ROW;
     }
   }

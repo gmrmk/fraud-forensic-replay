@@ -25,8 +25,11 @@ interface Props {
 export function BalanceOdometer({ value, rate = 1 }: Props) {
   const digits = odometerDigits(value);
   const duration = rollDurationMs(rate);
+  // The wheels in front of the amount's first digit take no room: $58.20 and not $0,058.20.
+  const lead = Math.max(0, 4 - String(Math.trunc(value)).length);
 
   return (
+    <>
     <div
       className="flex items-start tnum font-bold text-ink select-none"
       aria-hidden="true"
@@ -35,9 +38,9 @@ export function BalanceOdometer({ value, rate = 1 }: Props) {
       <span>$</span>
       {digits.map((d, i) => (
         <span key={i} className="flex items-start">
-          {i === 1 && <span>,</span>}
+          {i === 1 && lead === 0 && <span>,</span>}
           {i === 4 && <span>.</span>}
-          <span className="inline-block overflow-hidden align-top" style={{ width: "0.62em", height: 48 }}>
+          <span className="inline-block overflow-hidden align-top" style={{ width: i < lead ? 0 : "0.62em", height: 48 }}>
             <div
               data-wheel
               className="flex flex-col will-change-transform"
@@ -53,7 +56,8 @@ export function BalanceOdometer({ value, rate = 1 }: Props) {
           </span>
         </span>
       ))}
-      <span className="sr-only">${formatMoney(value)}</span>
     </div>
+    <span className="sr-only">${formatMoney(value)}</span>
+    </>
   );
 }

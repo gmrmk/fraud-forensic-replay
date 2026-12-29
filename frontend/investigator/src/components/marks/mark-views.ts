@@ -51,6 +51,17 @@ export function kindLabelOf(kind: string, nodes: readonly ScenarioNode[]): strin
   return nodes.find((n) => n.kind === canonical)?.label ?? canonical;
 }
 
+/** The views without the records a circle stands for, on each surface by its own set; one drawn on neither is dropped. */
+export function withoutCircled(views: readonly MarkView[], circled: { globe: ReadonlySet<string>; timeline: ReadonlySet<string> }): MarkView[] {
+  return views
+    .map((v) => ({
+      ...v,
+      globe: circled.globe.has(v.key) ? ("none" as const) : v.globe,
+      timeline: circled.timeline.has(v.key) ? ("none" as const) : v.timeline,
+    }))
+    .filter((v) => v.globe !== "none" || v.timeline !== "none");
+}
+
 /**
  * The views to draw, in the input's order (the model's `yourMarks` order). One `drawState` call for
  * each mark; a view whose Timeline and globe levels are both "none" is dropped.

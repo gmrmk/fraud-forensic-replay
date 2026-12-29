@@ -1,14 +1,13 @@
 /**
- * Lifted-3D welded fraud-arc as a maplibre CustomLayerInterface.
+ * The data's paths as a maplibre CustomLayerInterface: lines that lie flat on the globe.
  *
- * PATH B (the one that renders): the geodesic polyline (from /api/arcs) is drawn
+ * PATH B (the one that renders): the great-circle polyline (lib/geo) is drawn
  * as a thin **triangle-strip ribbon** expanded in screen space on the GPU. Each
  * vertex is projected by MapLibre's OWN injected globe shader via
- * `projectTileWithElevation(mercatorXY01, elevationMeters)` - the same prelude
+ * `projectTileWithElevation(mercatorXY01, 0)` - the same prelude
  * path MapLibre's internal shaders use - so the ribbon:
  *   - WELDS to the sphere under full rotate/tilt (prelude owns the globe camera);
- *   - LIFTS by `liftHeights()` meters ONLY when `path.loft` is set (default false ->
- *     drapes FLAT on the surface); the arch machinery is retained for opt-in / org-config reuse;
+ *   - LIES FLAT on the surface: a raised arc would imply a route that is not in the data;
  *   - CLIPS at the limb for free (`projectTileWithElevation` → `interpolateProjection`
  *     overwrites gl_Position.z with `globeComputeClippingZ·w`, far-side culled in
  *     clip space). NOT `projectTileFor3D`, which preserves Z and does NOT clip.
@@ -46,9 +45,9 @@
  */
 import { MercatorCoordinate } from "maplibre-gl";
 import type { CustomLayerInterface, Map as MlMap } from "maplibre-gl";
-import { liftHeights } from "../lib/arc-geometry";
 import type { Path } from "../store/paths";
 import { usePlayhead } from "../store/playhead";
+import { hexToRgb01 } from "../theme/to-rgb";
 
 /** Single ribbon alpha for all Paths (toggle-only loudness - no hero split). */
 const PATH_CORE_ALPHA = 0.9;
@@ -70,15 +69,17 @@ export function pathBlend(theme: string | null): { additive: boolean; baseAlpha:
     : { additive: true, baseAlpha: BASE_ALPHA, tipMix: 1, widthScale: 1 };
 }
 
+/** A line outside the open Matches or the picked path, in both themes: mixed plainly, because light added to
+ *  light turns many weak lines into a bright one, and thin and even along its length, with no bright end. */
+const UNLIT_BLEND = { additive: false, baseAlpha: 0, tipMix: 0, widthScale: 0.7 };
+const NO_TAPER = 1e4; // a trail this long does not fade over a whole line (v_t runs from 0 to 1)
+
 const VERT_SRC = (prelude: string, define: string): string => `#version 300 es
 ${prelude}
 ${define}
 in vec2  a_merc;       // this point's web-mercator XY in [0..1]
-in float a_elev;       // this point's lift in meters
 in vec2  a_mercPrev;   // previous point (for central-difference tangent)
-in float a_elevPrev;
 in vec2  a_mercNext;    // next point
-in float a_elevNext;
 in float a_side;       // -1.0 / +1.0 ribbon edge
 in float a_t;          // 0..1 along the arc (Houston=0, Lagos=1)
 
@@ -86,19 +87,15 @@ uniform vec2  u_viewport;     // [drawingBufferWidth, drawingBufferHeight] (devi
 uniform float u_halfWidthPx;  // max half ribbon width in device px (at the tip)
 uniform float u_frac;         // this path's draw-on frontier in a_t units
 uniform float u_trailLen;     // trail persistence (a_t units); guarded > 0
-uniform float u_lift;         // 1 = lift by a_elev (fraud hero arc); 0 = flat drape
 
 out float v_cross;            // -1..1 across the ribbon
 out float v_t;                // 0..1 along the arc
 out float v_depth;            // NDC depth, for the limb discard in the fragment
 
 void main() {
-    // Per-kind lift: u_lift=1 (fraud hero) arcs the ribbon over the horizon via
-    // projectTileWithElevation (welds + lifts + horizon-clips); u_lift=0
-    // (auth/login) zeroes the elevation so the line drapes FLAT on the globe.
-    vec4 clipHere = projectTileWithElevation(a_merc, a_elev * u_lift);
-    vec4 clipPrev = projectTileWithElevation(a_mercPrev, a_elevPrev * u_lift);
-    vec4 clipNext = projectTileWithElevation(a_mercNext, a_elevNext * u_lift);
+    vec4 clipHere = projectTileWithElevation(a_merc, 0.0);
+    vec4 clipPrev = projectTileWithElevation(a_mercPrev, 0.0);
+    vec4 clipNext = projectTileWithElevation(a_mercNext, 0.0);
 
     v_cross = a_side;
     v_t = a_t;
@@ -113,7 +110,9 @@ void main() {
     bool okPrev = clipPrev.w > 1e-4;
     bool okNext = clipNext.w > 1e-4;
     vec2 d;
-    if (okPrev && okNext && length((ndcNext - ndcPrev) * u_viewport) > 1e-4) {
+    if (okPrev && a_t >= u_frac - 1e-4 && length((ndcHere - ndcPrev) * u_viewport) > 1e-4) {
+        d = (ndcHere - ndcPrev) * u_viewport;             // the drawn line ends here: what follows must not bend it
+    } else if (okPrev && okNext && length((ndcNext - ndcPrev) * u_viewport) > 1e-4) {
         d = (ndcNext - ndcPrev) * u_viewport;             // central difference
     } else if (okNext && length((ndcNext - ndcHere) * u_viewport) > 1e-4) {
         d = (ndcNext - ndcHere) * u_viewport;             // forward one-sided
@@ -178,7 +177,7 @@ void main() {
 }`;
 
 /** Floats per vertex in the interleaved buffer (see attribute layout below). */
-const FLOATS_PER_VERTEX = 11;
+const FLOATS_PER_VERTEX = 8;
 const STRIDE = FLOATS_PER_VERTEX * 4; // bytes
 
 function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
@@ -201,33 +200,29 @@ interface ArcMesh {
   color: [number, number, number];
 }
 
-/** Build the interleaved [a_merc, a_elev, a_mercPrev, a_elevPrev, a_mercNext,
- *  a_elevNext, a_side, a_t] vertex array for one arc (2 verts per point). */
+/** Build the interleaved [a_merc, a_mercPrev, a_mercNext, a_side, a_t] vertex array for one arc
+ *  (2 verts per point). */
 function buildArcVertices(arc: Path): Float32Array {
   const n = arc.points.length;
   const merc = arc.points.map(([lng, lat]) => {
     const m = MercatorCoordinate.fromLngLat({ lng, lat });
     return [m.x, m.y] as [number, number];
   });
-  const lifts = liftHeights(arc.points);
   const data = new Float32Array(n * 2 * FLOATS_PER_VERTEX);
   let o = 0;
   for (let i = 0; i < n; i++) {
     const prev = Math.max(0, i - 1);
     const next = Math.min(n - 1, i + 1);
-    // pyproj npts divides the geodesic into equal segments, so index-fraction
+    // lib/geo divides a leg into equal segments, so index-fraction
     // is the normalized arc-length (Houston=0 -> Lagos=1). Used as v_t for the glow-trail.
     const t = n <= 1 ? 0 : i / (n - 1);
     for (const side of [-1, 1]) {
       data[o++] = merc[i][0];
       data[o++] = merc[i][1];
-      data[o++] = lifts[i];
       data[o++] = merc[prev][0];
       data[o++] = merc[prev][1];
-      data[o++] = lifts[prev];
       data[o++] = merc[next][0];
       data[o++] = merc[next][1];
-      data[o++] = lifts[next];
       data[o++] = side;
       data[o++] = t;
     }
@@ -239,11 +234,14 @@ function buildArcVertices(arc: Path): Float32Array {
  * Build the arc custom layer.
  * @param getPaths    returns the current baked Paths (read each frame).
  * @param getDrawFrac returns 0..1 draw-on fraction for a given Path.
+ * @param unlit       the one grey of the lines outside the open set; without it each line has its own colour.
  */
 export function createArcLayer(
   getPaths: () => Path[],
   getDrawFrac: (path: Path) => number,
+  unlit?: string,
 ): CustomLayerInterface {
+  const grey = unlit === undefined ? null : hexToRgb01(unlit);
   let mapRef: MlMap | null = null;
   let program: WebGLProgram | null = null;
   let builtVariant: string | null = null;
@@ -269,7 +267,7 @@ export function createArcLayer(
       throw new Error("arc-3d program link failed: " + log);
     }
     program = prog;
-    for (const a of ["a_merc", "a_elev", "a_mercPrev", "a_elevPrev", "a_mercNext", "a_elevNext", "a_side", "a_t"]) {
+    for (const a of ["a_merc", "a_mercPrev", "a_mercNext", "a_side", "a_t"]) {
       attrib[a] = gl.getAttribLocation(prog, a);
     }
     for (const u of [
@@ -283,7 +281,6 @@ export function createArcLayer(
       "u_frac",
       "u_trailLen",
       "u_tipWidth",
-      "u_lift",
       "u_baseAlpha",
       "u_tipMix",
       "u_coreAlpha",
@@ -312,8 +309,7 @@ export function createArcLayer(
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       gl.bufferData(gl.ARRAY_BUFFER, buildArcVertices(arc), gl.STATIC_DRAW);
-      // a_merc(2)@0 a_elev(1)@8 a_mercPrev(2)@12 a_elevPrev(1)@20
-      // a_mercNext(2)@24 a_elevNext(1)@32 a_side(1)@36 a_t(1)@40
+      // a_merc(2)@0 a_mercPrev(2)@8 a_mercNext(2)@16 a_side(1)@24 a_t(1)@28
       const set = (name: string, size: number, offset: number) => {
         const loc = attrib[name];
         if (loc < 0) return;
@@ -321,20 +317,17 @@ export function createArcLayer(
         gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE, offset);
       };
       set("a_merc", 2, 0);
-      set("a_elev", 1, 8);
-      set("a_mercPrev", 2, 12);
-      set("a_elevPrev", 1, 20);
-      set("a_mercNext", 2, 24);
-      set("a_elevNext", 1, 32);
-      set("a_side", 1, 36);
-      set("a_t", 1, 40);
+      set("a_mercPrev", 2, 8);
+      set("a_mercNext", 2, 16);
+      set("a_side", 1, 24);
+      set("a_t", 1, 28);
       gl.bindVertexArray(null);
       meshes.push({ vao, vbo, pointCount: arc.points.length, color: arc.color });
     }
   }
 
   return {
-    id: "arc-3d",
+    id: grey ? "arc-3d-unlit" : "arc-3d",
     type: "custom",
     renderingMode: "3d",
 
@@ -387,15 +380,18 @@ export function createArcLayer(
       gl.uniformMatrix4fv(uniform["u_projection_fallback_matrix"], false, pd.fallbackMatrix as Float32List);
 
       gl.uniform2f(uniform["u_viewport"], gl.drawingBufferWidth, gl.drawingBufferHeight);
-      const blend = pathBlend(document.documentElement.getAttribute("data-theme"));
+      const blend = grey ? UNLIT_BLEND : pathBlend(document.documentElement.getAttribute("data-theme"));
       gl.uniform1f(uniform["u_halfWidthPx"], HALF_WIDTH_PX * blend.widthScale);
-      gl.uniform1f(uniform["u_trailLen"], TRAIL_LEN);
+      gl.uniform1f(uniform["u_trailLen"], grey ? NO_TAPER : TRAIL_LEN);
       gl.uniform1f(uniform["u_tipWidth"], TIP_WIDTH);
       gl.uniform1f(uniform["u_baseAlpha"], blend.baseAlpha);
       gl.uniform1f(uniform["u_tipMix"], blend.tipMix);
 
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, blend.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); // neon over dark, normal over light
+      // The grey keeps the canvas solid under it: where the canvas is thinner the page shows through, and the
+      // light page turned the grey nearly white.
+      if (grey) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      else gl.blendFunc(gl.SRC_ALPHA, blend.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); // neon over dark, normal over light
       // The far side is culled by the clip-Z that projectTileWithElevation writes;
       // don't write our clip-Z into MapLibre's depth buffer (restore after).
       gl.depthMask(false);
@@ -408,16 +404,10 @@ export function createArcLayer(
         anyDrawn = true;
         const pointsToDraw = Math.max(2, Math.ceil(mesh.pointCount * drawFrac));
         const vertexCount = Math.min(mesh.pointCount, pointsToDraw) * 2;
-        gl.uniform3f(uniform["u_color"], mesh.color[0], mesh.color[1], mesh.color[2]);
+        const color = grey ?? mesh.color;
+        gl.uniform3f(uniform["u_color"], color[0], color[1], color[2]);
         gl.uniform1f(uniform["u_coreAlpha"], PATH_CORE_ALPHA);
         gl.uniform1f(uniform["u_frac"], drawFrac); // frontier in v_t units -> hot tip here
-        // Per-path render config (2026-06-03): u_lift is driven by path.loft, which
-        // DEFAULTS to false -> the ribbon drapes FLAT on the surface. A lofted arc
-        // implies a route that isn't real and can bias an investigation, so drape is
-        // the honest default; loft is opt-in (path.loft=true) and the full arch
-        // machinery (a_elev / liftHeights / projectTileWithElevation) is kept on hand
-        // for reuse. This flag is the seam a future org-level render config / dash drives.
-        gl.uniform1f(uniform["u_lift"], paths[mi].loft ? 1.0 : 0.0);
         gl.bindVertexArray(mesh.vao);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, vertexCount);
       }

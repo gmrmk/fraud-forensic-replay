@@ -73,7 +73,7 @@ describe("DetailWindow: a story's own kind follows the theme and the colour mode
     useTheme.setState({ theme: "light", color: "neon" });
     showGlance(keyEvent);
     expect(lineOf()).toBe("#8e4aff");
-    expect(titleOf()).toBe("#6508ff");
+    expect(titleOf()).toBe("#7521ff");
     act(() => useTheme.setState({ theme: "light", color: "monochrome" }));
     expect(lineOf()).toBe("#434343");
     expect(titleOf()).toBe("#434343");
@@ -83,7 +83,7 @@ describe("DetailWindow: a story's own kind follows the theme and the colour mode
     useTheme.setState({ theme: "light", color: "neon" });
     showPopout(keyEvent);
     expect(lineOf()).toBe("#8e4aff");
-    expect(titleOf()).toBe("#6508ff");
+    expect(titleOf()).toBe("#7521ff");
     act(() => useTheme.setState({ theme: "light", color: "monochrome" }));
     expect(lineOf()).toBe("#434343");
     expect(titleOf()).toBe("#434343");

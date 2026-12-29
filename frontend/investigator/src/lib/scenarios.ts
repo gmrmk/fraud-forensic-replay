@@ -54,6 +54,10 @@ export interface ScenarioNode {
   primary?: string;
   /** Field key for a row's second line (e.g. amount, outcome). */
   secondary?: string;
+  /** Field that holds a row's country, for the countries of a path. */
+  country?: string;
+  /** Field that holds a row's city, for the name of a stop in a path. */
+  city?: string;
   /** Field keys that open the Matches window when clicked. */
   pivotable?: string[];
   /** True when this kind's events draw a globe Path (e.g. a seat's console sign-ins). */
@@ -255,13 +259,15 @@ export interface ActiveScenario extends ScenarioSummary {
   fields?: Record<string, ScenarioFieldWords>;
   /** The lanes the pack declares beyond those its nodes' own magnitudes give. */
   lanes?: ScenarioLane[];
+  /** The words for who holds a matched value, as declared; `matchNounsOf` checks them. */
+  matches?: unknown;
 }
 
 
 /** Extract the field keys referenced by a manifest template string.
  * Used by ManifestFieldsSection to understand which fields a node's
  * primary/secondary templates reference.
- * Example: "${amount} · ${merchant_name}" -> ["amount", "merchant_name"] */
+ * Example: "${amount} at ${merchant_name}" -> ["amount", "merchant_name"] */
 export function parseTemplateFields(template: string | undefined | null): readonly string[] {
   if (!template) return [];
   const fields: string[] = [];
@@ -304,11 +310,12 @@ export async function fetchActiveScenario(): Promise<ActiveScenario> {
     // focal is present for a single-customer pack, absent for population; keep
     // the distinction (null vs a value) so the case-boot can bound accordingly.
     focal: manifest.focal ?? null,
-    // The root keys of the timeline's rows and lanes: passed on as declared, undefined when the
-    // pack declares none, so that a pack with none keeps today's bar.
+    // The root keys of the timeline's rows and lanes and of the matches' words: passed on as declared,
+    // undefined when the pack declares none, so that a pack with none keeps today's bar.
     rows: manifest.rows,
     fields: manifest.fields,
     lanes: manifest.lanes,
+    matches: manifest.matches,
   };
 }
 

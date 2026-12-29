@@ -1,6 +1,7 @@
 // frontend/investigator/src/lib/paths.test.ts
 import { describe, it, expect } from "vitest";
-import { buildPath, buildPaths, hexToRgb01 } from "./paths";
+import { buildPath, buildPaths, hexToRgb01, linesOf } from "./paths";
+import { dataPaths } from "./data-paths";
 import type { Entity } from "./entity";
 
 function ev(id: string, ts: number, lat: number, lng: number, kind = "fraud"): Entity {
@@ -58,13 +59,25 @@ describe("buildPath", () => {
     const p = buildPath(chain, "fraud")!;
     expect(p.color[0]).toBeCloseTo(1, 2);
   });
-  it("defaults loft=false (drape on the surface - investigation-safe; a lofted arc implies a route that isn't real)", () => {
-    const p = buildPath(chain, "fraud")!;
-    expect(p.loft).toBe(false);
+});
+
+// While Matches or a path is open the story's lines are grey, and the picked path is drawn in ink by the layer
+// of the investigator's own paths, so its coloured line must not lie under it.
+describe("linesOf", () => {
+  const line = (id: string) => ({ ...buildPath(chain, "fraud")!, id });
+  const all = [line("data:usage:u1"), line("data:usage:u2")];
+  const idsOf = (l: ReturnType<typeof linesOf>) => [l.coloured.map((p) => p.id), l.grey.map((p) => p.id)];
+
+  it("colours every line while nothing is open, as the same array", () => {
+    expect(linesOf(all, false, null).coloured).toBe(all);
+    expect(linesOf(all, false, null).grey).toEqual([]);
   });
-  it("opts into loft via render config (the arc machinery kept on hand for reuse / future org config)", () => {
-    const p = buildPath(chain, "fraud", { loft: true })!;
-    expect(p.loft).toBe(true);
+  it("greys every line while Matches is open", () => {
+    expect(idsOf(linesOf(all, true, null))).toEqual([[], ["data:usage:u1", "data:usage:u2"]]);
+  });
+  it("leaves the picked path out of both", () => {
+    expect(idsOf(linesOf(all, true, "data:usage:u2"))).toEqual([[], ["data:usage:u1"]]);
+    expect(idsOf(linesOf(all, true, "path-0"))).toEqual([[], ["data:usage:u1", "data:usage:u2"]]);
   });
 });
 
@@ -98,5 +111,26 @@ describe("territory flag", () => {
     const legs = chain.slice(0, 5);
     expect(buildPaths(legs, "fraud", undefined, {})[0].territory).toBe(true);
     expect(buildPaths(legs, "hop", undefined, { hex: "#00e5ff", territory: false })[0].territory).toBe(false);
+  });
+});
+
+describe("a path's id", () => {
+  const byWho = [
+    { ...ev("a1", 10, HOU.lat, HOU.lng), fields: { who: "seat:a" } },
+    { ...ev("a2", 20, LAG.lat, LAG.lng), fields: { who: "seat:a" } },
+    { ...ev("b1", 30, LAG.lat, LAG.lng), fields: { who: "seat:b" } },
+    { ...ev("b2", 40, HOU.lat, HOU.lng), fields: { who: "seat:b" } },
+  ];
+
+  it("names the kind, and the value the path was grouped by", () => {
+    expect(buildPath(chain, "fraud")!.id).toBe("data:fraud:");
+    expect(buildPaths(chain, "fraud", undefined)[0].id).toBe("data:fraud:");
+    expect(buildPaths(byWho, "fraud", "who").map((p) => p.id)).toEqual(["data:fraud:seat:a", "data:fraud:seat:b"]);
+  });
+
+  it("is the id the list's row of the same path has", () => {
+    const node = { kind: "fraud", label: "Fraud", palette: "#ffffff", source: "sql", pathBy: "who" };
+    const rows = dataPaths({ fraud: byWho }, ["fraud"], [node], "s").map((p) => p.id);
+    expect(buildPaths(byWho, "fraud", "who").map((p) => p.id).sort()).toEqual(rows.sort());
   });
 });

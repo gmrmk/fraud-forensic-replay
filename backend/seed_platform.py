@@ -38,7 +38,6 @@ the files).
 
 from __future__ import annotations
 
-import json
 import logging
 import random
 import string
@@ -48,7 +47,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from db import PROJECT_ROOT, init_db
+from db import PROJECT_ROOT
+from seed_packs import iso, numbered, write_pack
 
 Row = dict[str, Any]
 
@@ -56,6 +56,7 @@ DATA_DIR = PROJECT_ROOT / "data" / "platform-access"
 DB_PATH = PROJECT_ROOT / "data" / "platform-access.db"
 KINDS = ("org", "console_signin", "key_event", "usage", "decision")
 SEED = 20260608
+_TIES = ("org_id", "credential_id", "seat_id")  # order of rows at one instant
 
 FIRST_DAY = date(2026, 6, 1)  # a Monday: one ordinary week before the incident
 INCIDENT_DAY = date(2026, 6, 8)  # a Monday
@@ -167,10 +168,6 @@ WAITING_AT = datetime.combine(DECISION_DAY, time(15, 24), tzinfo=UTC)
 log = logging.getLogger("seed_platform")
 
 
-def _iso(at: datetime) -> str:
-    return at.astimezone(UTC).isoformat()
-
-
 def _clock(ts: str, day: bool = True) -> str:
     """'Mon Jun 8, 8:02 AM CDT' (or '8:05 AM CDT'): a pack timestamp on the Houston clock."""
     at = datetime.fromisoformat(ts).astimezone(HOUSTON)
@@ -279,7 +276,7 @@ class _Pack:
             "org_id": org["org_id"],
             "org_name": org["org_name"],
             "seat_id": seat["seat_id"],
-            "timestamp": _iso(at),
+            "timestamp": iso(at),
             "session_id": self.session(),
             "device_id": device,
             "ip_address": ip,
@@ -299,7 +296,7 @@ class _Pack:
             "org_id": org["org_id"],
             "org_name": org["org_name"],
             "credential_id": credential_id,
-            "timestamp": _iso(hour),
+            "timestamp": iso(hour),
             "requests": max(1, input_tokens // self.rng.randint(1400, 2600)),
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
@@ -324,7 +321,7 @@ def _key_created(org: Row, signin: Row, at: datetime, credential_id: str) -> Row
         "credential_id": credential_id,
         "event": "created",
         "actor": "seat",
-        "timestamp": _iso(at),
+        "timestamp": iso(at),
         **{f: signin[f] for f in _SESSION_FIELDS},
         "lat": signin["lat"],
         "lng": signin["lng"],
@@ -340,7 +337,7 @@ def _key_revoked(org: Row, seat_id: str, at: datetime, credential_id: str) -> Ro
         "credential_id": credential_id,
         "event": "revoked",
         "actor": "platform",
-        "timestamp": _iso(at),
+        "timestamp": iso(at),
         **{f: None for f in _SESSION_FIELDS},
         "lat": org["lat"],
         "lng": org["lng"],
@@ -372,29 +369,18 @@ def _week_median(usage: list[Row], org_id: str, before: datetime) -> float:
     return median(values)
 
 
-def _numbered(prefix: str, rows: list[Row], width: int = 4, ts: str = "timestamp") -> list[Row]:
-    """Rows in time order (ties by organisation, then credential or seat), each given an id in
-    that order, id first. Every timestamp carries the one UTC offset, so the string order is the
-    time order."""
-    rows = sorted(
-        rows,
-        key=lambda r: (r[ts], r["org_id"], str(r.get("credential_id") or r.get("seat_id") or "")),
-    )
-    return [{"id": f"{prefix}-{i:0{width}d}", **r} for i, r in enumerate(rows, start=1)]
-
-
 def _decision(
     org: Row, status: str, outcome: str, at: datetime, note: str, event_ids: list[str]
 ) -> Row:
     return {
         "org_id": org["org_id"],
         "event_ids": event_ids,
-        "target_label": f"{org['org_name']} · {org['city']}, {org['country']}",
+        "target_label": f"{org['org_name']}, {org['city']}, {org['country']}",
         "status": status,
         "outcome": outcome,
         "note": note,
         "decided_by": ACTOR,
-        "decided_at": _iso(at),
+        "decided_at": iso(at),
         "lat": org["lat"],
         "lng": org["lng"],
     }
@@ -423,7 +409,7 @@ def _decisions(rows: dict[str, list[Row]], orgs: list[Row]) -> list[Row]:
         )
         note = (
             f"Console takeover. New device {s['device_id']} on {s['ip_asn'].split()[0]} "
-            f"({ATTACK_CITY} hosting) signed in to {key['seat_id']} at {_clock(s['timestamp'])}; "
+            f"({ATTACK_CITY} hosting) logged in to {key['seat_id']} at {_clock(s['timestamp'])}; "
             f"API key {key['credential_id']} created at {_clock(key['timestamp'], day=False)}. "
             f"From {_clock(burn[0]['timestamp'])} the key spent ${total:,.2f} in {len(burn)} hours "
             f"on {burn[0]['ip_asn'].split()[0]} ({BURST_CITY}), up to {peak:.0f} times the "
@@ -594,7 +580,7 @@ def generate() -> dict[str, list[Row]]:
                     "org_id": org["org_id"],
                     "org_name": org["org_name"],
                     "credential_id": minted,
-                    "timestamp": _iso(BURST_FIRST + timedelta(hours=h)),
+                    "timestamp": iso(BURST_FIRST + timedelta(hours=h)),
                     "requests": max(1, input_tokens // rng.randint(1800, 2400)),
                     "input_tokens": input_tokens,
                     "output_tokens": output_tokens,
@@ -623,26 +609,17 @@ def generate() -> dict[str, list[Row]]:
             }
             for o in sorted(orgs, key=lambda o: o["org_id"])
         ],
-        "console_signin": _numbered("si", signins),
-        "key_event": _numbered("ke", keys),
-        "usage": _numbered("us", usage, width=5),
+        "console_signin": numbered("si", signins, ties=_TIES),
+        "key_event": numbered("ke", keys, ties=_TIES),
+        "usage": numbered("us", usage, width=5, ties=_TIES),
     }
     rows["decision"] = _decisions(rows, orgs)
     return rows
 
 
 def write(data_dir: Path = DATA_DIR, db_path: Path = DB_PATH) -> list[Path]:
-    """Write one JSON file per kind and the empty pack DB. Rerunning replaces them."""
-    data = generate()
-    data_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for kind in KINDS:
-        path = data_dir / f"{kind}.json"
-        path.write_text(json.dumps(data[kind], indent=1) + "\n", encoding="utf-8", newline="\n")
-        paths.append(path)
-    db_path.unlink(missing_ok=True)
-    init_db(db_path)
-    return [*paths, db_path]
+    """Write one JSON file per kind and the empty pack database. Rerunning replaces them."""
+    return write_pack(generate(), data_dir, db_path)
 
 
 def main() -> None:

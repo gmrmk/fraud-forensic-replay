@@ -1,12 +1,12 @@
 // frontend/investigator/src/components/timeline/KindLines.tsx
 // The Timeline's own depth: a
-// control on the rail, over the name column, that reads the whole case ("Total Events: 417"), and,
+// control on the rail, over the name column, that reads "Events", and,
 // once it is open, a line for each kind of event between the rail and the track. A line has the
 // kind's label (the manifest's, printed as it is), its count as text, and a copy of each of its
 // events inside the window. The copies are the track's nodes drawn again (`RowDot` with `mirror`):
 // out of the Tab order and out of the screen reader's list, so every event keeps one button, on the
 // track. The lines take the set the track draws, so a row that is alone narrows them with it, and so
-// do the Layers switches: while they hide events the control reads "Total Events: shown / all".
+// do the Layers switches: while they hide events the control's name says "Total Events: shown / all".
 //
 // Nothing here reads the playhead: the head's line through the block is `HeadSled`, the one part
 // that follows it, so a tick redraws no line and no copy.
@@ -16,10 +16,9 @@ import type { BucketGrid } from "../../lib/head-edge";
 import type { KindLine } from "../../lib/kind-lines";
 import type { RowTick } from "../../lib/row-ticks";
 import type { LanesSlot } from "../../lib/timeline-lanes";
-import type { TimeForm } from "../../lib/time-words";
 import { kindLineWords, kindsFoldName, kindsFoldWords, kindsGroupName, totalLabel } from "../../lib/tooltip-words/kinds";
-import { useClockForm } from "../../store/clock-form";
-import { useSessionFilter } from "../../store/session-filter";
+import { useTimeForm } from "../../hooks/useMoment";
+import { useLitKeys } from "../../store/lit";
 import { tip } from "../ui/Tip";
 import { FoldMark } from "./FoldMark";
 import { HeadSled } from "./head/HeadSled";
@@ -30,7 +29,7 @@ export interface KindsFoldProps {
   noun: string;
   /** The events the lines hold: the whole case, or the row that is alone. */
   count: number;
-  /** Every event of the track before the Layers switches; the control prints `count / all` when they differ. */
+  /** Every event of the track before the Layers switches; the control's name says `count / all` when they differ. */
   all?: number;
   open: boolean;
   onToggle: () => void;
@@ -42,7 +41,7 @@ export interface KindsFoldProps {
 }
 
 /** The control on the rail. A plain triangle, since the Timeline draws no small version of the depth
- *  it opens: closed, the lines are not drawn at all. Its name is the visible text, then its state and
+ *  it opens: closed, the lines are not drawn at all. Its name is the count, then its state and
  *  its press. */
 export function KindsFold({ noun, count, all = count, open, onToggle, listId, soloName }: KindsFoldProps) {
   return (
@@ -58,13 +57,13 @@ export function KindsFold({ noun, count, all = count, open, onToggle, listId, so
       style={{ height: "100%" }}
     >
       <FoldMark open={open} />
-      <span className="min-w-0 truncate">{totalLabel(noun, count, all)}</span>
+      <span className="min-w-0 truncate">{totalLabel(noun)}</span>
     </button>
   );
 }
 
 /** What a copy needs to draw and to speak; the rows' dots take the same. */
-type DotKit = Pick<RowDotProps, "paint" | "onPanel" | "kindFor" | "kindLabel" | "onActivate">;
+type DotKit = Pick<RowDotProps, "onPanel" | "kindFor" | "kindLabel" | "onActivate">;
 
 export interface KindLinesProps extends DotKit {
   /** The lines to draw, from `kindLines`. */
@@ -87,9 +86,9 @@ export interface KindLinesProps extends DotKit {
 const NO_COPIES: readonly RowTick[] = [];
 
 /** The lines, each as high as a line of an open row's nodes and in its style. */
-export const KindLines = memo(function KindLines({ lines, ticks, slot, grids, prominence, paint, onPanel, kindFor, kindLabel, onActivate, listId, noun, soloName, hidden = false }: KindLinesProps) {
-  const selectedSessionId = useSessionFilter((s) => s.selectedSessionId);
-  const form: TimeForm = useClockForm((s) => s.h24) ? "24h" : "12h";
+export const KindLines = memo(function KindLines({ lines, ticks, slot, grids, prominence, onPanel, kindFor, kindLabel, onActivate, listId, noun, soloName, hidden = false }: KindLinesProps) {
+  const litKeys = useLitKeys();
+  const form = useTimeForm();
   const { domainMin, domainMax } = slot.project;
   // The copies of each kind, inside the window.
   const byKind = useMemo(() => {
@@ -133,11 +132,10 @@ export const KindLines = memo(function KindLines({ lines, ticks, slot, grids, pr
             left={slot.project.pct(tick.t)}
             prominence={prominence}
             mirror
-            paint={paint}
             onPanel={onPanel}
             kindFor={kindFor}
             kindLabel={kindLabel}
-            selectedSessionId={selectedSessionId}
+            litKeys={litKeys}
             form={form}
             onActivate={onActivate}
           />

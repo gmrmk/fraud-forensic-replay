@@ -4,7 +4,7 @@
  * a plate navigates with the record's own `info.match`; neither is rebuilt here.
  *
  * The label is the manifest's for the kind, else the kind with spaces for underscores (the rule of the
- * Paths menu's kind rows). A fraud transaction draws as a fraud kind, so the kind is made canonical
+ * side Paths' kind rows). A fraud transaction draws as a fraud kind, so the kind is made canonical
  * first: the word the investigator reads for it is the auth kind's, never "fraud".
  *
  * What this file does not do: it holds no state and calls no hook.

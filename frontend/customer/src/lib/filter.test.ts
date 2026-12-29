@@ -20,6 +20,3 @@ it("filters by category", () => {
 it("filters flagged only", () => {
   expect(filterTxns(rows, { flaggedOnly: true }).map(r => r.id)).toEqual(["y"]);
 });
-it("filters by min amount", () => {
-  expect(filterTxns(rows, { minAmount: 50 }).map(r => r.id)).toEqual(["y"]);
-});

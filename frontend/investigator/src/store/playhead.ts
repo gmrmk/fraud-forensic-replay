@@ -15,7 +15,7 @@
  * Zoom model (Phase 1, 2026-06-22):
  *  - `windowMin` / `windowMax` are the VISIBLE time window (the zoom). They
  *    default to the data bounds via `setBounds` and are narrowed by the zoom
- *    transport (`setWindow` / `zoomAt` / `panWindow` / `zoomToFit`).
+ *    transport (`setWindow` and the zoom gestures).
  *  - The window is a VIEW concern only. `playhead` and the rAF driver advance
  *    against `minTime`/`maxTime`, NOT the window - so playback stays
  *    deterministic at every zoom level, and zoom never moves the playhead.
@@ -68,9 +68,8 @@ function clampWindow(
 }
 
 /** The window after zooming around a center timestamp by a factor (<1 zooms in,
- *  >1 out), keeping the center at the same screen fraction, clamped. Pure -
- *  shared by the store's zoomAt (instant) and the buttery rAF ease in
- *  useZoomGestures, so both compute the identical target. */
+ *  >1 out), keeping the center at the same screen fraction, clamped. Pure: the
+ *  target that the eased zoom of useZoomGestures moves toward. */
 export function zoomedWindow(
   s: { windowMin: number; windowMax: number; minTime: number; maxTime: number },
   centerMs: number,
@@ -90,6 +89,19 @@ export interface Opening {
   b?: number;
   window?: [number, number];
 }
+
+/** What a person's move adds (a scrub, a step, a press on a record, back to the start, play): it is
+ *  remembered, and it ends a link's position, which would otherwise take the time back when later
+ *  bounds land. With no span there is nothing to move, and the link's position still lands. */
+const asMove = (s: PlayheadState): Partial<PlayheadState> =>
+  s.maxTime > s.minTime ? { moved: true, opening: null } : {};
+
+/** A person's new window. A link's position still standing takes it over, so that later bounds
+ *  land that window and not the link's (the whole span stays the whole span). */
+const zoomed = (s: PlayheadState, w: { windowMin: number; windowMax: number }): Partial<PlayheadState> => {
+  const whole = w.windowMin === s.minTime && w.windowMax === s.maxTime;
+  return { ...w, opening: s.opening && { ...s.opening, window: whole ? undefined : [w.windowMin, w.windowMax] } };
+};
 
 /** The playhead, marks and window an opening gives inside [min, max]; without one, the end of
  *  the data, no marks and the full span. Pure. */
@@ -128,22 +140,20 @@ export interface PlayheadState {
    *  instead of at the end (the data arrives in more than one step); it stands down the
    *  first time the playhead is moved. */
   opening: Opening | null;
+  /** A person has moved the playhead, or opened a record, since the page loaded. The case's own
+   *  opening (App) and a link's late record (useShareLink) then stand down. The value alone cannot
+   *  tell: the End key sets the time the playhead already has. */
+  moved: boolean;
 
   setBounds: (min: number, max: number) => void;
   /** The bounds grew because more of the same data arrived. With no bounds known yet, or an
    *  opening standing, it lands exactly as `setBounds` does. Otherwise it moves nothing that has
    *  been placed: the playhead and the marks stay (clamped into the new bounds), a window that
-   *  showed the whole old span shows the whole new span, a zoomed window stays. */
-  widenBounds: (min: number, max: number) => void;
+   *  showed the whole old span shows the whole new span, a zoomed window stays. With `follow` a
+   *  playhead at the old end goes to the new one. */
+  widenBounds: (min: number, max: number, follow?: boolean) => void;
   /** Set the visible window, clamped to [minTime, maxTime] + a minimum width. */
   setWindow: (windowMin: number, windowMax: number) => void;
-  /** Zoom around a center timestamp by a factor (<1 zooms in, >1 out), keeping
-   *  the center at the same screen fraction. */
-  zoomAt: (centerMs: number, factor: number) => void;
-  /** Shift the window by deltaMs, preserving its width, pinned at the bounds. */
-  panWindow: (deltaMs: number) => void;
-  /** Reset the window to the full data span. */
-  zoomToFit: () => void;
   setPlayhead: (t: number) => void;
   play: () => void;
   pause: () => void;
@@ -175,13 +185,14 @@ export const usePlayhead = create<PlayheadState>((set) => ({
   markA: null,
   markB: null,
   opening: null,
+  moved: false,
 
   // setBounds also resets the zoom window to the full span - a new dataset
   // always loads zoomed-out. A standing opening (a share link's) lands instead.
   setBounds: (min, max) => set((s) => ({ minTime: min, maxTime: max, ...landing(s.opening, min, max) })),
 
   // The landing branch repeats setBounds's expression on purpose, so setBounds itself stays unchanged.
-  widenBounds: (min, max) =>
+  widenBounds: (min, max, follow = false) =>
     set((s) => {
       if (s.maxTime <= s.minTime || s.opening !== null) {
         return { minTime: min, maxTime: max, ...landing(s.opening, min, max) };
@@ -191,7 +202,7 @@ export const usePlayhead = create<PlayheadState>((set) => ({
       return {
         minTime: min,
         maxTime: max,
-        playhead: clamp(s.playhead),
+        playhead: follow && s.playhead === s.maxTime ? max : clamp(s.playhead),
         markA: s.markA === null ? null : clamp(s.markA),
         markB: s.markB === null ? null : clamp(s.markB),
         ...(wholeSpan
@@ -201,24 +212,16 @@ export const usePlayhead = create<PlayheadState>((set) => ({
     }),
 
   setWindow: (windowMin, windowMax) =>
-    set((s) => clampWindow(windowMin, windowMax, s.minTime, s.maxTime)),
+    set((s) => zoomed(s, clampWindow(windowMin, windowMax, s.minTime, s.maxTime))),
 
-  zoomAt: (centerMs, factor) => set((s) => zoomedWindow(s, centerMs, factor)),
-
-  panWindow: (deltaMs) =>
-    set((s) => clampWindow(s.windowMin + deltaMs, s.windowMax + deltaMs, s.minTime, s.maxTime)),
-
-  zoomToFit: () => set((s) => ({ windowMin: s.minTime, windowMax: s.maxTime })),
-
-  // Any move of the playhead (a scrub, a step, a playback tick) ends a standing opening.
-  setPlayhead: (t) => set({ playhead: t, opening: null }),
+  setPlayhead: (t) => set((s) => ({ playhead: t, ...asMove(s) })),
 
   play: () =>
     set((s) => {
       // Direction-aware boundary guard. If rate is 0 (was paused with
       // the 0 chip), default to 1× forward so Play has a direction.
       const rate = s.playbackRate === 0 ? 1 : s.playbackRate;
-      const stateWithRate = s.playbackRate === 0 ? { playbackRate: 1 } : {};
+      const stateWithRate = { ...asMove(s), ...(s.playbackRate === 0 ? { playbackRate: 1 } : {}) };
       // Replay-from-start: an explicit Play press AT the far boundary jumps to
       // the opposite end and plays (user direction 2026-06-01 - "playhead should
       // start at the beginning"). The rAF driver still strict-stops at the
@@ -236,7 +239,7 @@ export const usePlayhead = create<PlayheadState>((set) => ({
     set((s) => {
       if (s.isPlaying) return { isPlaying: false };
       const rate = s.playbackRate === 0 ? 1 : s.playbackRate;
-      const stateWithRate = s.playbackRate === 0 ? { playbackRate: 1 } : {};
+      const stateWithRate = { ...asMove(s), ...(s.playbackRate === 0 ? { playbackRate: 1 } : {}) };
       // Same replay-from-start behavior as play() at the far boundary.
       if (rate > 0 && s.playhead >= s.maxTime) return { ...stateWithRate, playhead: s.minTime, isPlaying: true };
       if (rate < 0 && s.playhead <= s.minTime) return { ...stateWithRate, playhead: s.maxTime, isPlaying: true };
@@ -248,14 +251,17 @@ export const usePlayhead = create<PlayheadState>((set) => ({
   // Snap to the VISIBLE window start, not the data start - the control reads
   // "start of window", and at a zoom the data start sits off the visible track
   // (the handle would vanish). At full zoom windowMin === minTime, so unchanged.
-  snapToStart: () => set((s) => ({ playhead: s.windowMin, isPlaying: false, opening: null })),
+  snapToStart: () => set((s) => ({ playhead: s.windowMin, isPlaying: false, ...asMove(s) })),
 
   setScrubbing: (scrubbing) => set({ isScrubbing: scrubbing }),
 
   toggleMark: () =>
     set((s) => {
+      if (s.maxTime <= s.minTime) return {}; // no span yet, so no time to mark
       const { a, b } = nextMarks({ a: s.markA, b: s.markB }, s.playhead);
-      return { markA: a, markB: b };
+      // A link's position still standing takes the marks over too, for the same reason as a zoom.
+      const opening = s.opening && { ...s.opening, a: a ?? undefined, b: b ?? undefined };
+      return { markA: a, markB: b, opening };
     }),
 
   setMarks: (a, b) => set({ markA: a, markB: b }),

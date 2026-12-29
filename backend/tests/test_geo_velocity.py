@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-from _rule_fixtures import _GEO_RULE, _insert_tx, _seed_full_signature, _seed_impossible_pair
+from _rule_fixtures import _GEO_RULE, _seed_impossible_pair
 
 import main
 import rules as rules_module
@@ -39,13 +38,14 @@ def test_geo_velocity_thresholds_show_speed_breach(tmp_path):
     finally:
         conn.close()
 
-    speed = next(t for t in d.thresholds if t["label"] == "Implied travel speed")
-    assert speed["breached"] is True
+    speed = next(t for t in d.thresholds if t["label"] == "Speed needed")
     assert "mph" in speed["actual"]
-    sep = next(t for t in d.thresholds if t["label"] == "Min separation")
-    assert sep["breached"] is False
-    dist_input = next(i for i in d.inputs if i["label"] == "Great-circle distance")
-    assert "mi" in dist_input["value"]
+    assert speed["bound"] == "over 600 mph"
+    sep = next(t for t in d.thresholds if t["label"] == "Distance")
+    assert sep["actual"].endswith(" mi")
+    assert sep["bound"] == "500 mi or more"
+    # The distance stands once, in the row with its limit.
+    assert sep["actual"] not in [i["value"] for i in d.inputs]
 
 
 def test_geo_velocity_no_arc_returns_empty(tmp_path):
@@ -81,54 +81,6 @@ def test_geo_velocity_no_arc_returns_empty(tmp_path):
     finally:
         conn.close()
     assert decisions == []
-
-
-def test_evidence_chain_surfaces_the_signature(tmp_path):
-    dbfile = tmp_path / "data" / "d.db"
-    _seed_full_signature(dbfile)
-    conn = connect(dbfile)
-    # The precursor is a card-testing burst (>= 2 micro CNP probes), not a lone charge
-    # and not a fraud-labelled row: add the second probe beside the fixture's $1 one.
-    conn.execute("PRAGMA foreign_keys = OFF")
-    _insert_tx(conn, [("micro2", "2026-05-27T05:09:00Z", 4.99, 0, 0, "cnp_token", 650)])
-    try:
-        d = rules_module._eval_geo_velocity(conn, _GEO_RULE)[0]
-    finally:
-        conn.close()
-
-    labels = {e["label"]: e["value"] for e in d.evidence}
-    assert "Skimmer signature" in labels
-    assert labels["Skimmer signature"].startswith("3x chip-fallback-swipe")
-    assert "Auth routing" in labels and "STIP" in labels["Auth routing"]
-    assert "Risk scores" in labels
-    assert "942" in labels["Risk scores"] and "981" in labels["Risk scores"]
-    assert labels.get("Currency") == "NGN"
-    assert "Precursor" in labels and "CNP" in labels["Precursor"]
-    # the STIP + precursor rows carry an entity_ref back to the globe
-    assert any(e.get("entity_ref") == "lag1" for e in d.evidence)
-    assert any(e.get("entity_ref") == "micro" for e in d.evidence)
-
-
-@pytest.mark.parametrize(
-    ("code", "words"),
-    [(None, "approved"), ("00", "approved"), ("05", "declined")],
-)
-def test_stip_line_words_the_landing_rows_own_response_code(tmp_path, code, words):
-    """The Auth routing line says what the landing row's response code says: a stand-in
-    approval for "00" or the column's default, a stand-in decline for any other code."""
-    dbfile = tmp_path / "data" / "d.db"
-    _seed_impossible_pair(dbfile)
-    conn = connect(dbfile)
-    if code is not None:
-        conn.execute("UPDATE transactions SET auth_response_code = ? WHERE id = 'lag1'", (code,))
-        conn.commit()
-    try:
-        d = rules_module._eval_geo_velocity(conn, _GEO_RULE)[0]
-    finally:
-        conn.close()
-    (line,) = [e for e in d.evidence if e["label"] == "Auth routing"]
-    assert line["value"] == f"STIP - issuer offline, stand-in {words}"
-    assert line["entity_ref"] == "lag1"
 
 
 def test_card_manifest_declares_impossible_travel_rule(tmp_path):

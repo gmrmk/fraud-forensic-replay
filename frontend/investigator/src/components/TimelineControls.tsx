@@ -1,7 +1,7 @@
 /**
  * TimelineControls - VCR-style icon transport: skip-to-start, slower/reverse,
  * play/pause, faster, plus the SpeedFlyout (a tiny live speed readout that opens
- * the precise-speed chip picker) and, after it, the clock's switch (12h / 24h). Icons for the
+ * the precise-speed chip picker), then the clock's switch (12h / 24h) and the Group button. Icons for the
  * gestures; a small number for forensic speed-awareness. Replaces the prior PLAY + 9-chip row +
  * RESET (2026-06-22). Each button's words come from the one tooltip layer (`tip`), not a native title.
  */
@@ -9,6 +9,7 @@ import { FastForward, Pause, Play, Rewind, SkipBack } from "lucide-react";
 import { usePlayhead } from "../store/playhead";
 import { SpeedFlyout } from "./timeline/SpeedFlyout";
 import { ClockSwitch } from "./timeline/ClockSwitch";
+import { GroupBy } from "./timeline/rows/GroupBy";
 import { PLAYBACK_DURATION_MS } from "./timeline/usePlaybackDriver";
 import { steppedRate } from "../lib/speed-control";
 import * as words from "../lib/tooltip-words/transport";
@@ -31,7 +32,7 @@ const NO_RING = "border-transparent";
 const ICON = { size: 12, fill: "currentColor" } as const;
 
 interface TimelineControlsProps {
-  /** Draws the clock's switch after the speed. Off by default: the item that owns the case bar turns it on. */
+  /** Draws the clock's switch and the Group button after the speed. Off by default: the case bar turns it on. */
   showClock?: boolean;
 }
 
@@ -97,7 +98,12 @@ export function TimelineControls({ showClock = false }: TimelineControlsProps) {
         <FastForward {...ICON} />
       </FocusButton>
       <SpeedFlyout />
-      {showClock ? <ClockSwitch /> : null}
+      {showClock ? (
+        <>
+          <ClockSwitch />
+          <GroupBy />
+        </>
+      ) : null}
     </div>
   );
 }

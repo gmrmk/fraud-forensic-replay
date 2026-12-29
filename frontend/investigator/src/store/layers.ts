@@ -15,13 +15,14 @@ import { parseCollapsedLanes, serializeCollapsedLanes } from "../lib/timeline-la
 /** Where the folded lanes are saved, beside the theme preferences (a UI preference only). */
 const COLLAPSED_LANES_KEY = "ffr.lanes.collapsed";
 
-/** The saved fold list. Never throws: a blocked or absent storage gives []. The default storage is
- *  resolved inside the try, because merely touching `localStorage` can throw. */
-export function initialCollapsedLanes(storage?: Pick<Storage, "getItem">): string[] {
+/** The saved fold list, or null when nothing is saved. Never throws: a blocked storage gives null. The default
+ *  storage is resolved inside the try, because merely touching `localStorage` can throw. */
+export function initialCollapsedLanes(storage?: Pick<Storage, "getItem">): string[] | null {
   try {
-    return parseCollapsedLanes((storage ?? localStorage).getItem(COLLAPSED_LANES_KEY));
+    const saved = (storage ?? localStorage).getItem(COLLAPSED_LANES_KEY);
+    return saved === null ? null : parseCollapsedLanes(saved);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -45,9 +46,11 @@ export interface LayersState {
   togglePlaces: () => void;
   toggleTimezone: () => void;
   /** Kinds whose magnitude lane is folded. Keyed by kind alone, so a kind of the same name in two
-   *  packs folds in both; accepted for a preference. Saved under `ffr.lanes.collapsed`. */
-  collapsedLanes: string[];
-  toggleLane: (kind: string) => void;
+   *  packs folds in both; accepted for a preference. Saved under `ffr.lanes.collapsed`. Null until a lane is
+   *  folded or opened for the first time: the window's height then says which are folded (`useFoldedLanes`). */
+  collapsedLanes: string[] | null;
+  /** `folded` is the list on screen, which is not the stored one while nothing is stored. */
+  toggleLane: (kind: string, folded?: readonly string[]) => void;
   /** The bar's size: "line", "middle" or "open" (`lib/bar-size.ts`). Read once from storage; a
    *  first visit is "middle", the open bar with its rows folded. At "middle" the lanes stay open
    *  and only the rows fold, so the size does not touch `collapsedLanes`. INT-1 and P1 read this
@@ -58,9 +61,10 @@ export interface LayersState {
   /** Set the size to "open" for this session and write nothing: the saved size stays as it was. */
   openBar: () => void;
   /**
-   * The switches of the investigator's marks and of Layers. Session only: never in localStorage, never
-   * in the share link. A kind is shown unless its name is here (auths, logins and places have their
-   * own switches above and are never read from this list).
+   * The switches of the investigator's marks and of Layers. Session only: never in localStorage. The
+   * share link carries the switches of Layers (`layerTokens`) and not the Dispositions ones, which
+   * pick among marks that a link does not carry. A kind is shown unless its name is here (auths, logins
+   * and places have their own switches above and are never read from this list).
    */
   hiddenKinds: string[];
   /** Kind to the values of its filter field that are switched off; a kind with none has no key. */
@@ -73,12 +77,6 @@ export interface LayersState {
   toggleYours: () => void;
   toggleFacet: (facet: YoursFacet) => void;
 }
-
-/**
- * Item 1: the pin wins over a switched-off kind or value. False until the layers piece's item 1
- * commit sets it true; read only through `ShowInputs.pinWins`, so one revert removes the behaviour.
- */
-export const PIN_WINS: boolean = false;
 
 export const useLayers = create<LayersState>((set) => ({
   showAuths: true,
@@ -106,9 +104,8 @@ export const useLayers = create<LayersState>((set) => ({
   togglePlaces: () => set((s) => ({ showPlaces: !s.showPlaces })),
   toggleTimezone: () => set((s) => ({ showTimezone: !s.showTimezone })),
   collapsedLanes: initialCollapsedLanes(),
-  toggleLane: (kind) => {
-    const current = useLayers.getState().collapsedLanes;
-    const next = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind];
+  toggleLane: (kind, folded = useLayers.getState().collapsedLanes ?? []) => {
+    const next = folded.includes(kind) ? folded.filter((k) => k !== kind) : [...folded, kind];
     set({ collapsedLanes: next });
     try {
       localStorage.setItem(COLLAPSED_LANES_KEY, serializeCollapsedLanes(next));
@@ -140,3 +137,46 @@ export const useLayers = create<LayersState>((set) => ({
   toggleYours: () => set((s) => ({ yoursOn: !s.yoursOn })),
   toggleFacet: (facet) => set((s) => ({ yoursFacets: { ...s.yoursFacets, [facet]: !s.yoursFacets[facet] } })),
 }));
+
+type LayerSwitches = Pick<LayersState, "showAuths" | "showLogins" | "showPlaces" | "showTimezone" | "hiddenKinds" | "hiddenValues">;
+
+/** The switches of Layers that are off their default, as the share link names them. */
+export function layerTokens(s: LayerSwitches): { off: string[]; on: string[] } {
+  return {
+    off: [
+      ...(s.showAuths ? [] : ["auths"]),
+      ...(s.showLogins ? [] : ["logins"]),
+      ...s.hiddenKinds,
+      ...Object.entries(s.hiddenValues).flatMap(([kind, values]) => values.map((value) => `${kind}:${value}`)),
+    ],
+    on: [...(s.showPlaces ? ["places"] : []), ...(s.showTimezone ? ["zones"] : [])],
+  };
+}
+
+/** Set the switches a link names. A link is untrusted, so a kind the story does not declare is dropped,
+ *  and so is a value of a kind that has no filter.
+ *  shortcut: a value no record holds, or a switch the story draws no row for, changes nothing on screen
+ *  and stays in the address until a story is picked. Dropping it means checking the loaded rows too. */
+export function applyLayerTokens(
+  { off = [], on = [] }: { off?: readonly string[]; on?: readonly string[] },
+  nodes: readonly ScenarioNode[],
+): void {
+  const kinds = new Set<string>();
+  const values = new Map<string, Set<string>>();
+  for (const name of off) {
+    const colon = name.indexOf(":");
+    const kind = colon < 0 ? name : name.slice(0, colon);
+    const node = nodes.find((n) => n.kind === kind);
+    if (!node) continue;
+    if (colon < 0) kinds.add(kind);
+    else if (node.filter) values.set(kind, (values.get(kind) ?? new Set<string>()).add(name.slice(colon + 1)));
+  }
+  useLayers.setState({
+    showAuths: !off.includes("auths"),
+    showLogins: !off.includes("logins"),
+    showPlaces: on.includes("places"),
+    showTimezone: on.includes("zones"),
+    hiddenKinds: [...kinds],
+    hiddenValues: Object.fromEntries([...values].map(([kind, set]) => [kind, [...set]])),
+  });
+}

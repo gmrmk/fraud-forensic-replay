@@ -4,7 +4,6 @@ import {
   timeDeltaMs,
   impossibleTravelSpeedMph,
   formatTimeDelta,
-  formatTs,
   computeBaseline,
 } from "./entities";
 import type { Transaction } from "../types";
@@ -104,7 +103,6 @@ describe("computeBaseline", () => {
     expect(b.avgDailySpend).toBe(0);
     expect(b.avgDailyAuths).toBe(0);
     expect(b.topMerchants).toEqual([]);
-    expect(b.topCategories).toEqual([]);
   });
 
   it("computes avg daily spend over the prior 30 days", () => {
@@ -118,6 +116,19 @@ describe("computeBaseline", () => {
     const b = computeBaseline(txs, "card-x", "2026-05-29T23:59:00-05:00");
     expect(b.avgDailySpend).toBeGreaterThan(8);
     expect(b.avgDailySpend).toBeLessThan(12);
+  });
+
+  it("leaves a declined swipe out of the spend and keeps it in the count", () => {
+    const b = computeBaseline(
+      [
+        { ...baseTx, id: "1", amount: 30, timestamp: "2026-05-26T08:00:00-05:00" },
+        { ...baseTx, id: "2", amount: 600, auth_response_code: "05", timestamp: "2026-05-26T09:00:00-05:00" },
+      ],
+      "card-x",
+      "2026-05-26T23:00:00-05:00",
+    );
+    expect(b.avgDailySpend).toBe(1);
+    expect(b.avgDailyAuths).toBe(2 / 30);
   });
 
   it("returns top merchants by count", () => {
@@ -164,23 +175,5 @@ describe("formatTimeDelta", () => {
 
   it("formats 0 as '0s'", () => {
     expect(formatTimeDelta(0)).toBe("0s");
-  });
-});
-
-// formatTs moved here from AuthInspector.tsx so that the Posted row and the From Date row print one
-// format. The three strings were taken from the function before the move (and pinned on the rendered
-// Posted row in AuthInspector.test.tsx); the dot is built from its code point.
-describe("formatTs", () => {
-  const DOT = String.fromCharCode(0xb7);
-
-  it("gives the same string as before for three fixed inputs", () => {
-    expect(formatTs("2026-05-26T21:14:00Z")).toBe(`Tue May 26 ${DOT} 4:14p CDT`);
-    expect(formatTs("2026-05-26T10:07:00-05:00")).toBe(`Tue May 26 ${DOT} 10:07a CDT`);
-    expect(formatTs("2026-01-15T03:05:00Z")).toBe(`Wed Jan 14 ${DOT} 9:05p CDT`);
-  });
-
-  it("reads the Houston day, not the UTC day", () => {
-    // 03:05 UTC on the 15th is the evening of the 14th in Chicago (CST in January).
-    expect(formatTs("2026-01-15T03:05:00Z")).toContain("Jan 14");
   });
 });

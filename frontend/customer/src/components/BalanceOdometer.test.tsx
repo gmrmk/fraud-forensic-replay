@@ -22,3 +22,13 @@ it("scales the roll transition to the playback rate", () => {
   const wheel = container.querySelector<HTMLElement>("[data-wheel]")!;
   expect(wheel.style.transition).toContain("125ms"); // rollDurationMs(4)
 });
+it("shows no leading zeros under 1,000 dollars", () => {
+  const { container } = render(<BalanceOdometer value={58.2} />);
+  const wheels = Array.from(container.querySelectorAll<HTMLElement>("[data-wheel]"), (w) => w.parentElement!.style.width);
+  expect(wheels).toEqual(["0px", "0px", "0.62em", "0.62em", "0.62em", "0.62em"]);
+  expect(container.textContent).not.toContain(",");
+});
+it("keeps the amount outside the part hidden from assistive tech", () => {
+  const { container } = render(<BalanceOdometer value={2847.32} />);
+  expect(container.querySelector(".sr-only")!.closest('[aria-hidden="true"]')).toBeNull();
+});

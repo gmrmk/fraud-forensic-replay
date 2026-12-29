@@ -1,19 +1,19 @@
 /**
  * useZoomGestures - buttery scroll / trackpad-pinch zoom for the timeline track.
  *
- * The store's zoomAt is instant (a snap). For a DAW-smooth feel this hook eases
+ * A snap to the new window would jump. For a DAW-smooth feel this hook eases
  * the visible window toward a TARGET each animation frame, so a scroll glides into
  * the new zoom instead of jumping. Rapid ticks compound on the target (fast
  * scrolling zooms further) while the window catches up smoothly behind them.
  *
  * Attaches a NON-PASSIVE wheel listener so it can preventDefault the page scroll;
  * ctrl+wheel (trackpad pinch) is treated identically - the accessibility path for
- * a desktop-only tool. All window math + clamping is the store's zoomedWindow, so
- * the eased path and the instant zoomAt compute the identical target.
+ * a desktop-only tool. All window math + clamping is the store's zoomedWindow.
  */
 import { useEffect, useRef } from "react";
 import { usePlayhead, zoomedWindow } from "../store/playhead";
 import { chromeToWindowNow } from "../store/text-size";
+import { prefersReducedMotion } from "./tween";
 
 // Per-frame lerp toward the target. ~0.28 lands in ~13 frames (~220ms at 60fps):
 // responsive enough to feel direct, slow enough to read as a glide. Tune by feel.
@@ -86,6 +86,7 @@ export function useZoomGestures(
         centerMs,
         factor,
       );
+      if (prefersReducedMotion()) return s.setWindow(z.windowMin, z.windowMax);
       targetRef.current = { min: z.windowMin, max: z.windowMax };
       if (rafRef.current == null) rafRef.current = requestAnimationFrame(step);
     };

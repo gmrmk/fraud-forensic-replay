@@ -6,12 +6,8 @@ import { describe, expect, it } from "vitest";
 import * as stack from "./bar-metrics-stack";
 
 describe("bar-metrics-stack", () => {
-  it("pins the stack's name column at 216 px", () => {
-    expect(stack.STACK_NAME_PX).toBe(216);
-  });
-
-  it("pins the gap before the transport at 16 px, which is the one line's own gap", () => {
-    expect(stack.STACK_GAP_PX).toBe(16);
+  it("pins the stack's name column at 252 px", () => {
+    expect(stack.STACK_NAME_PX).toBe(252);
   });
 
   it("is wider than the open bar's name column, which the Timeline button and the clock do not fit", () => {

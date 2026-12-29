@@ -131,7 +131,8 @@ export function attachWorldBase(
     // The mark stands for "drawn": every world source loaded, at a zoom where the layer draws.
     // (A source no visible layer uses also counts as loaded, hence the zoom test.)
     renderSub = map.on("render", () => {
-      if (map.getZoom() >= WORLD_MAX_ZOOM || !WORLD_LAYERS.every((id) => map.isSourceLoaded(id))) return;
+      // A theme swap can draw once before it detaches this: the map reports an error for a missing source.
+      if (map.getZoom() >= WORLD_MAX_ZOOM || !WORLD_LAYERS.every((id) => map.getLayer(id) && map.isSourceLoaded(id))) return;
       if (performance.getEntriesByName(WORLD_MARK).length === 0) performance.mark(WORLD_MARK);
       renderSub?.unsubscribe();
     });

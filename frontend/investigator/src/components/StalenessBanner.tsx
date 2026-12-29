@@ -69,8 +69,8 @@ export function StalenessBanner({
   // Instrument-B material - an instrument Panel on the
   // dedicated alarm channel (accent -> --panel-accent = var(--alarm)) instead of
   // a flat vermillion flood (which collapses to a flat gray in monochrome). The
-  // alarm reads through COLOR where present and through the redundant ▲ glyph +
-  // all-caps copy where it can't, per the locked CVD discipline. Its square edges
+  // alarm reads through COLOR where present and through the redundant ▲ glyph
+  // where it can't, per the locked CVD discipline. Its square edges
   // (rounded-none) keep it flush to the viewport top.
   return (
     <Panel
@@ -83,20 +83,20 @@ export function StalenessBanner({
       className="stale-banner chrome-zoom absolute top-0 left-0 right-0 z-50 grid h-8 content-center rounded-none px-4"
     >
       <div
-        className="flex items-center justify-center gap-3 font-mono text-[10px] font-bold uppercase tracking-widest"
+        className="flex items-center justify-center gap-3 text-[10px] font-bold"
         style={{ color: "var(--panel-accent)" }}
       >
         <span data-alarm-cue aria-hidden="true" className="text-[12px] leading-none">
           ▲
         </span>
-        <span>SERVER RESTARTED - THIS VIEW MAY BE STALE</span>
+        <span>The server restarted, so this view may be out of date.</span>
         <FocusButton
           variant="chip"
           onClick={reload}
           className="rounded-sm px-2 py-0.5 transition hover:brightness-125"
           style={{ border: "1px solid var(--panel-accent)", color: "var(--panel-accent)" }}
         >
-          RELOAD
+          Reload
         </FocusButton>
       </div>
     </Panel>

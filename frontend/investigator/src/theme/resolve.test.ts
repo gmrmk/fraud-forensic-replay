@@ -52,8 +52,8 @@ describe("resolveEntityColorHex", () => {
   it('fraud + dark + neon → "#FF3D2E" (alarm neon dark)', () => {
     expect(resolveEntityColorHex("fraud", "dark", "neon")).toBe("#FF3D2E");
   });
-  it('place + dark + rainbow → "#909AA8" (dark textFaint, raised to AA in M2-U1)', () => {
-    expect(resolveEntityColorHex("place", "dark", "rainbow")).toBe("#909AA8");
+  it('place + dark + rainbow gives the dark textFaint', () => {
+    expect(resolveEntityColorHex("place", "dark", "rainbow")).toBe("#afb1b6");
   });
 });
 

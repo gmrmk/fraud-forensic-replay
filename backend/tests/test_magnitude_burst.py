@@ -58,12 +58,11 @@ def test_a_new_subject_running_hot_for_five_hours_is_one_decision():
     assert (d.verdict, d.decision, d.severity) == ("SPEND BURST", "REVIEW", 0.8)
     assert d.rule["kind"] == "magnitude-burst"
     values = {i["label"]: i["value"] for i in d.inputs}
+    measured = {t["label"]: t["actual"] for t in d.thresholds}
     assert values["Subject"] == "minted"
-    assert values["Run"] == "5 hours"
-    assert values["Peak"] == "40 times the baseline"
-    assert values["Total"] == "2,000.00"
-    assert all(t["breached"] for t in d.thresholds)
-    assert [e["entity_ref"] for e in d.evidence if "entity_ref" in e] == ["u1000", "u1004"]
+    assert measured["Hours in a row"] == "5"
+    assert measured["Highest hour"] == "40 times the usual 10.00"
+    assert values["Total value"] == "2,000.00"
 
 
 def test_a_single_hot_hour_is_not_a_run():
@@ -74,7 +73,8 @@ def test_a_single_hot_hour_is_not_a_run():
 def test_a_single_subject_group_is_judged_against_its_own_history():
     rows = [*week(key="only"), *run("only", "o1", 40, [150.0] * 3)]
     (d,) = bursts(rows, RULE)
-    assert {i["label"]: i["value"] for i in d.inputs}["Peak"] == "15 times the baseline"
+    measured = {t["label"]: t["actual"] for t in d.thresholds}
+    assert measured["Highest hour"] == "15 times the usual 10.00"
 
 
 def test_a_busy_group_does_not_fire_on_the_same_absolute_value():
@@ -97,6 +97,14 @@ def test_two_runs_separated_by_a_quiet_hour_are_two_decisions():
     first, second = bursts(rows, RULE)
     assert first.trigger_entity_ids == ["u1000", "u1001"]
     assert second.trigger_entity_ids == ["u2000", "u2001", "u2002"]
+
+
+def test_decisions_stand_in_the_order_of_their_first_hours():
+    """The key that is hot first has one such hour then; its run comes after the other's."""
+    rows = [*week(hours=70), *run("late", "o1", 40, [400.0])]
+    rows += run("late", "o1", 60, [400.0] * 3, start_id=1100)
+    rows += run("early", "o1", 50, [400.0] * 3, start_id=1200)
+    assert [d.trigger_entity_ids[0] for d in bursts(rows, RULE)] == ["u1200", "u1100"]
 
 
 def test_zero_missing_and_negative_values_are_never_hot_and_never_history():
@@ -131,12 +139,12 @@ def test_the_unit_and_names_come_from_the_rule():
     (d,) = bursts([*week(), *run("minted", "o1", 40, [400.0] * 5)], rule)
     values = {i["label"]: i["value"] for i in d.inputs}
     assert values["API key"] == "minted"
-    assert values["Total"] == "$2,000.00"
-    assert d.thresholds[2] == {
-        "label": "Peak spend",
+    assert values["Total spend"] == "$2,000.00"
+    (floor_row,) = [t for t in d.thresholds if t["label"] == "Highest hourly spend"]
+    assert floor_row == {
+        "label": "Highest hourly spend",
         "actual": "$400.00",
-        "bound": ">= $25.00",
-        "breached": True,
+        "bound": "$25.00 or more",
     }
 
 

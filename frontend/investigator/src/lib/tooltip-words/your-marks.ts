@@ -7,7 +7,7 @@
  */
 
 /** The block's heading and the list's name. */
-export const HEADING = "Your marks";
+export const HEADING = "Your Marks";
 
 /** The first line of a row's tooltip: what the row is. */
 export const ROW_TIP = "A record you marked, pinned or noted.";

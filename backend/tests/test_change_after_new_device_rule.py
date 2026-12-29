@@ -68,7 +68,14 @@ def test_fires_on_a_new_device_data_center_sign_in_then_a_change_in_session():
     assert d.trigger_entity_ids == ["s1", "c1"]
     assert d.subject_path_kind == "account_change"
     assert (d.verdict, d.decision, d.severity) == ("TAKEOVER", "FLAG", 0.9)
-    assert all(isinstance(i["value"], str) for i in d.inputs)
+    assert d.inputs == []
+    assert d.thresholds == [
+        {
+            "label": "Time since the login",
+            "actual": "4 min",
+            "bound": "10 min or less",
+        }
+    ]
 
 
 @pytest.mark.parametrize(("hms", "fires"), [("09:10:00", True), ("09:10:01", False)])
@@ -174,11 +181,21 @@ def _pack_rule(manifest: sr.Manifest) -> dict:
     return rule
 
 
-def test_the_manifest_rule_sets_the_window_and_its_sop_names_it():
+def test_the_manifest_rule_sets_the_window_and_each_decision_names_it():
+    import sqlite3
+
     manifest = sr.load_manifest(SCENARIOS / "platform-access.scenario.json", base_dir=PROJECT_ROOT)
     rule = _pack_rule(manifest)
     assert rule["window_min"] == 10
-    assert f"{rule['window_min']} minutes" in rule["sop"]["what"]
+    conn = sqlite3.connect(f"file:{manifest.db_path}?mode=ro", uri=True)
+    try:
+        decisions = rules_module.evaluate(conn, [rule])
+    finally:
+        conn.close()
+    assert len(decisions) == 10
+    assert {t["bound"] for d in decisions for t in d.thresholds} == {
+        f"{rule['window_min']} min or less"
+    }
 
 
 def test_the_pack_rule_reads_its_own_rows_whatever_scenario_is_active():
@@ -223,17 +240,9 @@ def test_a_change_with_no_session_is_skipped():
     assert changes_after_new_device([*BASE, signin_without_session], [system_change], RULE) == []
 
 
-def test_the_evidence_names_the_change_as_the_manifest_does():
-    signins = [*BASE, si("s1", "p1", "x1", "NEW1", "datacenter", "09:04:00")]
-    changes = [ch("c1", "p1", "x1", "09:08:00")]
-    (d,) = changes_after_new_device(signins, changes, {**RULE, "change_label": "Key created"})
-    assert [e["label"] for e in d.evidence] == ["Sign-in", "Key created"]
-
-
-def test_without_a_label_or_a_verdict_the_wording_is_neutral():
+def test_without_a_verdict_the_wording_is_neutral():
     signins = [*BASE, si("s1", "p1", "x1", "NEW1", "datacenter", "09:04:00")]
     changes = [ch("c1", "p1", "x1", "09:08:00")]
     rule = {k: v for k, v in RULE.items() if k != "verdict"}
     (d,) = changes_after_new_device(signins, changes, rule)
-    assert [e["label"] for e in d.evidence] == ["Sign-in", "Change"]
     assert d.verdict == "CHANGE AFTER NEW DEVICE"

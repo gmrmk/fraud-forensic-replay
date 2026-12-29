@@ -103,17 +103,20 @@ describe("the closed triangle", () => {
     expect(container.querySelectorAll("[data-lane-line-row]")).toHaveLength(0);
   });
 
-  it("reads the field's label in its text and its accessible name, and the count, not only a count", () => {
-    const { container } = render(<LaneLines {...props()} />);
+  it("reads the field's label in its text and its accessible name, and says the count in its words", () => {
+    render(<LaneLines {...props()} />);
     const button = toggle();
     const text = (button.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("Carrier");
-    expect(text).toContain("6");
     expect(text).toContain("Weight");
-    // The name the button has from its content holds the label and the count.
-    const named = screen.getByRole("button", { name: /Weight\s+By Carrier\s+·\s+6/ });
+    // The name the button has from its content holds the label.
+    const named = screen.getByRole("button", { name: /Weight\s+By Carrier$/ });
     expect(named).toBe(button);
-    expect(container.querySelector("[data-lane-lines-count]")?.textContent).toBe("6");
+    expect(button.getAttribute("data-tip")).toContain("By Carrier, 6");
+    // The lane's head says the quantity on the line above, so the button does not print it again.
+    const seen = button.cloneNode(true) as HTMLElement;
+    seen.querySelectorAll(".sr-only").forEach((n) => n.remove());
+    expect(seen.textContent).not.toContain("Weight");
   });
 
   it("names the block it controls, and that element is in the document while closed", () => {
@@ -131,7 +134,7 @@ describe("the closed triangle", () => {
   });
 
   it("sits in the name column, beside the lane's plot, and moves nothing", () => {
-    const { container } = render(<LaneLines {...props(SIX, { inset: 148 })} />);
+    const { container } = render(<LaneLines {...props()} />);
     const button = toggle();
     expect(button.style.position).toBe("absolute");
     expect(button.style.width).toBe("148px");
@@ -170,9 +173,9 @@ describe("the open lines", () => {
     expect(block(container).getAttribute("aria-label")).toBe("Weight by Carrier");
   });
 
-  it("shows six lines and scrolls beyond them, and the header says eight", () => {
+  it("shows six lines and scrolls beyond them, and the header's words say eight", () => {
     const { container } = render(<LaneLines {...props(EIGHT)} />);
-    expect(toggle().textContent).toContain("8");
+    expect(toggle().getAttribute("data-tip")).toContain("By Carrier, 8");
     fireEvent.click(toggle());
     const el = block(container);
     expect(container.querySelectorAll("[data-lane-line-row]")).toHaveLength(8);
@@ -186,7 +189,7 @@ describe("the open lines", () => {
     const { container } = render(<LaneLines {...props(forty)} />);
     fireEvent.click(toggle());
     expect(block(container).style.maxHeight).toBe(`${DEPTH_MAX_LINES * LANE_LINE_PX}px`);
-    expect(toggle().textContent).toContain("40");
+    expect(toggle().getAttribute("data-tip")).toContain("By Carrier, 40");
   });
 
   it("gives each line's name its whole name in a tooltip, and its bars their words", () => {
@@ -253,7 +256,7 @@ describe("the open state", () => {
   });
 });
 
-describe("the number on a lane line (call 18)", () => {
+describe("the number on a lane line", () => {
   // The first carrier has a bar in every hour, so its line has a figure wherever the playhead is.
   const figure = (container: HTMLElement): HTMLElement => {
     const el = container.querySelector<HTMLElement>("[data-lane-figure^='freight/C-ALFA']");
@@ -261,17 +264,20 @@ describe("the number on a lane line (call 18)", () => {
     return el;
   };
 
-  it("stands right of the line in the first half of its hour, left in the second half", () => {
+  it("stays right of the line through its whole hour", () => {
     const { container } = render(<LaneLines {...props(SIX, { plotPx: 1000 })} />);
     fireEvent.click(toggle());
-    for (const [fraction, side] of [
-      [0.25, "right"],
-      [0.5, "left"],
-      [0.75, "left"],
-    ] as const) {
+    for (const fraction of [0, 0.25, 0.5, 0.75]) {
       setPlayhead(T0 + 10 * HOUR + fraction * HOUR);
-      expect(figure(container).getAttribute("data-side"), String(fraction)).toBe(side);
+      expect(figure(container).getAttribute("data-side"), String(fraction)).toBe("right");
     }
+  });
+
+  it("is not kept past its hour: a line shows who is active in the hour of the playhead", () => {
+    const { container } = render(<LaneLines {...props(SIX, { plotPx: 1000 })} />);
+    fireEvent.click(toggle());
+    setPlayhead(T0 + 300 * HOUR);
+    expect(container.querySelector("[data-lane-last], [data-lane-figure]")).toBeNull();
   });
 
   it("stands left near the plot's right end, where its width would pass it", () => {

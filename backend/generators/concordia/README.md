@@ -39,15 +39,17 @@ devices) - to grow the vocabulary, extend `places.py` and the prompt follows;
 - Read the printed summary (actions read back / transactions / logins /
   dropped) and the `dropped action at step N: <reason>` log lines.
 - Query the pack directly: transaction mix (`is_fraud` split, locations,
-  amounts), `arcs` (at least one `is_hero=1` row), `login_events`.
+  amounts), `login_events`, and `arcs.detect_arcs` over one card's rows (at least one leg).
 - The bar: the pack must tell its story - a legitimate baseline, the fraud
-  signature, and at least one firing arc. A thin roll (fraud-only, no arcs)
+  signature, and at least one impossible leg. A thin roll (fraud-only, no leg)
   gets re-rolled, not promoted.
 
 **3. Promote** (destinations are relative to the repo root)
 
 ```powershell
 cp backend\generators\concordia\_out\data\<id>.db data\<id>.db
+# A new scenario only. A manifest already in backend\scenarios holds changes made by
+# hand (lanes, field labels, rule descriptions), which this copy would undo.
 cp backend\generators\concordia\_out\<id>.scenario.json backend\scenarios\<id>.scenario.json
 ```
 
@@ -66,7 +68,8 @@ sr.init_registry(ROOT / "backend" / "scenarios", base_dir=ROOT, default_id="card
 m = sr.set_active("<id>")            # raises on a malformed manifest
 conn = db.connect()                  # the hot-swapped active DB
 print(conn.execute("SELECT COUNT(*) FROM transactions WHERE is_fraud=1").fetchone())
-print(conn.execute("SELECT COUNT(*) FROM arcs WHERE is_hero=1").fetchone())
+from arcs import detect_arcs
+print(len(detect_arcs([dict(r) for r in conn.execute("SELECT * FROM transactions")])))
 ```
 
 **5. Commit the frozen pack.** The DB + manifest ARE the artifact - an LLM
@@ -101,14 +104,17 @@ framing is the stronger one - right tool per job: Concordia for the emergent
 card-fraud case, deterministic authoring for the fixed-signature ATO, exactly like
 Marcus.
 
-**Shape (2026-06-10 realism program, research-grounded):** a 30-day, 134-event pack -
-93 card transactions on her PROFILES weekly rhythm (coffee 5x/week, Nevgate commutes,
-groceries, restaurants, six subscriptions on fixed days), 10 Tamsinmere transfers
-(~$40 median, including the canon $47 to Jamie K. on Day 25), 26 logins on her two
-trusted devices, then the Day-28 kill chain in one session: a CLEAN takeover login
+**Shape (2026-06-10 realism program, research-grounded):** a 30-day, 126-event pack -
+75 card transactions on her PROFILES weekly rhythm (coffee 5x/week, Nevgate rides on
+Monday, Wednesday and Friday, groceries, restaurants, pilates, six subscriptions on fixed
+days), 10 Tamsinmere transfers (~$40 median, including the canon $47 to Jamie K. on
+Day 25), 36 logins on her two trusted devices (ten of them two minutes before a transfer,
+in its session), then the Day-28 kill chain in one session: a CLEAN takeover login
 (challenge_passed with the phished OTP on a never-seen device from a Frankfurt
 datacenter exit), email change (+7 min), beneficiary add (+9 min), a $4,200 wire (+13 min), and
 a $3,800 wire 30 minutes later authored BLOCKED with decline_reason=velocity_rule.
+Every card payment carries the checking balance after it: the opening balance less the
+card payments and the sent transfers. No pay comes in, a known limit.
 The phish SMS is a manifest ANNOTATION (customer-reported), never a data row - no
 banking backend observes a text message.
 

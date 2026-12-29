@@ -3,9 +3,10 @@
  * "globe" or "flat", from the map's own report of its projection, and, while the map is flat,
  * `data-world-x`: the pixels of longitude -180 and 180 from the element's left side, so a check can
  * see a strip of the window outside the world. It writes at bind, at each style load and at each
- * change of projection, and the world's edges again when a move ends on the flat map. Nothing in the
- * app reads the mark back. Bound once the map has loaded: before its first style the map reports no
- * projection, and the mark would name the globe on a map built flat.
+ * change of projection, and the world's edges again when a move ends on the flat map. In the app only
+ * index.css reads it, for the colour past the flat world's edge. Bound once the map has loaded:
+ * before its first style the map reports no projection, and the mark would name the globe on a map
+ * built flat.
  */
 import type { ProjectionSpecification } from "maplibre-gl";
 import { mapIsFlat } from "./projection";

@@ -3,7 +3,7 @@
  * the status line of a refused press, the window's accent and the Inspector's lookup.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { GLYPH_OF, MID, inspectorLookup, kindLabelOf, recordAccent, statusWord } from "./record-window";
+import { GLYPH_OF, inspectorLookup, kindLabelOf, recordAccent, statusWord } from "./record-window";
 import { paletteForKind } from "../../lib/entity-palette";
 import type { Entity } from "../../lib/entity";
 import { infoOf } from "../../lib/notes/test-fixtures";
@@ -30,10 +30,6 @@ beforeEach(() => {
 });
 
 describe("record window helpers", () => {
-  it("MID is the middle dot, built from its code point", () => {
-    expect(MID).toBe(String.fromCharCode(0xb7));
-  });
-
   it("kindLabelOf gives the manifest node's label, and the kind itself when no node has it", () => {
     const nodes = [node("reset", "Password reset"), node("signin", "Sign-in")];
     expect(kindLabelOf("reset", nodes)).toBe("Password reset");

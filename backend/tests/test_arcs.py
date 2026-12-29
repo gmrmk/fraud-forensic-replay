@@ -1,4 +1,4 @@
-from arcs import densify_geodesic, detect_arcs, haversine_miles
+from arcs import detect_arcs, haversine_miles
 
 
 def _tx(id, ts, lat, lng, cp=1):
@@ -19,11 +19,9 @@ def test_detect_arcs_flags_houston_lagos_as_impossible_hero():
     arcs = detect_arcs(txns)
     assert len(arcs) == 1
     arc = arcs[0]
-    assert arc["kind"] == "impossible"
+    assert arc["id"] == "a->b"
     assert arc["is_hero"] is True
-    assert arc["points"][0] == (-95.37, 29.76)
-    assert arc["points"][-1] == (3.38, 6.52)
-    assert len(arc["points"]) >= 100  # densified
+    assert 6200 < arc["implied_speed_mph"] < 6800
 
 
 def test_detect_arcs_ignores_near_simultaneous_same_city():
@@ -41,22 +39,6 @@ def test_detect_arcs_ignores_card_not_present():
         _tx("b", "2026-05-20T11:00:00Z", 6.52, 3.38, cp=0),
     ]
     assert detect_arcs(txns) == []
-
-
-def test_densify_geodesic_includes_endpoints_and_count():
-    # Houston -> Lagos
-    pts = densify_geodesic(-95.37, 29.76, 3.38, 6.52, n_intermediate=10)
-    assert pts[0] == (-95.37, 29.76)
-    assert pts[-1] == (3.38, 6.52)
-    assert len(pts) == 12  # 2 endpoints + 10 intermediate
-
-
-def test_densify_geodesic_midpoint_bends_north_of_rhumb():
-    # A great circle from Houston to Lagos bows north of the straight lng/lat line.
-    pts = densify_geodesic(-95.37, 29.76, 3.38, 6.52, n_intermediate=1)
-    mid_lat = pts[1][1]
-    linear_mid_lat = (29.76 + 6.52) / 2
-    assert mid_lat > linear_mid_lat  # geodesic bows poleward
 
 
 def test_haversine_houston_lagos_about_6500_miles():

@@ -13,10 +13,9 @@ from arcs import (
 )
 from rules.shared import (
     Decision,
-    _card_rows,
     _elapsed_human,
-    _gather_evidence,
     _landing_cluster,
+    _subject_card_rows,
 )
 
 # The impossible-travel severity floor (0..1), scaled by how far the implied speed
@@ -50,34 +49,19 @@ def _eval_geo_velocity(
     cross-card pair implies infinite speed - not travel at all
     (FIX-2026-06-10-geo-velocity-overflow-population-db). Non-finite arcs are
     additionally skipped outright: a zero-elapsed pair is never the headline."""
-    card_id = (focal or {}).get("card_id")
-    if card_id:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT * FROM transactions WHERE card_id = ? ORDER BY timestamp",
-                (card_id,),
-            ).fetchall()
-        ]
-        row_groups = [rows]
-    else:
-        rows = [
-            dict(r)
-            for r in conn.execute("SELECT * FROM transactions ORDER BY timestamp").fetchall()
-        ]
-        # Impossible travel is PER-CARD: consecutive rows across DIFFERENT cards are
-        # not one journey. Detect arcs within each card and union - else an unscoped
-        # multi-card DB (replay.db carries 301 cards / 43k rows) yields ~30k spurious
-        # cross-card arcs, and one Decision each. Grouping preserves per-card
-        # timestamp order (rows are already globally ordered).
-        groups: dict[str | None, list[dict]] = {}
-        for r in rows:
-            groups.setdefault(r.get("card_id"), []).append(r)
-        row_groups = list(groups.values())
+    rows = _subject_card_rows(conn, focal)
+    # Impossible travel is PER-CARD: consecutive rows across DIFFERENT cards are
+    # not one journey. Detect arcs within each card and union - else an unscoped
+    # multi-card DB (replay.db carries 301 cards / 43k rows) yields ~30k spurious
+    # cross-card arcs, and one Decision each. Grouping preserves per-card
+    # timestamp order (rows are already globally ordered).
+    cards: dict[str, list[dict]] = {}
+    for r in rows:
+        cards.setdefault(r["card_id"], []).append(r)
     arcs = [
         a
-        for group in row_groups
-        for a in detect_arcs(group)
+        for card in cards.values()
+        for a in detect_arcs(card)
         if math.isfinite(a["implied_speed_mph"])
     ]
     if not arcs:
@@ -87,62 +71,36 @@ def _eval_geo_velocity(
     # by detect_arcs on the same max-speed arc (per group).
     ordered = sorted(arcs, key=lambda a: (not a["is_hero"],))
     by_id = {r["id"]: r for r in rows}
-    cards: dict[str, list[dict]] = {}  # each card's rows, loaded once per evaluation
-    return [_build_decision(conn, rule, arc, by_id, cards) for arc in ordered]
+    return [_build_decision(rule, arc, by_id, cards) for arc in ordered]
 
 
-def _build_decision(
-    conn: sqlite3.Connection,
-    rule: dict,
-    arc: dict,
-    by_id: dict,
-    cards: dict[str, list[dict]],
-) -> Decision:
+def _build_decision(rule: dict, arc: dict, by_id: dict, cards: dict[str, list[dict]]) -> Decision:
     """Build one IMPOSSIBLE TRAVEL Decision from a single impossible arc's two
-    endpoint transactions. `cards` caches `_card_rows` per card across arcs."""
+    endpoint transactions. `cards` holds each card's rows in time order."""
     prev_id, curr_id = arc["id"].split("->", 1)
     prev, curr = by_id[prev_id], by_id[curr_id]
-    if curr["card_id"] not in cards:
-        cards[curr["card_id"]] = _card_rows(conn, curr["card_id"])
     card = cards[curr["card_id"]]
 
     dist = haversine_miles(
         prev["merchant_lat"], prev["merchant_lng"], curr["merchant_lat"], curr["merchant_lng"]
     )
     speed = arc["implied_speed_mph"]
-    # Display-only: fraud vs auth path colouring. Evidence and severity never read it.
+    # Display-only: fraud vs auth path colouring. Severity never reads it.
     subject_kind = "fraud" if curr.get("is_fraud") == 1 else "auth"
 
     inputs = [
-        {
-            "label": "Last card-present swipe",
-            "value": f'{prev["merchant_name"]} ({prev.get("merchant_country", "US")})',
-        },
-        {
-            "label": "Next authorization",
-            "value": f'{curr["merchant_name"]} ({curr.get("merchant_country", "US")})',
-        },
-        {"label": "Elapsed", "value": _elapsed_human(prev["timestamp"], curr["timestamp"])},
-        {"label": "Great-circle distance", "value": f"{round(dist):,} mi"},
+        {"label": "Time between", "value": _elapsed_human(prev["timestamp"], curr["timestamp"])}
     ]
     thresholds = [
         {
-            "label": "Implied travel speed",
-            "actual": f"{round(speed)} mph",
-            "bound": f"{round(SPEED_THRESHOLD_MPH)} mph jet-cruise",
-            "breached": speed > SPEED_THRESHOLD_MPH,
+            "label": "Speed needed",
+            "actual": f"{round(speed):,} mph",
+            "bound": f"over {round(SPEED_THRESHOLD_MPH)} mph",
         },
         {
-            "label": "Min separation",
+            "label": "Distance",
             "actual": f"{round(dist):,} mi",
-            "bound": f"{round(MIN_IMPOSSIBLE_DISTANCE_MI)} mi",
-            "breached": False,
-        },
-        {
-            "label": "Card-present both ends",
-            "actual": "true",
-            "bound": "no air-gap possible",
-            "breached": True,
+            "bound": f"{round(MIN_IMPOSSIBLE_DISTANCE_MI)} mi or more",
         },
     ]
     severity = _severity(card, curr, speed)
@@ -163,7 +121,6 @@ def _build_decision(
         thresholds=thresholds,
         verdict=rule.get("verdict", "IMPOSSIBLE TRAVEL"),
         decision=rule.get("decision", "DECLINE"),
-        evidence=_gather_evidence(card, curr),
         severity=severity,
     )
 

@@ -8,8 +8,8 @@ read works on a live book where no label exists yet.
 Scoping: with a focal card the rule answers for THAT card only. It fires when the
 focal card is itself compromised shortly after using a terminal that enough other
 compromised cards also used; the other cards enter the Decision only as the
-explicit CPP evidence list and as the terminal's trigger visits. With no focal
-card (the population pack's scale view) it emits one Decision per CPP terminal.
+terminal's trigger visits. With no focal card (the population pack's scale view)
+it emits one Decision per CPP terminal.
 """
 
 from __future__ import annotations
@@ -51,15 +51,13 @@ _DEFAULT_WINDOW_DAYS = 30.0
 _DEFAULT_MIN_CARDS = 5
 _DEFAULT_MIN_SHARE = 0.5
 
-_EVIDENCE_PEERS = 10  # peer-card rows listed; the rest are summarized and live in the triggers
-
 
 def _compromise_events(rows: list[dict]) -> list[dict]:
     """Every observable compromise event on one card's chronological rows: the first swipe
-    of each chip-fallback run of >= 2. Each is {"ts": datetime, "tx_id": str, "swipes": int}."""
+    of each chip-fallback run of >= 2. Each is {"ts": datetime, "tx_id": str}."""
     fallbacks = [r for r in rows if r.get("pos_entry_mode") == "chip_fallback_swipe"]
     return [
-        {"ts": _parse_ts(run[0]["timestamp"]), "tx_id": run[0]["id"], "swipes": len(run)}
+        {"ts": _parse_ts(run[0]["timestamp"]), "tx_id": run[0]["id"]}
         for run in _gap_runs(fallbacks, _FB_WINDOW_MIN)
         if len(run) >= _FB_MIN_RUN
     ]
@@ -114,7 +112,7 @@ def _assess_terminal(
     visits = [
         {**dict(r), "ts": _parse_ts(r["timestamp"])}
         for r in conn.execute(
-            "SELECT id, card_id, timestamp, merchant_name FROM transactions "
+            "SELECT id, card_id, timestamp FROM transactions "
             "WHERE terminal_id = ? AND is_card_present = 1 ORDER BY timestamp, id",
             (terminal_id,),
         )
@@ -147,21 +145,15 @@ def _assess_terminal(
         return None
     return {
         "terminal_id": terminal_id,
-        "merchant": hits[0]["visit"]["merchant_name"],
         "first": first,
         "last": last,
         "share": share,
-        "visitors": len(in_window),
         "hits": hits,
     }
 
 
-def _day(ts: datetime) -> str:
-    return ts.date().isoformat()
-
-
-def _event_phrase(event: dict) -> str:
-    return f"{event['swipes']} chip-fallback swipes {_day(event['ts'])}"
+def _month_day(ts: datetime) -> str:
+    return f"{ts:%b} {ts.day}"
 
 
 def _eval_common_point(
@@ -196,58 +188,32 @@ def _build_decision(
     window: timedelta,
 ) -> Decision:
     hits = finding["hits"]
-    peers = [h for h in hits if h is not own]
-    span = f"{_day(finding['first'])} to {_day(finding['last'])}"
+    dates = dict.fromkeys((_month_day(finding["first"]), _month_day(finding["last"])))
     inputs = [
+        {"label": "Dates of use", "value": " to ".join(dates)},
         # `field` names the pivot column for a consumer that can open all matches for it.
         {"label": "Terminal", "value": finding["terminal_id"], "field": "terminal_id"},
-        {"label": "Merchant", "value": finding["merchant"]},
-        {"label": "Exposure window", "value": span},
     ]
-    lag_days: int | None
-    if own is not None:
-        lag_days = (own["event"]["ts"].date() - own["visit"]["ts"].date()).days
-        inputs += [
-            {"label": "This card's visit", "value": _day(own["visit"]["ts"])},
-            {"label": "This card's compromise", "value": _event_phrase(own["event"])},
-            {"label": "Other compromised cards", "value": str(len(peers))},
-        ]
-    else:
-        lag_days = None
-        inputs.append({"label": "Compromised cards", "value": str(len(hits))})
     thresholds = [
         {
-            "label": "Compromised cards at terminal",
+            "label": "Cards with this sign",
             "actual": str(len(hits)),
-            "bound": f">= {min_cards}",
-            "breached": True,
+            "bound": f"{min_cards} or more",
         },
         {
-            "label": "Share of window visitors compromised",
-            "actual": f"{len(hits)}/{finding['visitors']} ({finding['share']:.0%})",
-            "bound": f">= {min_share:.0%}",
-            "breached": True,
-        },
-        {
-            "label": "Visit to compromise",
-            "actual": f"{lag_days} d" if lag_days is not None else "per card",
-            "bound": f"<= {window.days} d",
-            "breached": False,
+            "label": "Share of the cards used there",
+            "actual": f"{finding['share']:.0%}",
+            "bound": f"{min_share:.0%} or more",
         },
     ]
-    shown = peers[:_EVIDENCE_PEERS]
-    evidence = [
-        {
-            "label": f"Card {i + 1}",
-            "value": f"{h['card_id']} visited {_day(h['visit']['ts'])}, "
-            f"{_event_phrase(h['event'])}",
-            "entity_ref": h["visit"]["id"],
-        }
-        for i, h in enumerate(shown)
-    ]
-    if len(peers) > len(shown):
-        evidence.append(
-            {"label": "More cards", "value": f"+{len(peers) - len(shown)} more at this terminal"}
+    if own is not None:
+        lag_days = (own["event"]["ts"].date() - own["visit"]["ts"].date()).days
+        thresholds.append(
+            {
+                "label": "Repeated stripe swipes on this card",
+                "actual": f"{lag_days} day{'' if lag_days == 1 else 's'} later",
+                "bound": f"{window.days} days or less",
+            }
         )
     visit_ids = [h["visit"]["id"] for h in hits]
     if own is not None:
@@ -275,6 +241,5 @@ def _build_decision(
         thresholds=thresholds,
         verdict=rule.get("verdict", "COMMON POINT OF PURCHASE"),
         decision=rule.get("decision", "REVIEW"),
-        evidence=evidence,
         severity=round(finding["share"], 2),
     )

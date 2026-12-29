@@ -16,6 +16,7 @@ disclaimer the style keeps from OSM Bright.
 | Basemap style "Liberty" | [OpenFreeMap](https://openfreemap.org) ([hyperknot/openfreemap-styles](https://github.com/hyperknot/openfreemap-styles)), a fork of OSM Liberty, itself a fork of OSM Bright | code BSD 3-Clause, design CC BY 4.0 | `frontend/investigator/src/lib/globe/basemap/liberty.json`, note in `frontend/investigator/public/basemap/LICENSE.txt` |
 | Sprite sheet | the same style; Maki POI icon set | CC0 1.0 Universal | `frontend/investigator/public/basemap/sprites/` |
 | Glyph ranges of Noto Sans (Regular, Bold, Italic; Latin ranges) | as served by OpenFreeMap | SIL Open Font License 1.1 | `frontend/investigator/public/basemap/fonts/` |
+| Right-to-left text helper | npm package [`@mapbox/mapbox-gl-rtl-text`](https://github.com/mapbox/mapbox-gl-rtl-text) 0.3.0, with parts of ICU | BSD 2-Clause; ICU under the Unicode licence | `frontend/investigator/public/basemap/mapbox-gl-rtl-text.js`, licence in `licenses/` beside it |
 | World layer: oceans, land borders, country label points | [Natural Earth](https://www.naturalearthdata.com) 1:110m, from [nvkelso/natural-earth-vector](https://github.com/nvkelso/natural-earth-vector) at v5.1.2 | public domain | `frontend/investigator/public/data/world/world.json`, note in `LICENSE.txt` beside it |
 | Map tiles (requested at run time, not stored): vector tiles and the Natural Earth shaded relief | `tiles.openfreemap.org` | credit shown in the app: OpenFreeMap, (c) OpenMapTiles, data from OpenStreetMap; Natural Earth is public domain | not in the repo |
 
@@ -33,7 +34,6 @@ The style, sprites, glyphs and world data were fetched once on 2026-11-14 by
 | Family | Used in | Project | License | Where |
 |---|---|---|---|---|
 | Atkinson Hyperlegible Mono | investigator | [googlefonts/atkinson-hyperlegible-next-mono](https://github.com/googlefonts/atkinson-hyperlegible-next-mono) | SIL Open Font License 1.1 | `frontend/investigator/public/fonts/OFL-AtkinsonMono.txt` |
-| Hanken Grotesk | investigator (the file ships and the stylesheet declares it; no rule uses it today) | [marcologous/hanken-grotesk](https://github.com/marcologous/hanken-grotesk) | SIL Open Font License 1.1 | `frontend/investigator/public/fonts/OFL-HankenGrotesk.txt` |
 | Atkinson Hyperlegible Next | investigator | [googlefonts/atkinson-hyperlegible-next](https://github.com/googlefonts/atkinson-hyperlegible-next) | SIL Open Font License 1.1 | `frontend/investigator/public/fonts/OFL-AtkinsonNext.txt` |
 | Fraunces | customer | npm package `@fontsource-variable/fraunces` 5.2.9 | SIL Open Font License 1.1 | the package's `LICENSE` file |
 | Hanken Grotesk | customer | npm package `@fontsource-variable/hanken-grotesk` 5.2.8 | SIL Open Font License 1.1 | the package's `LICENSE` file |
@@ -50,6 +50,7 @@ Investigator app (`frontend/investigator/package.json`):
 | react, react-dom 19 | MIT |
 | zustand 5 | MIT |
 | lucide-react | ISC |
+| prosemirror-commands, prosemirror-history, prosemirror-keymap, prosemirror-model, prosemirror-schema-list, prosemirror-state, prosemirror-transform, prosemirror-view 1 | MIT |
 
 Customer app (`frontend/customer/package.json`): react, react-dom (MIT), zustand (MIT), lucide-react
 (ISC), and the two font packages above.
@@ -60,12 +61,10 @@ Backend (`backend/requirements.txt`):
 |---|---|
 | fastapi | MIT |
 | uvicorn | BSD-3-Clause |
-| pyproj | MIT |
 | scikit-learn | BSD-3-Clause |
 | numpy | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
 | joblib | BSD-3-Clause |
 | httpx | BSD-3-Clause |
-| python-dotenv | BSD-3-Clause |
 
 The scenario generator under `backend/generators/concordia/` is not needed to run the apps and
 none of the commands in the README installs its packages. It is built on Concordia

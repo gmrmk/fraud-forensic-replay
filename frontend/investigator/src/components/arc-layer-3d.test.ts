@@ -25,6 +25,7 @@ describe("pathBlend", () => {
 // compile status reads false, and the layer throws inside MapLibre's frame.
 describe("createArcLayer on a lost WebGL context", () => {
   const arc: Path = {
+    id: "data:fraud:",
     kind: "fraud",
     color: [1, 0.24, 0.18],
     points: [
@@ -35,7 +36,6 @@ describe("createArcLayer on a lost WebGL context", () => {
       { ts: 1000, frac: 0 },
       { ts: 2000, frac: 1 },
     ],
-    loft: false,
     territory: false,
   };
   const args = {
@@ -96,6 +96,7 @@ describe("createArcLayer on a lost WebGL context", () => {
       uniform3f: vi.fn(),
       enable: vi.fn(),
       blendFunc: vi.fn(),
+      blendFuncSeparate: vi.fn(),
       depthMask: vi.fn(),
     };
     return { gl, calls };
@@ -122,6 +123,44 @@ describe("createArcLayer on a lost WebGL context", () => {
     expect(calls.createShader).toHaveBeenCalledTimes(2);
     expect(calls.useProgram).toHaveBeenCalledTimes(1);
     expect(calls.drawArrays).toHaveBeenCalledTimes(1);
+  });
+
+  // The lines outside the open set. The dark theme adds light to light, so many weak grey lines would add up
+  // to a bright one: the grey ones are mixed plainly, and none has a bright end or a fading tail.
+  it.each(["dark", "light"])("draws an unlit line in its one grey, plainly mixed and even along its length (%s)", (theme) => {
+    document.documentElement.setAttribute("data-theme", theme);
+    const { gl } = fakeGl(false);
+    const named = Object.assign(gl, {
+      getUniformLocation: (_p: unknown, name: string) => name,
+      SRC_ALPHA: "src",
+      ONE: "one",
+      ONE_MINUS_SRC_ALPHA: "rest",
+    });
+    const layer = createArcLayer(() => paths, () => 1, "#4b4e53");
+    layer.render!(named as never, args as never);
+    document.documentElement.removeAttribute("data-theme");
+    expect(layer.id).toBe("arc-3d-unlit");
+    // The second pair keeps the canvas solid under the line: a canvas made thinner there lets the page show
+    // through, and on the light page the grey came out nearly white.
+    expect(gl.blendFuncSeparate).toHaveBeenCalledWith("src", "rest", "one", "rest");
+    expect(gl.blendFunc, "nothing sets the canvas's own share again").not.toHaveBeenCalled();
+    const [, r, g, b] = gl.uniform3f.mock.calls[0];
+    expect([r, g, b].map((v) => Math.round((v as number) * 255))).toEqual([0x4b, 0x4e, 0x53]);
+    const set = Object.fromEntries(gl.uniform1f.mock.calls as [string, number][]);
+    expect(set.u_tipMix).toBe(0);
+    // The tail's brightness at the start of the whole line, as the shader reckons it: as bright as its end.
+    expect(Math.exp(-1 / set.u_trailLen)).toBeGreaterThan(0.99);
+  });
+
+  // The point after the last drawn one is not on screen yet, so it must not turn the line's end. The
+  // same assignment also serves the one-sided case further down, hence the match on the whole branch
+  // and on its place ahead of the central difference.
+  it("the vertex source takes the direction from the previous point at the last drawn point", () => {
+    const { gl } = fakeGl(false);
+    makeLayer().render!(gl as never, args as never);
+    expect(gl.shaderSource.mock.calls[0][1]).toMatch(
+      /if \(okPrev && a_t >= u_frac - 1e-4 &&[^{]*\{\s*d = \(ndcHere - ndcPrev\) \* u_viewport;[^\n]*\s*\} else if \(okPrev && okNext/,
+    );
   });
 
   it("a layer that sat out a lost frame builds its program on the next live frame", () => {

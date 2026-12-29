@@ -1,7 +1,7 @@
 import type { Transaction } from "./types";
 
 /** Parse the seed's ISO TEXT timestamp to epoch ms - same as the investigator. */
-export const txMs = (tx: Transaction): number => Date.parse(tx.timestamp);
+const txMs = (tx: Transaction): number => Date.parse(tx.timestamp);
 
 /** Transactions posted at or before the playhead `t`, newest first. */
 export function visibleTxns(txns: readonly Transaction[], t: number): Transaction[] {
@@ -18,6 +18,12 @@ export function fraudAlerted(visible: readonly Transaction[]): boolean {
   return visible.some((x) => x.is_fraud === 1);
 }
 
+/** A category code of the data ("fast_food") as words. */
+export const categoryLabel = (code: string): string => {
+  const words = code.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 // Owner rule: every brand on screen is fictional; the seeded card's real network reads as V***.
 export const maskBrand = (s: string): string => s.replace(/visa/gi, (m) => `${m[0]}***`);
 
@@ -30,10 +36,8 @@ export function greetingFor(t: number): string {
 export const dayLine = (t: number): string =>
   new Date(t).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: HOUSTON });
 
-export const availableCredit = (limit: number, balance: number): number => limit - balance;
-
 /** Great-circle miles (haversine, mean Earth radius in miles). */
-export function milesBetween(aLat: number, aLng: number, bLat: number, bLng: number): number {
+function milesBetween(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * 3958.8 * Math.asin(Math.sqrt(h));

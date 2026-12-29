@@ -87,7 +87,7 @@ describe("SharedValuesSection: the mark of a row follows the theme and the colou
     expect(ink.get("console_signin")?.mark).toBe("#198522");
     expect(ink.get("key_event")?.mark).toBe("#8e4aff");
     const { container } = showStory();
-    expect(markOf(container, "Console sign-in")).toBe("#198522");
+    expect(markOf(container, "Console login")).toBe("#198522");
     expect(markOf(container, "API key event")).toBe("#8e4aff");
   });
 
@@ -95,10 +95,10 @@ describe("SharedValuesSection: the mark of a row follows the theme and the colou
     useTheme.setState({ theme: "light", color: "monochrome" });
     const ink = storyInk(platform, "light", "monochrome");
     const { container } = showStory();
-    expect(markOf(container, "Console sign-in")).toBe(ink.get("console_signin")?.mark);
+    expect(markOf(container, "Console login")).toBe(ink.get("console_signin")?.mark);
     expect(markOf(container, "API key event")).toBe(ink.get("key_event")?.mark);
     // The state moves them off the manifest colour, so the test cannot pass by accident.
-    expect(markOf(container, "Console sign-in")).not.toBe("#7ee787");
+    expect(markOf(container, "Console login")).not.toBe("#7ee787");
   });
 
   it("a live switch moves the marks of the mounted section", () => {
@@ -111,7 +111,7 @@ describe("SharedValuesSection: the mark of a row follows the theme and the colou
   it("PIN: in dark neon a story's own kinds draw the manifest colour", () => {
     useTheme.setState({ theme: "dark", color: "neon" });
     const { container } = showStory();
-    expect(markOf(container, "Console sign-in")).toBe("#7ee787");
+    expect(markOf(container, "Console login")).toBe("#7ee787");
     expect(markOf(container, "API key event")).toBe("#c4a1ff");
   });
 

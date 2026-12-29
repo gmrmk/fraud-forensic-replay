@@ -25,35 +25,35 @@ describe("NotesBody", () => {
   it("a decision's notes show outcome, decided by, decided at in replay time, the note and the target", () => {
     render(<NotesBody entity={carol} node={verdictNode} />);
     expect(screen.getByText("ATO")).toHaveAttribute("data-tone", "fail");
-    expect(screen.getByText("FAIL")).toBeInTheDocument();
-    expect(screen.getByText("investigator")).toBeInTheDocument();
-    expect(screen.getByText("Tue Jun 9 · 9:40a")).toHaveAttribute("title", "2026-06-09T09:40:00-05:00");
+    expect(screen.getByText("Fail")).toBeInTheDocument();
+    expect(screen.getByText("Investigator")).toBeInTheDocument();
+    expect(screen.getByText("Tue, Jun 9 at 9:40 AM")).toHaveAttribute("title", "2026-06-09T09:40:00-05:00");
     expect(screen.getByText("Account takeover. Line two.")).toBeInTheDocument();
     expect(screen.getByText("Carol · Branson, MO")).toBeInTheDocument();
   });
 
-  it("a status that only repeats its word is not printed: PASSED shows once, with no PASS beside it", () => {
+  it("a status that only repeats its word is not printed: PASSED shows once, with no Pass beside it", () => {
     const cleared = manifestRowToEntity(verdictNode, {
       id: "d3", state: "PASS", finding: "PASSED", memo: "No action.", who: "investigator",
       subject: "Cora · Tahoe, CA", acct: "a2", when: "2026-06-09T10:30:00-05:00", y: 38.9, x: -120,
     });
     render(<NotesBody entity={cleared} node={verdictNode} />);
     expect(screen.getByText("PASSED")).toHaveAttribute("data-tone", "pass");
-    expect(screen.queryByText("PASS")).toBeNull();
+    expect(screen.queryByText("Pass")).toBeNull();
   });
 
-  // A pin: the notes rows keep their own look and take no library icon (icons plan 6.2 task 12); it asserts an unchanged state.
+  // A pin: the notes rows keep their own look and take no library icon.
   it("draws no library icon", () => {
     const { container } = render(<NotesBody entity={carol} node={verdictNode} />);
-    expect(screen.getByText("FAIL")).toBeInTheDocument();
-    expect(screen.getByText("investigator")).toBeInTheDocument();
+    expect(screen.getByText("Fail")).toBeInTheDocument();
+    expect(screen.getByText("Investigator")).toBeInTheDocument();
     expect(container.querySelector("svg.lucide")).toBeNull();
   });
 
   it("a node without a decision mapping says so and invents nothing", () => {
     render(<NotesBody entity={carol} node={plainNode} />);
     expect(screen.getByText("This scenario has no notes.")).toBeInTheDocument();
-    expect(screen.queryByText("investigator")).toBeNull();
+    expect(screen.queryByText("Investigator")).toBeNull();
   });
 });
 
@@ -75,7 +75,7 @@ describe("PileBody", () => {
     if (w.kind === "detail" && w.entity.kind === "entity") expect(w.entity.entity.id).toBe("d2");
   });
 
-  it("a queued event's row shows the rule's flag and opens the rule that queued it", () => {
+  it("a queued event's row shows the rule's flag, opens the rule that queued it and closes it", () => {
     const ev = manifestRowToEntity(recordNode, { id: "r1", acct: "a1", when: "2026-06-08T09:08:51-05:00", y: 52.37, x: 4.9 });
     const rule = { id: "rule-x:r1", rule: { id: "rule-x", label: "rule-x", kind: "k" }, triggerEntityIds: ["s1", "r1"] } as Decision;
     useDecisionData.setState({ reached: [rule] });
@@ -83,6 +83,8 @@ describe("PileBody", () => {
     expect(screen.getByText("rule-x")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open rule: r1" }));
     expect(useMatches.getState().active).toEqual({ mode: "rule", decisionId: "rule-x:r1" });
+    fireEvent.click(screen.getByRole("button", { name: "Open rule: r1" }));
+    expect(useMatches.getState().active).toBeNull();
   });
 
   describe("a target the rows share", () => {

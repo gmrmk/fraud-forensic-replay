@@ -26,8 +26,6 @@ interface SnapshotInputs {
   places: Place[];
   fraudTransactions: Transaction[];
   genericData: GeoJSON.FeatureCollection;
-  showAuths: boolean;
-  showLogins: boolean;
   showPlaces: boolean;
   showTimezone: boolean;
 }
@@ -40,8 +38,6 @@ export function useGlobeSourceSnapshot({
   places,
   fraudTransactions,
   genericData,
-  showAuths,
-  showLogins,
   showPlaces,
   showTimezone,
 }: SnapshotInputs): void {
@@ -52,8 +48,6 @@ export function useGlobeSourceSnapshot({
       places,
       fraudTransactions,
       genericData,
-      showAuths,
-      showLogins,
       showPlaces,
       showTimezone,
       // The bands FC is the lazy-fetch cache; the night/terminator GEOMETRY is
@@ -70,8 +64,6 @@ export function useGlobeSourceSnapshot({
     places,
     fraudTransactions,
     genericData,
-    showAuths,
-    showLogins,
     showPlaces,
     showTimezone,
   ]);

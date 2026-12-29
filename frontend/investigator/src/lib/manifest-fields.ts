@@ -16,8 +16,9 @@
 import { parseTemplateFields } from "./scenarios";
 export { parseTemplateFields } from "./scenarios";
 import type { ScenarioNode } from "./scenarios";
-import { formatHoustonDateTime } from "./houston-day";
+import { stamp as stampWords } from "./time-words";
 import { statusAddsInformation } from "./verdicts";
+import { codeWords, saidField } from "./plain-case";
 
 
 
@@ -53,12 +54,13 @@ export function classifyField(fieldKey: string, node: ScenarioNode): FieldClass 
  *  - currency fields (finite number) -> two decimal places
  *  - 0|1 boolean-flag fields (is_*, two_fa_*, has_*) -> "Yes" / "No"
  *  - booleans -> "Yes" / "No"
- *  - ISO datetime strings -> Houston time, the timeline's style (the raw value stays on the entry)
+ *  - ISO datetime strings -> Houston time as `stamp` writes it (the raw value stays on the entry)
+ *  - a code with underscores or a plus -> words (see codeWords)
  *  - a list -> its values, each formatted, separated by commas
  *  - everything else -> String() */
-export function formatFieldValue(fieldKey: string, raw: unknown): string {
+export function formatFieldValue(fieldKey: string, raw: unknown, stamp: (value: string) => string = stampWords): string {
   if (raw == null) return "-";
-  if (Array.isArray(raw)) return raw.map((v) => formatFieldValue(fieldKey, v)).join(", ");
+  if (Array.isArray(raw)) return raw.map((v) => formatFieldValue(fieldKey, v, stamp)).join(", ");
   if (
     typeof raw === "number" &&
     MONEY_FIELD_PATTERN.test(fieldKey) &&
@@ -67,7 +69,7 @@ export function formatFieldValue(fieldKey: string, raw: unknown): string {
     return raw.toFixed(2);
   }
   if (typeof raw === "boolean") return raw ? "Yes" : "No";
-  if (typeof raw === "string") return formatHoustonDateTime(raw);
+  if (typeof raw === "string") return codeWords(stamp(raw));
   if (typeof raw === "number" && (raw === 0 || raw === 1)) {
     const lc = fieldKey.toLowerCase();
     if (lc.startsWith("is_") || lc.startsWith("two_fa") || lc.startsWith("has_")) {
@@ -98,6 +100,7 @@ const LABEL_INITIALISMS = new Set([
 const LABEL_PHRASE_FIXES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\btwo[\s_]*fa\b/gi, "2FA"],
   [/\b2fa\b/gi, "2FA"],
+  [/\bsign[\s-]?in(s?)\b/gi, "Login$1"],
 ];
 
 /** Title-case a humanized label: apply phrase fixes, then per-word title-case
@@ -153,6 +156,7 @@ export interface ManifestFieldEntry {
 export function buildFieldEntries(
   fields: Record<string, unknown>,
   node: ScenarioNode,
+  stamp?: (value: string) => string,
 ): ManifestFieldEntry[] {
   const skipCoords = new Set<string>();
   if (node.coords) {
@@ -177,14 +181,15 @@ export function buildFieldEntries(
   const pivotable = new Set(node.pivotable ?? []);
 
   const entries: ManifestFieldEntry[] = [];
-  for (const [key, raw] of Object.entries(fields)) {
+  for (const [key, held] of Object.entries(fields)) {
     if (ALWAYS_SKIP_FIELDS.has(key)) continue;
     if (skipCoords.has(key)) continue;
+    const raw = saidField(key, held, node.decision);
     const fieldClass = classifyField(key, node);
     entries.push({
       key,
       label: labelForField(key),
-      value: formatFieldValue(key, raw),
+      value: formatFieldValue(key, raw, stamp),
       raw,
       fieldClass,
       isHeadline: headlines.has(key),
@@ -199,20 +204,27 @@ export function buildFieldEntries(
   return entries.sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key));
 }
 
+/** The record's own moment is called "Time", as on every other surface; any other field keeps its own name. */
+const labelIn = (key: string, node: ScenarioNode): string => (key === node.timestamp ? "Time" : labelForField(key));
+
 /** Entries for one declared section, in the section's own order. A key the record lacks
  *  renders as "-" (flagged, never dropped). The timestamp is included when a section names it. */
 export function sectionEntries(
   fields: Record<string, unknown>,
   node: ScenarioNode,
   keys: readonly string[],
+  stamp?: (value: string) => string,
 ): ManifestFieldEntry[] {
   const headlines = headlineFields(node);
-  return keys.map((key) => ({
-    key,
-    label: labelForField(key),
-    value: formatFieldValue(key, fields[key]),
-    raw: fields[key],
-    fieldClass: classifyField(key, node),
-    isHeadline: headlines.has(key),
-  }));
+  return keys.map((key) => {
+    const raw = saidField(key, fields[key], node.decision);
+    return {
+      key,
+      label: labelIn(key, node),
+      value: formatFieldValue(key, raw, stamp),
+      raw,
+      fieldClass: classifyField(key, node),
+      isHeadline: headlines.has(key),
+    };
+  });
 }

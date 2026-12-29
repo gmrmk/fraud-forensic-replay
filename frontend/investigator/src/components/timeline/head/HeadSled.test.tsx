@@ -115,7 +115,7 @@ describe("HeadSled", () => {
     // happy-dom drops a colour written with a variable, so the source is read instead.
     const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "HeadSled.tsx"), "utf8");
     expect(source).toContain("rgb(var(--text-rgb))");
-    expect(source).toContain("rgb(var(--glass-tint) / 0.5)");
+    expect(source).toContain("rgb(var(--panel-base) / 0.5)");
   });
 });
 
@@ -142,27 +142,64 @@ describe("LaneFigure", () => {
     expect(figure(container)).toBeNull();
   });
 
-  it("stands right of the line in the first half of its bar and left in the second half", () => {
+  it("stays right of the line from hour to hour, and through the whole of each", () => {
     const { container } = render(<LaneFigure laneId="lane-a" lane={lane} project={project} name="Lane A" plotPx={1000} />);
-    setPlayhead(FIRST + 1.25 * HOUR);
+    for (let hours = 0; hours < 9; hours += 0.25) {
+      setPlayhead(FIRST + hours * HOUR);
+      expect(figure(container)!.getAttribute("data-side"), String(hours)).toBe("right");
+    }
+  });
+
+  it("stands left near the plot's right end, by the room a number needs and not a share of the plot", () => {
+    // A quarter into the last bar the line is at 92.5 percent of the plot. Every number keeps the 72.2 px
+    // of the widest one: they fit on a plot of 970 px (897.25 + 72.2) and not on one of 960 (888 + 72.2).
+    setPlayhead(FIRST + 9.25 * HOUR);
+    const { container, rerender } = render(<LaneFigure laneId="lane-a" lane={lane} project={project} name="Lane A" plotPx={970} />);
     expect(figure(container)!.getAttribute("data-side")).toBe("right");
-    setPlayhead(FIRST + 1.5 * HOUR);
-    expect(figure(container)!.getAttribute("data-side")).toBe("left");
-    setPlayhead(FIRST + 1.75 * HOUR);
+    rerender(<LaneFigure laneId="lane-a" lane={lane} project={project} name="Lane A" plotPx={960} />);
     expect(figure(container)!.getAttribute("data-side")).toBe("left");
   });
 
-  it("stands left near the plot's right end, by its measured width and not a share of the plot", () => {
-    // The last bar holds 4,133.57: eight characters, 59.56 px with its padding and gap. A quarter
-    // into that bar the line is at 92.5 percent of the plot, so the figure fits to its right on a
-    // plot of 800 px (740 + 59.56 is 799.56) and does not on one of 790 px (730.75 + 59.56).
-    setPlayhead(FIRST + 9.25 * HOUR);
-    const { container, rerender } = render(<LaneFigure laneId="lane-a" lane={lane} project={project} name="Lane A" plotPx={1244} />);
-    expect(figure(container)!.getAttribute("data-side")).toBe("right");
-    rerender(<LaneFigure laneId="lane-a" lane={lane} project={project} name="Lane A" plotPx={800} />);
-    expect(figure(container)!.getAttribute("data-side")).toBe("right");
-    rerender(<LaneFigure laneId="lane-a" lane={lane} project={project} name="Lane A" plotPx={790} />);
-    expect(figure(container)!.getAttribute("data-side")).toBe("left");
+  describe("a number that is kept", () => {
+    // Bars in the first and the fifth hour, nothing between them.
+    const gap: LaneModel = { ...lane, bars: [lane.bars[1], { ...lane.bars[2], t: FIRST + 5 * HOUR }].map((b, i) => (i === 0 ? { ...b, t: FIRST + HOUR } : b)) };
+    const kept = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-lane-last]");
+    const mountGap = (keep: boolean) => render(<LaneFigure laneId="lane-a" lane={gap} project={project} name="Lane A" plotPx={1000} keep={keep} />).container;
+
+    it("stands until the next bar begins, muted, in the place of the number before it", () => {
+      const container = mountGap(true);
+      setPlayhead(FIRST + 1.5 * HOUR);
+      expect(kept(container)).toBeNull();
+      expect(figure(container)!.textContent).toBe("4,061.71");
+      expect(figure(container)!.className).toContain("text-text");
+      for (const hours of [2, 3.5, 4.99]) {
+        setPlayhead(FIRST + hours * HOUR);
+        expect(kept(container)!.textContent, String(hours)).toBe("4,061.71");
+        expect(kept(container)!.className).toContain("--caption-on-glass");
+        expect(kept(container)!.getAttribute("data-side")).toBe("right");
+      }
+      setPlayhead(FIRST + 5 * HOUR);
+      expect(kept(container)).toBeNull();
+      expect(figure(container)!.textContent).toBe("4,133.57");
+    });
+
+    it("says whose hour it is, and is not read as the number of the playhead's own hour", () => {
+      const container = mountGap(true);
+      setPlayhead(FIRST + 3 * HOUR);
+      expect(container.querySelector("[data-lane-figure], [data-lane-figure-value]")).toBeNull();
+      expect(kept(container)!.getAttribute("data-tip")).toContain("Lane A, the last value before the playhead");
+      expect(kept(container)!.getAttribute("data-tip")).toContain(span(FIRST + HOUR, HOUR, "12h"));
+    });
+
+    it("needs a bar before it, and a lane that asks for it", () => {
+      const container = mountGap(true);
+      setPlayhead(FIRST + 0.5 * HOUR);
+      expect(kept(container)).toBeNull();
+      const plain = mountGap(false);
+      setPlayhead(FIRST + 3 * HOUR);
+      expect(kept(plain)).toBeNull();
+      expect(figure(plain)).toBeNull();
+    });
   });
 
   it("places the figure by a transform and carries a tooltip with the hour and the value", () => {

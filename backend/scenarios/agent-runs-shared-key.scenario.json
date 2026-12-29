@@ -1,6 +1,6 @@
 {
   "id": "agent-runs-shared-key",
-  "label": "Platform · runs and a shared key",
+  "label": "Platform, runs and a shared key",
   "db": "data/agent-runs-shared-key.db",
   "home": { "lat": 42, "lng": -95, "zoom": 2.6 },
   "nodes": [
@@ -15,7 +15,7 @@
     {
       "kind": "workspace", "label": "Workspace", "palette": "#7ee787", "source": "json",
       "file": "data/agent-runs-shared-key/workspace.json",
-      "primary": "${workspace_name}", "secondary": "${data_class} · ${workspace_id}",
+      "primary": "${workspace_name}", "secondary": "${data_class}, ${workspace_id}",
       "pivotable": ["workspace_id"],
       "omit": ["timestamp"]
     },
@@ -33,7 +33,7 @@
       "kind": "run_end", "label": "Run end", "palette": "#f5a623", "source": "json",
       "file": "data/agent-runs-shared-key/run_end.json", "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${run_id}", "secondary": "${duration_h} h · ${tool_calls} tool calls · ${safeguard_events} safeguard events",
+      "primary": "${run_id}", "secondary": "${duration_h} h, ${tool_calls} tool calls, ${safeguard_events} safeguard events",
       "pivotable": ["run_id"],
       "sections": [
         { "id": "run", "label": "Run", "fields": ["run_id", "duration_h", "tool_calls", "safeguard_events", "intervened", "fell_back", "timestamp"] },
@@ -45,7 +45,8 @@
       "file": "data/agent-runs-shared-key/key_reach.json", "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
       "path": true, "pathBy": "credential_id", "territory": false,
-      "primary": "${credential_id} · ${workspace_id}", "secondary": "${requests} requests",
+      "country": "country", "city": "city",
+      "primary": "${credential_id}, ${workspace_id}", "secondary": "${requests} requests",
       "pivotable": ["credential_id", "workspace_id"],
       "sections": [
         { "id": "reach", "label": "Reach", "fields": ["credential_id", "workspace_id", "requests", "timestamp", "seconds_since_previous", "km_from_previous"] },
@@ -53,14 +54,14 @@
       ]
     },
     {
-      "kind": "signin", "label": "Sign-in", "palette": "#ff9bd2", "source": "json",
+      "kind": "signin", "label": "Login", "palette": "#ff9bd2", "source": "json",
       "file": "data/agent-runs-shared-key/signin.json",
       "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${outcome} · ${workspace_id}", "secondary": "${network_id} · ${city}",
+      "primary": "${outcome}, ${workspace_id}", "secondary": "${network_id}, ${city}",
       "pivotable": ["workspace_id", "network_id"],
       "sections": [
-        { "id": "sign-in", "label": "Sign-in", "fields": ["workspace_id", "outcome", "method", "client", "timestamp"] },
+        { "id": "sign-in", "label": "Login", "fields": ["workspace_id", "outcome", "method", "client", "timestamp"] },
         { "id": "address", "label": "Address", "fields": ["network_id", "ip", "city", "country"] }
       ]
     },
@@ -68,7 +69,7 @@
       "kind": "decision", "label": "Decision", "palette": "#ff6b6b", "source": "json",
       "file": "data/agent-runs-shared-key/decision.json", "timestamp": "decided_at",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${outcome} · ${target_label}", "secondary": "${decided_by} · ${status}",
+      "primary": "${outcome}, ${target_label}", "secondary": "${decided_by}, ${status}",
       "pivotable": ["org_id"],
       "decision": { "status": "status", "outcome": "outcome", "note": "note", "actor": "decided_by", "target": "target_label", "key": "org_id", "event": "event_ids" }
     }
@@ -77,6 +78,13 @@
   "fields": {
     "credential_id": { "label": "API key" },
     "workspace_id": { "label": "Workspace" }
+  },
+  "matches": {
+    "holders": [
+      { "field": "credential_id", "one": "key", "many": "keys" },
+      { "field": "workspace_id", "one": "workspace", "many": "workspaces" }
+    ],
+    "own": ["credential_id", "workspace_id", "org_id", "run_id"]
   },
   "arrows": [],
   "rules": []

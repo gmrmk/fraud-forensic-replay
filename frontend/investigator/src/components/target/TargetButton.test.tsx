@@ -28,6 +28,21 @@ describe("TargetButton", () => {
     expect(screen.getByLabelText("Go to this event on the map")).toBeInTheDocument();
   });
 
+  it("says what it does in the app's own hover text, so the browser puts no second one over a row's", () => {
+    render(<TargetButton entity={entity} variant="row" />);
+    const button = screen.getByLabelText("Go to this event on the map");
+    expect(button).toHaveAttribute("data-tip", "Go to this event on the map");
+    expect(button).not.toHaveAttribute("title");
+  });
+
+  it("is the icon alone, with no box round it and no glow", () => {
+    render(<TargetButton entity={entity} variant="row" />);
+    const button = screen.getByLabelText("Go to this event on the map");
+    expect(button.getAttribute("style")).toBeNull();
+    expect(button.className).not.toMatch(/(^| |:)(border|shadow)/);
+    expect(button.querySelector("svg")).not.toBeNull();
+  });
+
   it("calls useNavigation.navigate on click", () => {
     render(<TargetButton entity={entity} variant="chrome" />);
     fireEvent.click(screen.getByLabelText("Go to this event on the map"));

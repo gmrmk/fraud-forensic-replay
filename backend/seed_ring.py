@@ -20,7 +20,7 @@ CASHOUT_DAY = datetime(2026, 5, 27, tzinfo=CDT)
 
 # The compromised pump -- a fixed Houston Memorial fuel terminal.
 CPP: dict = {
-    "merchant_name": "Alderlowe Fuel & Go · Pump 4",
+    "merchant_name": "Alderlowe Fuel & Go, Pump 4",
     "merchant_lat": 29.7770,
     "merchant_lng": -95.5460,
     "merchant_country": "US",
@@ -92,7 +92,7 @@ def _cashout(card_id: str, account_id: str, hub: tuple, rng: random.Random) -> l
                 "account_id": account_id,
                 "timestamp": ts.isoformat(),
                 "amount": round(rng.uniform(180, 1300), 2),
-                "merchant_name": f"{['ATM','Mall','Market'][k % 3]} · cash-out",
+                "merchant_name": f"{['ATM','Mall','Market'][k % 3]}, cash-out",
                 "merchant_lat": round(lat + (rng.random() - 0.5) * 0.04, 6),
                 "merchant_lng": round(lng + (rng.random() - 0.5) * 0.04, 6),
                 "merchant_country": country,

@@ -55,8 +55,8 @@ export interface NavigationState {
   /** `pan: false` selects and seeks without moving the camera (the page's first focus: the map
    *  already opened where it would have flown). */
   navigate: (entity: EntityMatch, options?: { pan?: boolean }) => void;
-  /** Pan the globe to a spot without selecting, seeking or pausing (a timeline capsule bringing
-   *  its popout's pin into view). */
+  /** Pan the globe to a spot without selecting, seeking or pausing (the strip's step to the place of
+   *  a decision). */
   panTo: (coords: { lat: number; lng: number }) => void;
   clearPulse: () => void;
 }

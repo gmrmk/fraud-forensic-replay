@@ -29,7 +29,6 @@ export function mlColors(p: ThemePalette): {
 
 /**
  * Data-driven maplibre expression that colours auth/fraud markers on is_fraud.
- * Replaces the hardcoded ML_AUTH_COLOR constant.
  */
 export function mlAuthColorExpr(
   p: ThemePalette,
@@ -125,6 +124,12 @@ export function repaintGlobeColors(
     }
   }
 
+  // The red places: the dot and its halo are filled, the ring is a stroke.
+  for (const id of ["ml-alarm-dot", "ml-alarm-halo"]) {
+    if (map.getLayer(id)) map.setPaintProperty(id, "circle-color", p.alarm);
+  }
+  if (map.getLayer("ml-alarm-ring")) map.setPaintProperty("ml-alarm-ring", "circle-stroke-color", p.alarm);
+
   // Timezone overlay (night fill + UTC-band line + terminator line, then the
   // band fill/highlight/labels) - recolour on a palette change so the overlay
   // tracks the palette like markers.
@@ -149,14 +154,7 @@ export function repaintGlobeColors(
       "sky-horizon-blend": 0.6,
       "horizon-fog-blend": 0.7,
       "fog-ground-blend": 0.9,
-      "atmosphere-blend": [
-        "interpolate",
-        ["linear"],
-        ["zoom"],
-        0, 1,
-        5, 0.55,
-        12, 0,
-      ],
+      "atmosphere-blend": 0,
     });
   } catch {
     // Older MapLibre minor may not support setSky - gracefully degrade.

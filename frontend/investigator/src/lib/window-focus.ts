@@ -5,14 +5,13 @@
  *
  * ponytail: entries are released only by the window's close control (returnFocus) or, for the
  * focus request, by mount or an occluded skip. A popout removed another way (unpinned, then
- * evicted by the next glance or trace) keeps one opener reference until reload; a note window
+ * evicted by the next glance) keeps one opener reference until reload; a note window
  * closed by its x while clean keeps its `noteOpeners` entry the same way. Upgrade path:
  * prune ids that leave usePivotStore's windows from a store subscription.
  */
 const openers = new Map<string, HTMLElement>();
-// A note window's opener, kept apart: the frame's x consumes `openers` (returnFocus) even when a
-// dirty note keeps its window open to ask, and the window's own closes (a new draft's first Save,
-// Discard, the question's Save, Delete) come after that.
+// A note window's opener, kept apart: the window's own closes (a new draft's first Save, Discard, the
+// question's Save, Delete) give the focus back only when there is a kept opener, with no fallback.
 const noteOpeners = new Map<string, HTMLElement>();
 const pending = new Set<string>();
 
@@ -21,6 +20,12 @@ const pending = new Set<string>();
 export function popoutOpened(id: string, opener: HTMLElement | null): void {
   if (opener) openers.set(id, opener);
   pending.add(id);
+}
+
+/** One window takes another's place: its close goes back to where the first was opened from. */
+export function passOpener(from: string, to: string): void {
+  const el = openers.get(from);
+  if (el) openers.set(to, el);
 }
 
 /** A note window's opener: stored for its x (as popoutOpened) and kept for the window's own closes.

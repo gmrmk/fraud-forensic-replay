@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RecordWindow } from "./RecordWindow";
-import { MID, TITLE_CONTRAST, recordAccent, windowInk } from "./record-window";
+import { TITLE_CONTRAST, recordAccent, windowInk } from "./record-window";
 import { COLOR_MODES, THEMES } from "../../theme/axes";
 import { lookupFromContext, type RecordLookup } from "../notes/record-lookup";
 import { CONTEXT, NOTE_TIME, SCENARIO } from "../notes/test-support";
 import { bodyOf, makeNote } from "../../lib/notes/test-fixtures";
+import { moment } from "../../lib/time-words";
 import { RECORD_WINDOW_DIMS } from "../../lib/window-dims";
 import { PIN, STATUS, WINDOW_TITLE, MISSING } from "../../lib/tooltip-words/record-window";
 import { resetNotesTransport, startNotesTransport } from "../../lib/notes-io/session";
@@ -55,7 +56,7 @@ describe("RecordWindow: the frame and its first line", () => {
   it("is a dialog named with the record's id and Your mark", () => {
     show();
     expect(screen.getByRole("dialog", { name: WINDOW_TITLE("rec-1") })).toBeInTheDocument();
-    expect(WINDOW_TITLE("rec-1")).toBe(`rec-1 ${MID} Your mark`);
+    expect(WINDOW_TITLE("rec-1")).toBe("rec-1, Your mark");
   });
 
   it("is the 300 px wide, square frame: no element has the 14 px corner", () => {
@@ -82,7 +83,7 @@ describe("RecordWindow: the frame and its first line", () => {
       const [hi, lo] = [lum(parts), lum(surface)].sort((a, b) => b - a);
       return (hi + 0.05) / (lo + 0.05);
     };
-    for (const [theme, header] of [["light", [228, 233, 241]], ["dark", [20, 25, 34]]] as const) {
+    for (const [theme, header] of [["light", [255, 255, 255]], ["dark", [38, 39, 42]]] as const) {
       useTheme.setState({ theme, color: "neon" });
       usePivotStore.setState({ windows: [], nextZ: 20 });
       const view = show();
@@ -90,7 +91,7 @@ describe("RecordWindow: the frame and its first line", () => {
       const unpinned = screen.queryByRole("button", { name: PIN.unpinned.name });
       if (unpinned) fireEvent.click(unpinned);
       const pin = await screen.findByRole("button", { name: PIN.pinned.name });
-      const title = screen.getByText(WINDOW_TITLE("rec-1"));
+      const title = screen.getByText("Corner Store");
       expect(on(title.style.color, [...header])).toBeGreaterThanOrEqual(4.5);
       expect(on(pin.style.color, [...header])).toBeGreaterThanOrEqual(3);
       view.unmount();
@@ -99,15 +100,25 @@ describe("RecordWindow: the frame and its first line", () => {
     useTheme.setState(saved);
   });
 
-  it("the first line reads the kind's label, a colon and the record's headline, whole", () => {
-    show();
-    expect(screen.getByText("Stop: Corner Store")).toBeInTheDocument();
+  it("the first line reads the kind's label and the record's time", () => {
+    const { container } = show();
+    expect(container.querySelector("[data-card-first]")!.textContent).toBe(`Stop, ${moment(NOTE_TIME)}`);
   });
 
   it("a kind the story's manifest does not hold prints the kind itself", () => {
     useSchema.setState({ nodes: [] });
     show();
-    expect(screen.getByText("stop: Corner Store")).toBeInTheDocument();
+    expect(screen.getByText(`stop, ${moment(NOTE_TIME)}`)).toBeInTheDocument();
+  });
+
+  it("the header draws the record's name; its id is the dialog's name and the header's tooltip, and nowhere on the card", () => {
+    show();
+    const dialog = screen.getByRole("dialog", { name: WINDOW_TITLE("rec-1") });
+    const head = dialog.querySelector("[data-window-header] > .uppercase")!;
+    expect(head.textContent).toBe("Corner Store");
+    expect(head.getAttribute("data-tip")).toBe(WINDOW_TITLE("rec-1"));
+    expect(dialog.textContent).not.toContain("rec-1");
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("has no flag control", () => {
@@ -119,7 +130,7 @@ describe("RecordWindow: the frame and its first line", () => {
     show(GONE);
     expect(screen.getByText(MISSING)).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: WINDOW_TITLE("rec-404") })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
     await waitFor(() => expect(nodeOf(GONE)?.disposition).toBe("fail"));
   });
 
@@ -136,14 +147,14 @@ describe("RecordWindow: the frame and its first line", () => {
 });
 
 describe("RecordWindow: the buttons, the pin and the status line", () => {
-  it("a press on FAIL stores the disposition and FAIL shows pressed; a second press clears it", async () => {
+  it("a press on Fail stores the disposition and Fail shows pressed; a second press clears it", async () => {
     show();
-    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "FAIL" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Fail" })).toHaveAttribute("aria-pressed", "true"));
     expect(nodeOf()?.disposition).toBe("fail");
-    expect(screen.getByRole("button", { name: "PASS" })).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "FAIL" })).toHaveAttribute("aria-pressed", "false"));
+    expect(screen.getByRole("button", { name: "Pass" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Fail" })).toHaveAttribute("aria-pressed", "false"));
     expect(nodeOf()?.disposition).toBe("none");
   });
 
@@ -159,12 +170,12 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
       },
     });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "PASS" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "WAITING" })).toBeDisabled());
-    expect(screen.getByRole("button", { name: "FAIL" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Waiting" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Fail" })).toBeDisabled();
     await act(async () => release());
-    await waitFor(() => expect(screen.getByRole("button", { name: "WAITING" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "PASS" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Waiting" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Pass" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("the frame's pin is the record's pin: it stores the pin, pins the window, draws the dog-ear and turns to Unpin", async () => {
@@ -174,14 +185,14 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
     await waitFor(() => expect(nodeOf()?.pinned).toBe(true));
     expect(usePivotStore.getState().windows.find((w) => w.kind === "record")?.pinned).toBe(true);
     const unpin = await screen.findByRole("button", { name: PIN.pinned.name });
-    expect(unpin).toHaveAttribute("title", PIN.pinned.tip);
+    expect(unpin).toHaveAttribute("data-tip", PIN.pinned.tip);
     expect(container.querySelector("span.absolute.top-0.right-0")).not.toBeNull();
     fireEvent.click(unpin);
     await waitFor(() => expect(nodeOf()?.pinned).toBe(false));
-    expect(screen.getByRole("button", { name: PIN.unpinned.name })).toHaveAttribute("title", PIN.unpinned.tip);
+    expect(screen.getByRole("button", { name: PIN.unpinned.name })).toHaveAttribute("data-tip", PIN.unpinned.tip);
   });
 
-  it("a backing that throws shows one line in the status line and FAIL is not pressed; nothing goes to browser storage", async () => {
+  it("a backing that throws shows one line in the status line and Fail is not pressed; nothing goes to browser storage", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const marks = useMarksStore.getState().backing as MarksBacking;
     useMarksStore.getState().setBacking({
@@ -191,11 +202,11 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
       },
     });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
     const status = await screen.findByRole("status");
     await waitFor(() => expect(status.textContent).toBe(STATUS.backingFailed));
-    expect(screen.getByRole("button", { name: "FAIL" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "FAIL" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Fail" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Fail" })).toBeEnabled();
     expect(setItem).not.toHaveBeenCalled();
   });
 
@@ -210,44 +221,44 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
       },
     });
     show();
-    fireEvent.click(screen.getByRole("button", { name: "PASS" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe(STATUS.backingFailed));
     fail = false;
-    fireEvent.click(screen.getByRole("button", { name: "PASS" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe(""));
   });
 
-  it("holds the record's notes as rows with Add a note under the buttons", async () => {
+  it("holds the record's notes as rows with Write a note under the buttons", async () => {
     useNotesStore.setState({
       scenario: SCENARIO,
       notes: [makeNote({ id: `note-${"b".repeat(32)}`, time: NOTE_TIME, link: REC, body: bodyOf("Seen at the terminal."), seq: 1 })],
     });
     show();
     expect(screen.getByText("Seen at the terminal.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add a note on this record." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write a note on this record." })).toBeInTheDocument();
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
-  it("the Fail category row shows only while FAIL is held, and a press off FAIL hides it and clears the category", async () => {
-    const row = () => screen.queryByRole("button", { name: /^Fail category/ });
+  it("the row of the reason shows only while Fail is held, and a press off Fail hides it and clears the category", async () => {
+    const row = () => screen.queryByRole("button", { name: /^Reason/ });
     show();
     expect(row()).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "PASS" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "PASS" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pass" })).toHaveAttribute("aria-pressed", "true"));
     expect(row()).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "WAITING" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "WAITING" })).toHaveAttribute("aria-pressed", "true"));
+    fireEvent.click(screen.getByRole("button", { name: "Waiting" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Waiting" })).toHaveAttribute("aria-pressed", "true"));
     expect(row()).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
-    const trigger = await screen.findByRole("button", { name: /^Fail category/ });
-    // The row sits between the three buttons and the notes' Add a note.
-    const waiting = screen.getByRole("button", { name: "WAITING" });
-    const addNote = screen.getByRole("button", { name: "Add a note on this record." });
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+    const trigger = await screen.findByRole("button", { name: /^Reason/ });
+    // The row sits between the three buttons and the notes' Write a note.
+    const waiting = screen.getByRole("button", { name: "Waiting" });
+    const addNote = screen.getByRole("button", { name: "Write a note on this record." });
     expect(waiting.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(trigger.compareDocumentPosition(addNote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await useMarksStore.getState().setCategory(REC, "Lead");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Fail category Lead" })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "PASS" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reason Lead" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
     await waitFor(() => expect(row()).toBeNull());
     expect(nodeOf()?.category).toBeNull();
     expect(nodeOf()?.disposition).toBe("pass");
@@ -255,10 +266,10 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
 
   it("a category typed in the window is stored on the record's node and in the shared list", async () => {
     show();
-    fireEvent.click(screen.getByRole("button", { name: "FAIL" }));
-    fireEvent.click(await screen.findByRole("button", { name: /^Fail category/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Type a category" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Category name" }), { target: { value: "Lead" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reason/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a reason" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "New reason" }), { target: { value: "Lead" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(nodeOf()?.category).toBe("Lead"));
     expect(useMarksStore.getState().failCategories).toEqual(["Lead"]);
@@ -266,12 +277,12 @@ describe("RecordWindow: the buttons, the pin and the status line", () => {
 
   it("a press stores a fraud kind as auth and the window finds it again", async () => {
     show({ kind: "fraud", id: "rec-1" });
-    fireEvent.click(screen.getByRole("button", { name: "PASS" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pass" }));
     await waitFor(() => expect(useMarksStore.getState().nodes[0]?.record.kind).toBe("auth"));
   });
 });
 
-// Test 4.5 (theme follow, C4.T5): the frame's line and the title of a story's own kind are the
+// The frame's line and the title of a story's own kind are the
 // resolver's mark and text ink for the live theme and colour mode, in one mount; a kind that has a
 // palette slot keeps the line and the title fit it had. The manifest is the real one.
 describe("RecordWindow: a story's own kind follows the theme and the colour mode", () => {
@@ -297,7 +308,7 @@ describe("RecordWindow: a story's own kind follows the theme and the colour mode
     useTheme.setState({ theme: "light", color: "neon" });
     show({ kind: "key_event", id: "ke-1" });
     expect(hexOf(frame().style.outlineColor)).toBe("#8e4aff");
-    expect(hexOf(titleOf("ke-1").style.color)).toBe("#6508ff");
+    expect(hexOf(titleOf("ke-1").style.color)).toBe("#7521ff");
     act(() => useTheme.setState({ theme: "light", color: "monochrome" }));
     expect(hexOf(frame().style.outlineColor)).toBe("#434343");
     expect(hexOf(titleOf("ke-1").style.color)).toBe("#434343");

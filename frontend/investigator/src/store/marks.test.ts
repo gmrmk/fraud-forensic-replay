@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { createMarksStore, openRecordWindow, useMarksStore } from "./marks";
+import { useNavigation } from "./navigation";
 import { useNotesStore } from "./notes";
 import { usePivotStore } from "./pivot";
 import { createMemoryBacking } from "../lib/notes-io/memoryBacking";
@@ -77,11 +78,10 @@ describe("load", () => {
     expect(s.nodes).toHaveLength(1);
     expect(s.paths).toHaveLength(1);
     expect(s.failCategories).toEqual(["Shared key"]);
-    expect(s.skipped).toBe(0);
     expect(s.error).toBeNull();
   });
 
-  it("skips and counts a node of another story, a second node of one record, a bad node, and a path with a held id or seq", async () => {
+  it("drops a node of another story, a second node of one record, a bad node, and a path with a held id or seq", async () => {
     const good = makeNode({ record: { kind: "auth", id: "tx-1" }, pinned: true });
     const reply = {
       nodes: [
@@ -98,7 +98,6 @@ describe("load", () => {
         makePath({ id: "path-" + "c".repeat(32), seq: 3, scenario: "priya-ato" }),
       ],
       failCategories: ["Lead", "lead", "x".repeat(25)],
-      skipped: 2,
     };
     const store = createMarksStore({ ...spied().marks, list: async () => reply });
     await store.getState().load(SCENARIO);
@@ -106,7 +105,6 @@ describe("load", () => {
     expect(s.nodes).toHaveLength(1);
     expect(s.paths).toHaveLength(1);
     expect(s.failCategories).toEqual(["Lead"]);
-    expect(s.skipped).toBe(2 + 4 + 3);
   });
 
   it("orders nodes by record key (a1:x before a:x) and paths by seq", async () => {
@@ -396,22 +394,20 @@ describe("paths", () => {
     }
   });
   it("updatePath: unknown id is not_found; a reply with another id or seq is a bad reply; a good one replaces the path", async () => {
-    const { store } = await loaded();
+    const { store, b } = await loaded();
     const a = await store.getState().createPath(stops(1, 2));
     if (!a.ok) throw new Error("create");
-    expect(code(await store.getState().updatePath("path-" + "e".repeat(32), { name: "X", stops: stops(1, 2) }))).toBe("not_found");
-    const u = await store.getState().updatePath(a.value.id, { name: "Renamed", stops: stops(3, 4, 5) });
+    expect(code(await store.getState().updatePath("path-" + "e".repeat(32), () => ({ name: "X", stops: stops(1, 2) })))).toBe("not_found");
+    const u = await store.getState().updatePath(a.value.id, () => ({ name: "Renamed", stops: stops(3, 4, 5) }));
     expect(u.ok && u.value).toEqual({ ...a.value, name: "Renamed", stops: stops(3, 4, 5) });
     expect(store.getState().paths[0].name).toBe("Renamed");
-    expect(code(await store.getState().updatePath(a.value.id, { name: "X", stops: stops(1) }))).toBe("bad_request");
+    expect(code(await store.getState().updatePath(a.value.id, () => ({ name: "X", stops: stops(1) })))).toBe("bad_request");
 
     for (const wrong of [{ id: "path-" + "f".repeat(32) }, { seq: 9 }, { scenario: "priya-ato" }]) {
-      const { marks } = spied();
-      const odd = createMarksStore({ ...marks, updatePath: async (_id, f) => ({ ...a.value, ...f, ...wrong }) });
+      const odd = createMarksStore({ ...b, updatePath: async (_id, f) => ({ ...a.value, ...f, ...wrong }) });
       await odd.getState().load(SCENARIO);
-      odd.setState({ paths: [a.value] });
-      expect(code(await odd.getState().updatePath(a.value.id, { name: "Y", stops: stops(1, 2) }))).toBe("bad_reply");
-      expect(odd.getState().paths[0].name).toBe(a.value.name);
+      expect(code(await odd.getState().updatePath(a.value.id, () => ({ name: "Y", stops: stops(1, 2) })))).toBe("bad_reply");
+      expect(odd.getState().paths[0].name).toBe("Renamed");
     }
   });
   it("removePath: unknown is not_found; the path leaves the list; a backing that throws gives backing_failed", async () => {
@@ -441,7 +437,7 @@ describe("clear and setBacking", () => {
     await store.getState().pressDisposition(R1, "pass");
     await store.getState().addFailCategory("Lead");
     store.getState().clear();
-    expect(store.getState()).toMatchObject({ scenario: null, nodes: [], paths: [], failCategories: [], skipped: 0, error: null, backing: b });
+    expect(store.getState()).toMatchObject({ scenario: null, nodes: [], paths: [], failCategories: [], error: null, backing: b });
   });
   it("setBacking swaps the backing", () => {
     const store = createMarksStore();
@@ -656,6 +652,23 @@ describe("openRecordWindow", () => {
     expect(w.anchor).toMatchObject({ type: "node", lngLat: { lng: 4.9, lat: 52.4 } });
   });
 
+  it("turns the globe to a record out of sight, whose window would not be seen, and leaves one in sight alone", () => {
+    useMarksStore.setState({ scenario: SCENARIO });
+    const room = (seen: boolean) => usePivotStore.setState({ pinRoom: () => ({ pinX: 0, pinY: 0, right: 900, bottom: 600, seen }) });
+    useNavigation.setState({ panTarget: null });
+    try {
+      room(true);
+      openRecordWindow(R1, () => placed());
+      expect(useNavigation.getState().panTarget).toBeNull();
+      room(false);
+      openRecordWindow(R1, () => placed()); // the window is open already, and it is out of sight now
+      expect(useNavigation.getState().panTarget).toEqual({ lng: 4.9, lat: 52.4 });
+    } finally {
+      usePivotStore.setState({ pinRoom: null });
+      useNavigation.setState({ panTarget: null });
+    }
+  });
+
   it("an unpinned or unmarked record opens unpinned; the notes store's story counts when the marks store has none", () => {
     useNotesStore.setState({ scenario: SCENARIO });
     expect(openRecordWindow(R1, () => placed())).not.toBeNull();
@@ -683,5 +696,177 @@ describe("the wire node", () => {
     const store = createMarksStore({ ...spied().marks, list: async () => ({ nodes: [node], paths: [], failCategories: [] }) });
     expect((await store.getState().load(SCENARIO)).ok).toBe(true);
     expect(store.getState().nodes[0]).toEqual(node);
+  });
+});
+
+describe("two windows on one backing", () => {
+  /** Two stores, as two windows hold them: both loaded before either writes. */
+  async function two() {
+    const { marks } = spied();
+    const a = await loaded(marks);
+    const b = await loaded(marks);
+    return { a: a.store, b: b.store, marks };
+  }
+  const stored = async (marks: MarksBacking) => (await marks.list(SCENARIO)) as { nodes: RecordNode[]; paths: CustomPath[] };
+
+  it("a pin in one keeps the Fail and the reason set in the other", async () => {
+    const { a, b, marks } = await two();
+    await b.getState().pressDisposition(R1, "fail");
+    await b.getState().setCategory(R1, "Shared key");
+    expect(code(await a.getState().togglePin(R1))).toBe("ok");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ pinned: true, disposition: "fail", category: "Shared key" });
+  });
+
+  it("a press and a category start from what is stored, so the other window's pin is kept", async () => {
+    const { a, b, marks } = await two();
+    await b.getState().togglePin(R1);
+    await a.getState().pressDisposition(R1, "fail");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ pinned: true, disposition: "fail" });
+    await b.getState().togglePin(R1);
+    await a.getState().setCategory(R1, "Shared key");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ pinned: false, category: "Shared key" });
+  });
+
+  it("FAIL pressed over a FAIL set elsewhere ends as FAIL and keeps its category", async () => {
+    const { a, b, marks } = await two();
+    await b.getState().pressDisposition(R1, "fail");
+    await b.getState().setCategory(R1, "Shared key");
+    expect(code(await a.getState().pressDisposition(R1, "fail"))).toBe("ok");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ disposition: "fail", category: "Shared key" });
+  });
+
+  it("PASS pressed over a PASS set elsewhere ends as PASS", async () => {
+    const { a, b, marks } = await two();
+    await b.getState().pressDisposition(R1, "pass");
+    await a.getState().pressDisposition(R1, "pass");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ disposition: "pass" });
+  });
+
+  it("a press that takes a held FAIL away ends as none when the other window has cleared it already", async () => {
+    const { a, b, marks } = await two();
+    await a.getState().pressDisposition(R1, "fail");
+    await b.getState().load(SCENARIO);
+    await b.getState().pressDisposition(R1, "fail");
+    await a.getState().pressDisposition(R1, "fail");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ disposition: "none", category: null });
+  });
+
+  it("two quick presses in one window set and then clear", async () => {
+    const { a, marks } = await two();
+    await Promise.all([a.getState().pressDisposition(R1, "pass"), a.getState().pressDisposition(R1, "pass")]);
+    expect((await stored(marks)).nodes[0]).toMatchObject({ disposition: "none" });
+  });
+
+  it("Pin pressed over a pin set elsewhere ends pinned", async () => {
+    const { a, b, marks } = await two();
+    await b.getState().togglePin(R1);
+    expect(code(await a.getState().togglePin(R1))).toBe("ok");
+    expect((await stored(marks)).nodes[0]).toMatchObject({ pinned: true });
+  });
+
+  it("an open record window takes a pin that a load brings from the other window", async () => {
+    const { a, b } = await two();
+    await b.getState().togglePin(R1);
+    usePivotStore.setState({ windows: [] });
+    usePivotStore.getState().openRecord(R1, { lngLat: null, pinned: false });
+    await a.getState().pressDisposition(R1, "pass");
+    expect(usePivotStore.getState().windows).toMatchObject([{ kind: "record", pinned: true }]);
+    usePivotStore.setState({ windows: [] });
+  });
+
+  it("a rename keeps the stop added elsewhere", async () => {
+    const { a, b, marks } = await two();
+    const made = await a.getState().createPath([rec(1), rec(2)], "Lagos");
+    if (!made.ok) throw new Error("create failed");
+    await b.getState().load(SCENARIO);
+    await b.getState().updatePath(made.value.id, (p) => ({ name: p.name, stops: [...p.stops, rec(3)] }));
+    expect(code(await a.getState().updatePath(made.value.id, (p) => ({ name: "Lagos ring", stops: p.stops })))).toBe("ok");
+    expect((await stored(marks)).paths[0]).toMatchObject({ name: "Lagos ring", stops: [rec(1), rec(2), rec(3)] });
+  });
+
+  it("a new path after the newest one was removed elsewhere is taken at the first press", async () => {
+    const { a, b } = await two();
+    const made = await a.getState().createPath([rec(1), rec(2)]);
+    if (!made.ok) throw new Error("create failed");
+    await b.getState().load(SCENARIO);
+    await b.getState().removePath(made.value.id);
+    expect(code(await a.getState().createPath([rec(3), rec(4)]))).toBe("ok");
+    expect(a.getState().paths.map((p) => p.stops)).toEqual([[rec(3), rec(4)]]);
+  });
+});
+
+describe("a load and a write in one line", () => {
+  /** A loaded store whose next list, once `holdNext` is called, is read at once and answers only after `release`. */
+  async function slow() {
+    const { marks, memory } = spied();
+    let release = () => {};
+    let hold: Promise<void> | null = null;
+    const store = createMarksStore({
+      ...marks,
+      list: async (scenario) => {
+        const wait = hold;
+        hold = null;
+        const reply = await memory.list(scenario);
+        if (wait) await wait;
+        return reply;
+      },
+    });
+    await store.getState().load(SCENARIO);
+    return { store, memory, holdNext: () => void (hold = new Promise<void>((r) => (release = r))), release: () => release() };
+  }
+
+  it("a list asked for before a press does not take the place of what the press wrote", async () => {
+    const { store, holdNext, release } = await slow();
+    holdNext();
+    const loading = store.getState().load(SCENARIO);
+    const pressing = store.getState().pressDisposition(R1, "pass");
+    await new Promise((r) => setTimeout(r));
+    release();
+    await Promise.all([loading, pressing]);
+    expect(store.getState().nodes).toMatchObject([{ disposition: "pass" }]);
+  });
+
+  it("FAIL pressed while an earlier press loads keeps the FAIL another window set, as this window showed none", async () => {
+    const { store, memory, holdNext, release } = await slow();
+    const other = (await loaded(memory)).store;
+    await other.getState().pressDisposition(R1, "fail");
+    await other.getState().setCategory(R1, "Shared key");
+    holdNext();
+    const first = store.getState().pressDisposition(rec(2), "pass");
+    const second = store.getState().pressDisposition(R1, "fail");
+    release();
+    await Promise.all([first, second]);
+    expect(store.getState().nodes[0]).toMatchObject({ record: R1, disposition: "fail", category: "Shared key" });
+  });
+
+  it("Pin pressed while an earlier press loads keeps the pin another window set, as this window showed none", async () => {
+    const { store, memory, holdNext, release } = await slow();
+    await (await loaded(memory)).store.getState().togglePin(R1);
+    holdNext();
+    const first = store.getState().pressDisposition(rec(2), "pass");
+    const second = store.getState().togglePin(R1);
+    release();
+    await Promise.all([first, second]);
+    expect(store.getState().nodes[0]).toMatchObject({ record: R1, pinned: true });
+  });
+
+  it("a press counts the presses still waiting on its record, and forgets them when they are done", async () => {
+    const { store, memory } = await slow();
+    const { pressDisposition, togglePin } = store.getState();
+    await Promise.all([togglePin(R1), togglePin(R1)]);
+    expect(store.getState().nodes[0]).toMatchObject({ pinned: false });
+    await Promise.all([pressDisposition(R1, "pass"), pressDisposition(R1, "pass"), pressDisposition(R1, "pass")]);
+    expect(store.getState().nodes[0]).toMatchObject({ disposition: "pass" });
+    const [set, clear] = [pressDisposition(rec(2), "fail"), pressDisposition(rec(2), "fail")];
+    await set;
+    await Promise.all([clear, pressDisposition(rec(2), "fail")]); // the clear still waits, so this one sets
+    expect(store.getState().nodes[1]).toMatchObject({ disposition: "fail" });
+    const other = (await loaded(memory)).store;
+    await other.getState().pressDisposition(R1, "pass");
+    await other.getState().togglePin(R1);
+    await store.getState().load(SCENARIO);
+    await pressDisposition(R1, "pass");
+    await togglePin(R1);
+    expect(store.getState().nodes[0]).toMatchObject({ disposition: "pass", pinned: false });
   });
 });

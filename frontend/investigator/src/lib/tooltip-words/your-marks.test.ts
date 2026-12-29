@@ -12,7 +12,7 @@ const words = (s: string): number => s.split(/\s+/).filter(Boolean).length;
 
 describe("Your marks words", () => {
   it("pins every string of the block", () => {
-    expect(HEADING).toBe("Your marks");
+    expect(HEADING).toBe("Your Marks");
     expect(ROW_TIP).toBe("A record you marked, pinned or noted.");
     expect(PINNED).toBe("Pinned");
   });

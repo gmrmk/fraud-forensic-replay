@@ -96,6 +96,10 @@ describe("the crawl's lanes reader", () => {
     expect(body("const clickClear", "const addControls")).toContain("page.mouse.move(0, 0)");
   });
 
+  it("takes a page as ready only once the bar holds records: an empty bar ignores the End key", () => {
+    expect(body("async function ready", "async function noLoadError")).toContain('${SLIDER}:not([aria-valuemax="0"])');
+  });
+
   it("stays under the file cap", () => {
     expect(crawlSource.split("\n").length).toBeLessThan(800);
   });

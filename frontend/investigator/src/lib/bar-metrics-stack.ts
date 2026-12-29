@@ -7,9 +7,4 @@
  *  the control that clears it; each section's small version takes this as its own name column, so the
  *  three strips start at one place. Wider than the open bar's name column (148), since the Timeline
  *  button and the clock do not fit in that. */
-export const STACK_NAME_PX = 216;
-
-/** The gap between the strips' right end and the transport, which is the one line's own gap (the
- *  gap-4 of its row). The stack takes it as a column of its own, since a gap between all columns
- *  would move the slider off the small versions' plots. */
-export const STACK_GAP_PX = 16;
+export const STACK_NAME_PX = 252;

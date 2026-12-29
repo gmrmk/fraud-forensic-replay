@@ -1,16 +1,14 @@
 /**
  * CaseTimelineLayer - the case-mode data overlay that plugs into TimelineShell's
- * track slot (TimelineShell split, item P). It owns everything case-specific that
- * rides the shared frame: the ambient F2 density gradient, the dwell-gap bracket,
- * the kill-chain elapsed chips, the customer-reported annotation diamonds, the
- * per-kind lane lines, the TransferPathOverlay, the event dots (with all halos /
- * rings), and the hover tooltip - plus the f2 / story / eventTicks / prominence
- * memos, all case-derived.
+ * track slot. It owns everything case-specific that rides the shared frame: the
+ * dwell-gap bracket, the customer-reported annotation diamonds, the per-kind lane
+ * lines, the TransferPathOverlay, and the event dots with their rings and tooltip
+ * words, plus the lanes, story, eventTicks and prominence memos. While something is
+ * open, a dot outside its set is flat grey, has no ring and lies under the lit ones.
  *
- * Pure-move note (Phase 1): the memos and JSX are lifted verbatim from the old
- * Timeline.tsx. The layer mounts FIRST inside the shell's track, so the shell's
- * base line / fill / day ticks / chevrons / handle paint OVER it - preserving the
- * exact z-index stack (overlay -> baseline -> fill -> ticks -> chevrons -> handle).
+ * The layer mounts FIRST inside the shell's track, so the shell's base line, fill,
+ * day ticks, chevrons and handle paint OVER it (overlay -> baseline -> fill ->
+ * ticks -> chevrons -> handle).
  *
  * The shell hands down its projector; case mode's projector domain IS the visible
  * window, so the dot/day seeks route through project.msAt (behavior-identical to
@@ -21,13 +19,12 @@ import { memo, useMemo } from "react";
 import { useSchema } from "../../store/schema";
 import { useStoryInk } from "../../store/kind-ink";
 import { trackNodes } from "../../lib/case-events";
-import { LANE_ORDER, cssRgb, laneKinds, lanePositions } from "../../lib/timeline-lanes";
+import { cssRgb, laneKinds, lanePositions } from "../../lib/timeline-lanes";
 import type { Entity } from "../../lib/entity";
 import { nodeProminence } from "../../lib/node-prominence";
 import { usePlayhead } from "../../store/playhead";
 import { useNavigation } from "../../store/navigation";
-import { useSessionFilter } from "../../store/session-filter";
-import { sessionTickState } from "../../lib/session-highlight";
+import { useLitKeys } from "../../store/lit";
 import {
   accountEventToEntity,
   loginToEntity,
@@ -42,9 +39,12 @@ import {
 } from "../../lib/timeline-story";
 import { kindRgbVar, kindOnPanelVar } from "../../lib/entity-palette";
 import { KIND_SLOT } from "../../theme/entity-mapping";
-import { nodeBrief, recordLines, ringFacts, type TimeForm } from "../../lib/time-words";
-import { useClockForm } from "../../store/clock-form";
+import { nodeBrief, recordLines, ringFacts } from "../../lib/time-words";
+import { refusedText } from "../../lib/declined";
+import { useTimeForm } from "../../hooks/useMoment";
 import { tip } from "../ui/Tip";
+import { canonicalKind, recordKey } from "../../lib/marks/types";
+import { openTagMenuFrom } from "../../store/tag-menu";
 import { useOnMenu } from "../LayerRow";
 import { TransferPathOverlay } from "./TransferPathOverlay";
 import { CustomPathTimeline } from "../paths/CustomPathTimeline";
@@ -61,14 +61,10 @@ const NO_GENERIC: Entity[] = [];
 
 /** The kind's colour as a CSS colour: a mode-aware slot var for the concrete
  *  kinds, the manifest palette for a declared kind with no theme slot. */
-// eslint-disable-next-line react-refresh/only-export-components -- a pure helper kept with the one layer that paints with it; later items import it
-export function makePaint(genericHex: Record<string, string>) {
-  return (kind: string, alpha?: number | string): string => {
+function makePaint(genericHex: Record<string, string>) {
+  return (kind: string, alpha: number): string => {
     const hex = genericHex[kind];
-    if (hex) return cssRgb(hex, alpha);
-    return alpha === undefined
-      ? `rgb(var(${kindRgbVar(kind)}))`
-      : `rgb(var(${kindRgbVar(kind)}) / ${alpha})`;
+    return hex ? cssRgb(hex, alpha) : `rgb(var(${kindRgbVar(kind)}) / ${alpha})`;
   };
 }
 
@@ -125,21 +121,18 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
   const setPlayhead = usePlayhead((s) => s.setPlayhead);
   const pause = usePlayhead((s) => s.pause);
   const navigate = useNavigation((s) => s.navigate);
-  const selectedSessionId = useSessionFilter((s) => s.selectedSessionId);
+  const litKeys = useLitKeys();
   // The clock's switch: the times inside the tooltips take its 12 or 24 hour form.
-  const form: TimeForm = useClockForm((s) => s.h24) ? "24h" : "12h";
+  const form = useTimeForm();
 
   // Derived geometry - against the VISIBLE window (zoom), not the data bounds.
   const span = windowMax - windowMin;
 
   // Entity-driven event ticks - transactions (+ logins when passed).
-  // `challengeVar` carries the slot STEM for the step-up-auth halo, mirroring
-  // the Inspector's outcome → color mapping (LoginInspector.tsx:24-28 +
-  // lib/colors.ts:47-61): "r3" (amber/elevated) for passed/required, "alarm"
-  // (red/signal) for failed. null for non-challenge events. Storing the stem
-  // (not a frozen triplet) keeps the halo mode-aware: the consumer composes
-  // `var(--${stem}-on-panel)` for the ring (a hex colour) + `rgb(var(--${stem}-rgb) / α)`
-  // for the glow. (Spec 3 amber-challenge, 2026-05-28; mode-aware 2026-06-18)
+  // `challengeVar` carries the slot STEM for the step-up-auth ring, mirroring the
+  // Inspector's outcome colours: "r3" (amber, elevated) for passed or required,
+  // "alarm" (red, signal) for failed, null for other events. Storing the stem, not
+  // a frozen triplet, keeps the ring mode-aware: it reads `var(--stem-on-panel)`.
   const eventTicks = useMemo(() => {
     if (span <= 0) return [];
     const challengeVarById = new Map<string, "r3" | "alarm">();
@@ -191,7 +184,11 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
           // Not met: R1 (the dictionary is not at hand, so "Jump" is not checked) and R9 (no article
           // before the kind's label and no full stop, since the name ends in a value).
           name: `Jump to ${kindLabel}: ${brief}`,
-          tipBrief: brief,
+          // Among several nodes on one spot this is all the tooltip says of each, so a refused
+          // amount has its word here and not in the name.
+          tipBrief: e.refused
+            ? nodeBrief(refusedText(e.displayMetadata.primaryLabel, e.fields), e.timestamp, form)
+            : brief,
           tipLines: recordLines(
             kindLabel,
             e.displayMetadata.primaryLabel,
@@ -206,15 +203,13 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
   }, [transactions, logins, accountEvents, transfers, genericEntities, genericKinds, kindLabels, windowMin, windowMax, span, form]);
 
   // Density-aware emphasis: as fewer events fall in the window (zoomed in or
-  // sparse data), nodes + rings grow, glows tighten, and the patchy density
-  // gradient fades - so each event reads as a crisp distinct mark instead of a
-  // smear. At full zoom-out the density backdrop carries it (prominence → 0).
+  // sparse data), nodes and rings grow, so each event reads as a distinct mark.
   const prominence = nodeProminence(eventTicks.length);
 
   // The storytelling layer: in an ATO the timing IS the signature. Derive the
-  // severity session (the attack thread), its elapsed-time chips, the dwell
+  // severity session (the attack thread), the times between its events, the dwell
   // gap before it, and the annotation marks - all from generic ticks. (The
-  // per-day density band moved to useCaseDayCells, the shell's dayDensity slot.)
+  // days' counts are useCaseDayCells, the chart by day.)
   const story = useMemo(() => {
     const storyTicks: StoryTick[] = eventTicks.map((t) => ({
       id: t.id,
@@ -224,9 +219,11 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
       severe: t.newDevice || t.blocked || t.kind === "fraud",
     }));
     const sessionId = severitySession(storyTicks);
+    const gaps = elapsedChips(storyTicks, sessionId, windowMin, span).map((c) => c.label);
+    const first = storyTicks.filter((t) => t.session === sessionId).sort((a, b) => a.ts - b.ts)[0];
     return {
-      sessionId,
-      chips: elapsedChips(storyTicks, sessionId, windowMin, span),
+      // The times between the burst's events, told by the tooltip of its first dot.
+      burst: gaps.length > 0 ? { id: first.id, note: `Gaps that follow: ${gaps.join(", ")}` } : null,
       gap: quietGap(storyTicks, sessionId, windowMin, span),
       annotationMarks: (annotations ?? [])
         .map((a) => ({
@@ -238,102 +235,16 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
     };
   }, [eventTicks, annotations, windowMin, span]);
 
-  // F2 timeline-bar visuals (Spec 3 polish, 2026-05-28). Replaces the
-  // prior fraud-cluster band + 22 px event-tick bars with: an ambient
-  // density gradient (the backdrop), three thin lane lines per kind,
-  // and tiny dots on each lane for individual events.
-  //
-  // The ambient gradient buckets events into AMBIENT_BUCKETS slots
-  // across the timeline width and tints each bucket with the dominant
-  // kind's color at an intensity-scaled alpha. Lane gradients per kind
-  // do the same per-kind: transparent where no events, soft kind-color
-  // where activity exists.
-  const f2 = useMemo(() => {
-    const AMBIENT_BUCKETS = 40;
-    const LANE_BUCKETS = 60;
+  // One line per kind PRESENT in the data, in severity order, so a card-fraud pack keeps its
+  // fraud, login and auth trio while a takeover pack grows account_event and transfer lanes.
+  const { lanes, positions, kindFor } = useMemo(() => {
     const kindFor = (k: string): string => (k in KIND_SLOT || genericKinds.includes(k) ? k : "auth");
-
-    // Lanes derive from the kinds PRESENT in the data, in LANE_ORDER. A
-    // card-fraud pack renders the familiar fraud/login/auth trio; an ATO
-    // pack grows account_event + transfer lanes (and has no fraud lane -
-    // its fraud lives in the behavioral kinds).
-    const present = new Set(eventTicks.map((t) => kindFor(t.kind)));
-    const lanes = laneKinds(present, genericKinds);
-    const positions = lanePositions(lanes);
-
-    // Ambient: pick dominant kind per bucket, alpha scales with total density.
-    const ambientBuckets: Record<string, number>[] = Array.from(
-      { length: AMBIENT_BUCKETS },
-      () => ({}),
-    );
-    for (const t of eventTicks) {
-      const idx = Math.min(
-        AMBIENT_BUCKETS - 1,
-        Math.max(0, Math.floor((t.pct / 100) * AMBIENT_BUCKETS)),
-      );
-      const k = kindFor(t.kind);
-      ambientBuckets[idx][k] = (ambientBuckets[idx][k] ?? 0) + 1;
-    }
-    const ambientStops = ambientBuckets.map((b, i) => {
-      const pct = (i / (AMBIENT_BUCKETS - 1)) * 100;
-      const total = Object.values(b).reduce((a, n) => a + n, 0);
-      if (total === 0) return `rgba(0,0,0,0) ${pct.toFixed(2)}%`;
-      // Dominant kind; LANE_ORDER breaks ties severity-first (fraud wins).
-      let dom = "auth";
-      let domCount = -1;
-      for (const k of [...LANE_ORDER, ...genericKinds]) {
-        const n = b[k] ?? 0;
-        if (n > domCount) {
-          dom = k;
-          domCount = n;
-        }
-      }
-      const alpha = Math.min(0.32, (total / 5) * 0.12);
-      // A coded kind paints in the theme's ink form of its slot (--<slot>-mark-rgb, MARKS-INK); a
-      // declared kind keeps its manifest colour.
-      const inkVar = kindRgbVar(dom).replace(/-rgb$/, "-mark-rgb");
-      const stop = genericHex[dom] ? paint(dom, alpha.toFixed(3)) : `rgb(var(${inkVar}) / ${alpha.toFixed(3)})`;
-      return `${stop} ${pct.toFixed(2)}%`;
-    });
-    const ambientGradient = `linear-gradient(90deg, ${ambientStops.join(", ")})`;
-
-    // Per-kind lane density → gradient string. Transparent where no
-    // events in that kind, kind-colored where dense.
-    const buildLaneGradient = (kind: string): string => {
-      const buckets = new Array(LANE_BUCKETS).fill(0) as number[];
-      for (const t of eventTicks) {
-        if (kindFor(t.kind) !== kind) continue;
-        const idx = Math.min(
-          LANE_BUCKETS - 1,
-          Math.max(0, Math.floor((t.pct / 100) * LANE_BUCKETS)),
-        );
-        buckets[idx] += 1;
-      }
-      const stops = buckets.map((count, i) => {
-        const pct = (i / (LANE_BUCKETS - 1)) * 100;
-        const alpha = count === 0 ? 0 : Math.min(0.78, 0.32 + count * 0.18);
-        return `${paint(kind, alpha.toFixed(3))} ${pct.toFixed(2)}%`;
-      });
-      return `linear-gradient(90deg, ${stops.join(", ")})`;
-    };
-
-    const laneGradients: Record<string, string> = {};
-    for (const k of lanes) laneGradients[k] = buildLaneGradient(k);
-
-    return { ambientGradient, lanes, laneGradients, lanePositions: positions, kindFor };
-  }, [eventTicks, genericKinds, genericHex, paint]);
+    const lanes = laneKinds(new Set(eventTicks.map((t) => kindFor(t.kind))), genericKinds);
+    return { lanes, positions: lanePositions(lanes), kindFor };
+  }, [eventTicks, genericKinds]);
 
   return (
     <>
-      {/* F2 ambient density backdrop, soft and kind-tinted,
-          spanning the full track height. Bucket-derived; dominant
-          kind per slot at intensity-scaled alpha. */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none transition-opacity"
-        style={{ background: f2.ambientGradient, opacity: 1 - prominence * 0.7 }}
-      />
-
       {/* The dwell: a bracketed quiet span between the last precursor and
           the takeover burst - in an ATO the silence is evidence too. */}
       {story.gap && story.gap.toPct - story.gap.fromPct > 3 && (
@@ -353,31 +264,11 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
               left: `${(story.gap.fromPct + story.gap.toPct) / 2}%`,
               top: -3,
               color: "var(--r3-on-panel)",
-              textShadow: "0 1px 2px rgba(0,0,0,0.9)",
             }}
           >
             {story.gap.label}
           </span>
         </div>
-      )}
-
-      {/* The kill-chain readout: the session's inter-event timing rendered
-          as evidence ("+7m · +9m · +13m · +30m"). One compact flag at the
-          burst - individual chips would be sub-pixel at a 30-day zoom. */}
-      {story.sessionId && story.chips.length > 0 && (
-        <span
-          aria-hidden="true"
-          className="absolute font-mono text-[8px] tracking-wider pointer-events-none whitespace-nowrap"
-          style={{
-            left: `${Math.min(story.chips[0].pct, 86)}%`,
-            top: 25,
-            transform: story.chips[0].pct > 70 ? "translateX(-100%)" : undefined,
-            color: "var(--alarm-on-panel)",
-            textShadow: "0 1px 2px rgba(0,0,0,0.9)",
-          }}
-        >
-          {story.chips.map((c) => c.label).join(" · ")}
-        </span>
       )}
 
       {/* Customer-reported annotations (the phish SMS): a hollow dashed
@@ -387,7 +278,7 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
           key={i}
           className="absolute -translate-x-1/2 pointer-events-auto cursor-help"
           style={{ left: `${a.pct}%`, top: 1, zIndex: 4 }}
-          title={`${a.label}: ${a.note}`}
+          {...tip([a.label, a.note])}
         >
           <span
             className="block rotate-45"
@@ -401,23 +292,13 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
         </span>
       ))}
 
-      {/* F2 lane lines - one per PRESENT kind, in severity order (top →
-          bottom). Each is a 1 px line with a horizontal gradient that
-          fades from transparent (no activity) to soft kind-color (dense
-          activity). Lanes derive from the data, not a hardcoded trio, so
-          an ATO scenario grows account_event + transfer lanes. */}
-      {f2.lanes.map((k) => (
+      {/* Lane lines, one for each present kind, in the kind's colour. */}
+      {lanes.map((k) => (
         <div
           key={k}
           aria-hidden="true"
-          className="absolute left-0 right-0 pointer-events-none transition-opacity"
-          style={{
-            top: `${f2.lanePositions[k]}%`,
-            height: 1,
-            background: f2.laneGradients[k],
-            opacity: 1 - prominence * 0.7,
-            zIndex: 2,
-          }}
+          className="absolute left-0 right-0 pointer-events-none"
+          style={{ top: `${positions[k]}%`, height: 1, background: paint(k, 0.45), zIndex: 2 }}
         />
       ))}
 
@@ -427,40 +308,40 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
         transfers={transfers ?? []}
         minTime={windowMin}
         span={span}
-        laneTop={f2.lanePositions["transfer"]}
+        laneTop={positions["transfer"]}
       />
 
       {/* The investigator's paths: the dashed line and the numbered plates of the saved paths and the
           draft, on the track only (this layer is not drawn while the bar is folded). Under the dots'
           z 3 for the line and over it for the plates; it reads the playhead only as which stops lie
           after it, so a tick that crosses no stop does not render it. */}
-      <CustomPathTimeline windowMin={windowMin} span={span} lanes={f2.lanePositions} kindFor={f2.kindFor} ticks={eventTicks} />
+      <CustomPathTimeline windowMin={windowMin} span={span} lanes={positions} kindFor={kindFor} ticks={eventTicks} />
 
-      {/* F2 event dots - tiny glowing circles riding their kind's
-          lane line. Click fires the unified navigate() primitive
+      {/* Event dots on their kind's lane line. Click fires the unified navigate() primitive
           (BLOOM + selection echo + playhead seek + pause). Hover or
           focus shows the tooltip layer's words (data-tip). Wrapped in
           a button for keyboard access; the 12 px hit-target halo is
           invisible (background transparent) and centered around the
           4 px visible dot. */}
       {eventTicks.map((tick) => {
-        const kind = f2.kindFor(tick.kind);
-        const laneTop = f2.lanePositions[kind] ?? 50;
-        // The dot + its glow both ride the kind's raw vivid ramp colour so a
-        // node pops; prominence (below) scales the size, brightness, and glow.
+        const kind = kindFor(tick.kind);
+        const laneTop = positions[kind] ?? 50;
+        const note = story.burst?.id === tick.id ? story.burst.note : null;
         // Heavier dot for severity-bearing events: fraud txns, the
         // never-seen-device login, and any blocked transfer.
         const emphatic = kind === "fraud" || tick.newDevice || tick.blocked;
-        // Session-thread filter: the matching session's ticks get the
-        // highlight ring; every other tick (null sessions included) dims.
-        const sess = sessionTickState(tick.session, selectedSessionId);
+        const unlit = litKeys !== null && !litKeys.has(recordKey({ kind: tick.kind, id: tick.id }));
         return (
           <button
             type="button"
             key={tick.id}
-            {...tip(tick.tipLines, onPanel(kind))}
+            {...tip(note ? [...tick.tipLines, note] : tick.tipLines, onPanel(kind))}
+            data-tip-note={note ?? undefined}
             data-tip-node={tick.tipBrief}
             data-node-kind={tick.kind}
+            data-tag-key={recordKey({ kind: tick.kind, id: tick.id })}
+            {...(unlit ? { "data-unlit": "" } : {})}
+            onContextMenu={(e) => openTagMenuFrom(e, [{ kind: canonicalKind(tick.kind), id: tick.id }], "tick")}
             onClick={(e) => {
               e.stopPropagation();
               const tx = transactions.find((t) => t.id === tick.id);
@@ -500,54 +381,13 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
               background: "transparent",
               padding: 0,
               border: "none",
-              zIndex: 3,
-              // CVD-robust dimming (G2, 2026-06-18): two-channel cue so the
-              // thread-vs-non-thread distinction survives monochrome, deuteranopia,
-              // protanopia, and tritanopia.
-              //
-              // opacity 0.7 (raised from 0.55): luminance channel - works in
-              // monochrome/greyscale where filter:saturate is a NO-OP. 0.7 vs 1.0
-              // is ~1.4:1 luminance ratio which is perceptible without washing the
-              // track out (0.55 caused a readability regression in 2026-06-11 review;
-              // 0.7 threads the needle - dim enough to read, not so dim it washes).
-              //
-              // saturate(0.35): color-mode channel - drains hue from non-thread
-              // ticks for users who CAN perceive color, adding a second signal on
-              // top of the luminance cue. In monochrome this is a no-op, so it
-              // never fights the opacity cue; it only adds redundancy in color modes.
-              opacity: sess.dimmed ? 0.7 : 1,
-              filter: sess.dimmed ? "saturate(0.35)" : undefined,
+              zIndex: unlit ? 2 : 3,
             }}
             aria-label={tick.name}
           >
-            {/* Session-highlight ring: the active thread's ticks wear a
-                luminance halo that pops in monochrome as well as color modes.
-                CVD-robust design (G2, 2026-06-18):
-                - border 1.5px (up from 1px): thicker stroke = more luminance
-                  area; perceptible where a hairline ring would vanish.
-                - rgba(0,229,255,...) = cyan for color modes (r1 accent).
-                - boxShadow outer glow at full opacity: the BRIGHTNESS of the
-                  glow is the monochrome cue - a bright halo around the dot
-                  reads as "special" in greyscale regardless of hue.
-                - width/height 15 (up from 14): larger ring footprint amplifies
-                  the luminance contrast against the dimmed neighbours (0.7 opc).
-                Sized above the 10 px newDevice and 8 px challenge rings so all
-                three stay legible together. */}
-            {sess.highlighted && (
-              <span
-                aria-hidden="true"
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none"
-                style={{
-                  width: 15 + prominence * 6,
-                  height: 15 + prominence * 6,
-                  border: "1.5px solid rgb(var(--r1-rgb) / 0.95)",
-                  boxShadow: "0 0 7px 1px rgb(var(--r1-rgb) / 0.75)",
-                }}
-              />
-            )}
-            {/* The ATO tell ring: a never-seen device gets a red halo on
+            {/* The ATO tell ring: a never-seen device gets a red ring on
                 the login lane - the one dot a reviewer must find. */}
-            {tick.newDevice && (
+            {!unlit && tick.newDevice && (
               <span
                 aria-hidden="true"
                 className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none"
@@ -555,11 +395,10 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
                   width: 10 + prominence * 5,
                   height: 10 + prominence * 5,
                   border: "1px solid var(--alarm-on-panel)",
-                  boxShadow: "0 0 4px rgb(var(--alarm-rgb) / 0.95)",
                 }}
               />
             )}
-            {tick.challengeVar && !tick.newDevice && (
+            {!unlit && tick.challengeVar && !tick.newDevice && (
               <span
                 aria-hidden="true"
                 className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none"
@@ -567,11 +406,16 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
                   width: 8 + prominence * 4,
                   height: 8 + prominence * 4,
                   border: `1px solid var(--${tick.challengeVar}-on-panel)`,
-                  boxShadow: `0 0 2px rgb(var(--${tick.challengeVar}-rgb) / 0.9)`,
                 }}
               />
             )}
-            {tick.blocked ? (
+            {unlit ? (
+              <span
+                aria-hidden="true"
+                className="block rounded-full"
+                style={{ width: 3 + prominence * 4, height: 3 + prominence * 4, background: "var(--unlit)" }}
+              />
+            ) : tick.blocked ? (
               // Blocked transfer: hollow, red-rimmed - the system visibly
               // catching wire #2 must not look like a coffee purchase.
               <span
@@ -582,7 +426,6 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
                   height: 5 + prominence * 3,
                   background: "transparent",
                   border: "1.5px solid var(--alarm-on-panel)",
-                  boxShadow: "0 0 6px rgb(var(--alarm-rgb) / 0.9)",
                 }}
               />
             ) : (
@@ -592,14 +435,8 @@ export const CaseTimelineLayer = memo(function CaseTimelineLayer({
                 style={{
                   width: (emphatic ? 4 : 3) + prominence * 4,
                   height: (emphatic ? 4 : 3) + prominence * 4,
-                  // The core is the kind's colour clamped for the panel (3:1 on it, in
-                  // every theme and mode); the glow below stays the raw vivid ramp so a
-                  // node still pops. Size + glow scale with prominence; the density
-                  // gradient fades as you zoom in.
+                  // The kind's colour clamped for the panel (3:1 on it, in every theme and mode).
                   background: onPanel(kind),
-                  boxShadow: emphatic
-                    ? `0 0 ${5 - prominence}px ${paint(kind, 0.9 + prominence * 0.1)}, 0 0 2px ${paint(kind)}`
-                    : `0 0 ${4 - prominence}px ${paint(kind, 0.55 + prominence * 0.4)}`,
                 }}
               />
             )}

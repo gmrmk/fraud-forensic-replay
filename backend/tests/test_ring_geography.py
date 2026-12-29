@@ -55,7 +55,7 @@ def test_no_legitimate_landing_impossible_arc(seeded_db: Path) -> None:
     legit_landing = [
         arc["id"]
         for txs in by_card.values()
-        for arc in detect_arcs(txs, n_intermediate=2)
+        for arc in detect_arcs(txs)
         if fraud_by_id[arc["id"].split("->")[1]] == 0
     ]
     assert legit_landing == []

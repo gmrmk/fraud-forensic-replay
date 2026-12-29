@@ -15,7 +15,7 @@ const RETIRED: readonly (readonly [file: string, words: readonly string[]])[] = 
   ["components/timeline/SpeedMenu.tsx", ['"Paused"', '"reverse"']],
   ["components/timeline/SpeedFlyout.tsx", ["speed picker"]],
   ["components/timeline/ClockSwitch.tsx", ["h clock"]],
-  ["components/NarrativeLog.tsx", ["Expand rail", "Collapse rail"]],
+  ["components/NarrativeLog.tsx", ["Expand rail", "Collapse rail", "the narrative", "\n                Narrative", "\n            Narrative"]],
   ["components/pivot/WindowFrame.tsx", ['"Expand"', "Collapse to bar", "Pin window", "persist across"]],
   ["components/timeline/CaseTimelineLayer.tsx", ["${a.label} - ${a.note}"]],
   ["components/ui/Tip.tsx", ["marks here"]],

@@ -19,6 +19,7 @@ import { usePivotData } from "../../../store/pivot-data";
 import { useSchema } from "../../../store/schema";
 import { useSolo } from "../../../store/solo";
 import { useTrackBy } from "../../../store/track-by";
+import { TimelineControls } from "../../TimelineControls";
 import { GroupBy } from "./GroupBy";
 import { TrackRows } from "./TrackRows";
 
@@ -215,7 +216,7 @@ describe("the grouping control", () => {
   it("holds the buttons and the options to at least 24 px by 24 px, the target size of WCAG 2.5.8", () => {
     const { container } = render(<GroupBy />);
     open(container);
-    for (const el of [trigger(container), ...items(container)]) expect(el.className).toMatch(/\bh-6\b|min-h-\[24px\]/);
+    for (const el of [trigger(container), ...items(container)]) expect(el.className).toMatch(/\bh-[67]\b|min-h-\[24px\]/);
   });
 
   it("serves a pack with other names, and a link's grouping that the manifest labels", () => {
@@ -243,12 +244,11 @@ describe("the grouping control", () => {
   });
 });
 
-// The mount case of the item. It sits here and not in TrackRows.test.tsx, which is at the 400 line
-// cap that RowDot.test.tsx holds every file of this folder to (as TrackRows.names.test.tsx does).
-describe("the grouping control in the rows' header", () => {
+// The mount case of the item: the control stands on the bar, after the clock's switch.
+describe("the grouping control on the bar", () => {
   const HOUR = 3_600_000;
   const T0 = Date.parse("2026-06-08T09:00:00-05:00");
-  /** The real TrackRows on the case the stores hold, shut or open, with a row alone or none. */
+  /** The real TrackRows on the case the stores hold, with a row alone or none. */
   function drawRows(over: Partial<React.ComponentProps<typeof TrackRows>> = {}) {
     const list = usePivotData.getState().entities;
     const events = caseStepEvents({ transactions: [], logins: [], accountEvents: [], transfers: [], entities: list }, nodes);
@@ -257,42 +257,47 @@ describe("the grouping control in the rows' header", () => {
     return render(
       <TrackRows
         set={set} ticks={rowTicks(events)} slot={{ project: makeProjector(T0, T0 + 10 * HOUR), onPlotMouseDown: () => {} }}
-        grids={[{ step: HOUR, firstBucketStart: T0 }]} mirror prominence={0.5} paint={(k) => `rgb(var(--${k}-rgb))`}
+        grids={[{ step: HOUR, firstBucketStart: T0 }]} mirror prominence={0.5}
         onPanel={(k) => `var(--${k}-on-panel)`} kindFor={(k) => k} kindLabel={(k) => k} open onToggle={() => {}}
         onActivate={() => {}} listId="rows-list" soloKey={null} onSolo={() => {}} plotPx={1000} {...over}
       />,
     );
   }
 
-  it("is mounted in the header after the fold button, and stays when the rows are folded", () => {
-    for (const shown of [true, false]) {
-      const { container, unmount } = drawRows({ open: shown });
-      const header = container.querySelector("[data-track-header]") as HTMLElement;
-      const control = header.querySelector("[data-group-by]") as HTMLButtonElement;
-      expect(control.getAttribute("aria-label")).toBe("Group: Squad");
-      const buttons = [...header.querySelectorAll("button")];
-      expect(buttons[0].hasAttribute("aria-expanded") && buttons[0].hasAttribute("aria-controls")).toBe(true);
-      expect(buttons.indexOf(control)).toBeGreaterThan(0);
-      // A native button with no tabindex of its own is in the Tab order (jsdom's tabIndex getter is not asked).
-      expect(control.hasAttribute("tabindex") || control.disabled || control.closest("[aria-hidden='true']") !== null).toBe(false);
-      expect(control.closest("[hidden]")).toBeNull();
-      unmount();
-    }
+  it("is mounted on the bar right after the clock's switch, and no longer in the rows' header", () => {
+    const { container } = render(<TimelineControls showClock />);
+    const buttons = [...container.querySelectorAll("button")];
+    const control = trigger(container);
+    expect(control.getAttribute("aria-label")).toBe("Group: Squad");
+    expect(buttons[buttons.indexOf(control) - 1].textContent).toBe("12h");
+    // A native button with no tabindex of its own is in the Tab order.
+    expect(control.hasAttribute("tabindex") || control.disabled || control.closest("[aria-hidden='true'], [hidden]") !== null).toBe(false);
+    expect(drawRows().container.querySelector("[data-group-by]")).toBeNull();
   });
 
   it("is not drawn when the loaded rows give the manifest no second field to group by", () => {
     seed({ fields: { team_id: { label: "Squad" } } });
-    expect(drawRows().container.querySelector("[data-group-by]")).toBeNull();
+    expect(render(<TimelineControls showClock />).container.querySelector("[data-group-by]")).toBeNull();
   });
 
-  it("regroups from the header: the choice is stored and a solo made under the old grouping is cleared", () => {
+  it("regroups from the bar: the choice is stored and a solo made under the old grouping is cleared", () => {
     useSolo.getState().toggle("team_id", "a");
-    const { container } = drawRows({ soloKey: "v:a" });
-    expect(container.querySelector("[data-solo-clear]")).not.toBeNull();
-    fireEvent.click(container.querySelector("[data-group-by]") as HTMLElement);
+    const { container } = render(<TimelineControls showClock />);
+    open(container);
     fireEvent.click(items(container).find((el) => el.textContent === "Zone") as HTMLElement);
     expect(useTrackBy.getState().by).toBe("zone_code");
     expect(useSolo.getState().solo).toBeNull();
+  });
+
+  // The rows' header set these on the control by inheritance. On the bar it must set them itself. Its menu
+  // opens leftwards: the control
+  // is the last thing on the bar, at the window's right edge.
+  it("keeps the header's small type, and its menu hangs from its right edge", () => {
+    const { container } = render(<TimelineControls showClock />);
+    const wrap = trigger(container).parentElement as HTMLElement;
+    for (const cls of ["font-mono", "text-[8px]", "uppercase", "tracking-[0.18em]"]) expect(wrap.classList.contains(cls)).toBe(true);
+    open(container);
+    expect((menu(container) as HTMLElement).classList.contains("right-0")).toBe(true);
   });
 });
 
@@ -357,5 +362,17 @@ describe("GroupBy.tsx source", () => {
   it("holds every type size to the ones the bar's files already use", () => {
     const sizes = [...source.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)].map((m) => Number(m[1]));
     for (const size of sizes) expect([8, 8.5, 9, 10]).toContain(size);
+  });
+});
+
+describe("the grouping menu's face", () => {
+  it("sets its options in the body face", () => {
+    seed();
+    const { container } = render(<GroupBy />);
+    fireEvent.click(container.querySelector("[data-group-by]") as HTMLElement);
+    const options = document.querySelectorAll('[role="menuitemradio"]');
+    expect(options.length).toBeGreaterThan(0);
+    // The face an option takes is the nearest one named above it: the body face, not the button's.
+    expect(options[0].closest('[class*="font-"]:not([class*="font-semibold"])')?.className).toContain("font-display");
   });
 });

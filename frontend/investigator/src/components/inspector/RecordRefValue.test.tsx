@@ -16,7 +16,7 @@ import { useSelection } from "../../store/selection";
 import { usePlayhead } from "../../store/playhead";
 import { useNavigation } from "../../store/navigation";
 import { useClockForm } from "../../store/clock-form";
-import { when, when24 } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import type { Entity } from "../../lib/entity";
 import type { RefNode } from "../../lib/record-refs";
 import { fetchActiveScenario, type ScenarioNode } from "../../lib/scenarios";
@@ -61,6 +61,11 @@ beforeEach(() => {
   usePlayhead.setState({ playhead: 0, isPlaying: true, playbackRate: 1 });
 });
 
+/** The press on a value that lists its matches, found by the first line of its hover. The row's icon
+ *  says the same first line, and has its own name, so it is left out. */
+const pivot = (what: string) =>
+  [...document.querySelectorAll<HTMLElement>("button[data-tip]:not([aria-label])")].find((b) => b.dataset.tip?.startsWith(`${what}\n`)) ?? null;
+
 describe("a field with a ref", () => {
   it("a field with a ref keeps its icon", () => {
     // The row drawn through RefFieldRow starts with the library icon of its record key.
@@ -68,7 +73,8 @@ describe("a field with a ref", () => {
     const name = screen.getByRole("button", { name: "Open Member Dana Whitlow" });
     const row = name.closest("div.text-right") as HTMLElement;
     const label = row.querySelector("span.float-left") as HTMLElement;
-    expect(label.firstElementChild?.getAttribute("class") ?? "").toContain("lucide-square-dashed");
+    // An attribute that has Matches carries its icon inside a button.
+    expect(label.firstElementChild?.firstElementChild?.getAttribute("class") ?? "").toContain("lucide-square-dashed");
     expect(label.querySelector("svg.lucide")).not.toBeNull();
   });
 
@@ -77,7 +83,10 @@ describe("a field with a ref", () => {
     expect(screen.getByRole("button", { name: "Open Member Dana Whitlow" })).toHaveTextContent("Dana Whitlow");
     expect(screen.queryByText("mem-5169")).toBeNull();
     // The press that lists the matches is replaced on a value that opens its record.
-    expect(screen.queryByTitle("Find matches for member_id=mem-5169")).toBeNull();
+    expect(pivot("Member ID mem-5169")).toBeNull();
+    // So the row's icon is what lists them.
+    fireEvent.click(screen.getByRole("button", { name: "Matches for Member ID" }));
+    expect(useMatches.getState().active).toMatchObject({ field: "member_id", value: "mem-5169" });
   });
 
   it("is a native, enabled button that carries the record's id and kind for a probe, with a dotted line under it", () => {
@@ -95,15 +104,15 @@ describe("a field with a ref", () => {
 
   it("prints an unresolved id as today, with today's pivot and no underline", () => {
     render(<ManifestFieldsSection entity={claimEntity({ member_id: "mem-0000" })} />);
-    fireEvent.click(screen.getByTitle("Find matches for member_id=mem-0000"));
+    fireEvent.click(pivot("Member ID mem-0000")!);
     expect(useMatches.getState().active).toMatchObject({ field: "member_id", value: "mem-0000" });
     expect(document.querySelector("[data-record-id]")).toBeNull();
-    expect(screen.getByTitle("Find matches for member_id=mem-0000").className).not.toContain("underline");
+    expect(pivot("Member ID mem-0000")!.className).not.toContain("underline");
   });
 
   it("prints an id whose record is of a kind the field does not declare as today", () => {
     render(<ManifestFieldsSection entity={claimEntity({ member_id: "desk-1" })} />);
-    expect(screen.getByTitle("Find matches for member_id=desk-1")).toHaveTextContent("desk-1");
+    expect(pivot("Member ID desk-1")).toHaveTextContent("desk-1");
     expect(document.querySelector("[data-record-id]")).toBeNull();
   });
 
@@ -119,7 +128,7 @@ describe("a field with a ref", () => {
     usePivotData.setState({ entities: [dana, claimEntity({})] });
     render(<ManifestFieldsSection entity={claimEntity({ member_id: "clm-1" })} />);
     expect(document.querySelector("[data-record-id]")).toBeNull();
-    expect(screen.getByTitle("Find matches for member_id=clm-1")).toBeInTheDocument();
+    expect(pivot("Member ID clm-1")).toBeInTheDocument();
   });
 
   it("a list prints one name for each resolved id and a bare id line for the rest", () => {
@@ -135,7 +144,7 @@ describe("a field with a ref", () => {
   it("a list of ids none of which resolves prints as today", () => {
     render(<ManifestFieldsSection entity={claimEntity({ desk_ids: ["desk-8", "desk-9"] })} />);
     expect(document.querySelector("[data-record-id]")).toBeNull();
-    expect(screen.getByTitle("Find matches for desk_ids=desk-8,desk-9")).toHaveTextContent("desk-8, desk-9");
+    expect(pivot("Desk ids desk-8, desk-9")).toHaveTextContent("desk-8, desk-9");
   });
 
   it("prints the name where a declared section lists the field, in the pop-out's rows", () => {
@@ -150,7 +159,7 @@ describe("a field with a ref", () => {
     useSchema.setState({ nodes: [bare, member, desk] });
     render(<ManifestFieldsSection entity={claimEntity({ member_id: "mem-5169" })} />);
     expect(document.querySelector("[data-record-id]")).toBeNull();
-    expect(screen.getByTitle("Find matches for member_id=mem-5169")).toBeInTheDocument();
+    expect(pivot("Member ID mem-5169")).toBeInTheDocument();
   });
 
   it("a ref to a kind with no declared node still prints the kind's name for its label", () => {
@@ -175,6 +184,54 @@ describe("a ref reaches the row from the served manifest", () => {
     useSchema.getState().setActive(active.id, active.nodes);
     render(<ManifestFieldsSection entity={claimEntity({ member_id: "mem-5169" })} />);
     expect(screen.getByRole("button", { name: "Open Member Dana Whitlow" })).toBeInTheDocument();
+  });
+});
+
+describe("the name of a record whose money did not move", () => {
+  const swipe = (code: string) => ({
+    id: "tx-1", timestamp: "2026-06-08T09:08:51-05:00", amount: 580.4, merchant_name: "Cash point",
+    merchant_lat: 1, merchant_lng: 2, auth_response_code: code, is_fraud: 0,
+  });
+  const wire = {
+    id: "tr-1", timestamp: "2026-06-08T09:08:51-05:00", amount: 3800, rail: "wire",
+    status: "blocked", decline_reason: null, is_fraud: 0,
+  };
+  // Another kind that has its own field called status, and an amount in its name.
+  const ticket = entityOf("tk-1", "member", "Refund $5.00", T);
+  ticket.fields.status = "blocked";
+
+  function open(id: string) {
+    useSchema.setState({ nodes: [{ ...claim, refs: { member_id: ["auth", "transfer", "member"] } } as RefNode, member] });
+    usePivotData.setState({
+      transactions: [swipe("05"), { ...swipe("00"), id: "tx-2" }] as never,
+      transfers: [wire] as never,
+      entities: [ticket],
+    });
+    render(<ManifestFieldsSection entity={claimEntity({ member_id: id })} />);
+    return document.querySelector<HTMLElement>("[data-record-id]")!;
+  }
+
+  it.each([
+    ["a declined swipe", "tx-1", "$580.40", "$580.40 declined at Cash point", "Open auth "],
+    ["a blocked transfer", "tr-1", "$3,800.00", "wire $3,800.00 blocked", "Open transfer "],
+  ])("strikes %s and says why, to the eye and to a screen reader", (_, id, struck, text, lead) => {
+    const button = open(id);
+    expect(button.querySelector("s")?.textContent).toBe(struck);
+    expect(button.textContent).toBe(text);
+    expect(button).toHaveAccessibleName(lead + text);
+    // The button is a flex box, which drops the space between its parts: it gets one part.
+    expect(button.childNodes).toHaveLength(1);
+    expect(button.children).toHaveLength(1);
+  });
+
+  it.each([
+    ["an approved swipe", "tx-2", "$580.40 at Cash point", "Open auth "],
+    ["a record of another kind whose own status says blocked", "tk-1", "Refund $5.00", "Open Member "],
+  ])("leaves %s unmarked and adds no word", (_, id, text, lead) => {
+    const button = open(id);
+    expect(button.querySelector("s")).toBeNull();
+    expect(button.textContent).toBe(text);
+    expect(button).toHaveAccessibleName(lead + text);
   });
 });
 
@@ -284,7 +341,7 @@ describe("the name's tooltip", () => {
       </>,
     );
     const button = screen.getByRole("button", { name: "Open Member Dana Whitlow" });
-    expect(button.getAttribute("data-tip")).toBe(["Member", "Record mem-5169", `Time ${when(T)}`, "Press to open this record."].join("\n"));
+    expect(button.getAttribute("data-tip")).toBe(["Member", "Record mem-5169", `Time ${moment(T)}`, "Press to open this record."].join("\n"));
     expect(button.hasAttribute("title")).toBe(false);
     fireEvent.pointerOver(button);
     act(() => void vi.advanceTimersByTime(300));
@@ -297,7 +354,7 @@ describe("the name's tooltip", () => {
     render(<ManifestFieldsSection entity={claimEntity({ desk_ids: ["desk-2", "desk-1"] })} />);
     expect(screen.getByRole("button", { name: "Open Desk South desk" }).getAttribute("data-tip")).not.toContain("Time ");
     act(() => useClockForm.setState({ h24: true }));
-    expect(screen.getByRole("button", { name: "Open Desk North desk" }).getAttribute("data-tip")).toContain(`Time ${when24(T + 60_000)}`);
+    expect(screen.getByRole("button", { name: "Open Desk North desk" }).getAttribute("data-tip")).toContain(`Time ${moment(T + 60_000, "24h")}`);
   });
 });
 

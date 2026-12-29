@@ -20,8 +20,8 @@
 // limit of this module.
 //
 // The Layers switches (C3 c, C5 b): when a switched-off kind or value hides events of the track, the
-// control's name and tooltip read "Total Events: <shown> / <all>" (its drawn label is the short
-// `totalLabel`, "Events: <shown> / <all>"), its tooltip adds one line that says how many the
+// control's name and tooltip read "Total Events: <shown> / <all>" (its drawn label, `totalLabel`,
+// stays "Events"), its tooltip adds one line that says how many the
 // menu hides, and a kind line's tooltip says what the track draws. With nothing hidden every function
 // reads as it did before.
 
@@ -34,7 +34,7 @@ export function kindsPart(noun: string): string {
   return `the ${noun}s by kind`;
 }
 
-/** The rail's visible label: the whole case, with the word Total
+/** The count in the control's name and tooltip: the whole case, with the word Total
  *  ("Total Events: 417"). The count is the events the lines hold, which is the whole case
  *  with no row alone and the row's own events with one. A label: no full stop. */
 export function totalText(noun: string, count: number, all: number = count): string {
@@ -43,14 +43,10 @@ export function totalText(noun: string, count: number, all: number = count): str
   return `Total ${cap(plural(noun, all))}: ${count} / ${all}`;
 }
 
-/** The label the rail DRAWS in a column about 148 px wide, where "Total Events: 87 / 231" is cut by its
- *  ellipsis. With nothing hidden it reads what `totalText` reads. While the switches hide events it
- *  drops the word Total: "Events: 87 / 231", the plural by the total, which holds 19 characters for a
- *  four-digit count out of a four-digit total. The control's accessible name and tooltip keep
- *  `totalText`, so the full words stay there. A label: no full stop. */
-export function totalLabel(noun: string, count: number, all: number = count): string {
-  if (all === count) return totalText(noun, count, all);
-  return `${cap(plural(noun, all))}: ${count} / ${all}`;
+/** The label the rail draws: the noun alone. The strip over the bar says how many there are, and so do
+ *  the control's accessible name and tooltip (`totalText`). A label: no full stop. */
+export function totalLabel(noun: string): string {
+  return cap(plural(noun, 2));
 }
 
 /** The sentence about what the Layers switches hid, or null when they hid nothing. R3 R4 R6 R7 R8 R9:
@@ -69,7 +65,7 @@ export function kindsGroupName(noun: string): string {
 const coverLine = (soloName: string | null): string =>
   soloName !== null ? "The count covers the row that is alone." : "The count covers the whole case.";
 
-/** The control's accessible name. It begins with its visible text (WCAG 2.5.3), then gives its state
+/** The control's accessible name. It holds its visible text (WCAG 2.5.3), then gives its state
  *  and what a press does. R4 R6 R7 R8 R9: simple present, active, 3 words; R2 R3 R4 R6 R8 R9 R11:
  *  one imperative, 6 words. */
 export function kindsFoldName(noun: string, count: number, open: boolean, all: number = count): string {

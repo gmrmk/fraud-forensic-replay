@@ -4,7 +4,7 @@
  * default-to-1× behavior in play() and toggle().
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { usePlayhead, MIN_WINDOW_MS } from "./playhead";
+import { usePlayhead, zoomedWindow, MIN_WINDOW_MS } from "./playhead";
 
 beforeEach(() => {
   usePlayhead.setState({
@@ -188,44 +188,29 @@ describe("playhead window - zoom transport (Phase 1)", () => {
     expect(s.playhead).not.toBe(LO); // the visible-window start, not minTime
   });
 
-  it("zoomAt zooms in around the center, keeping the center stationary", () => {
-    usePlayhead.getState().zoomAt(Y, 0.5); // halve the span around the 1-year mark
+  const zoom = (center: number, factor: number) => usePlayhead.setState(zoomedWindow(usePlayhead.getState(), center, factor));
+
+  it("a zoom around a center keeps the center stationary", () => {
+    zoom(Y, 0.5); // halve the span around the 1-year mark
     const s = usePlayhead.getState();
     expect(s.windowMax - s.windowMin).toBe(Y); // 2Y * 0.5
     expect(s.windowMin).toBe(Y - Y / 2);
     expect(s.windowMax).toBe(Y + Y / 2);
   });
 
-  it("zoomAt clamps the zoomed window to the data bounds", () => {
+  it("a zoom clamps the window to the data bounds", () => {
     usePlayhead.getState().setWindow(LO, HI / 4);
-    usePlayhead.getState().zoomAt(LO, 4); // zoom out past the left edge
+    zoom(LO, 4); // zoom out past the left edge
     const s = usePlayhead.getState();
     expect(s.windowMin).toBeGreaterThanOrEqual(LO);
     expect(s.windowMax).toBeLessThanOrEqual(HI);
   });
 
-  it("panWindow shifts the window, preserving its width", () => {
-    usePlayhead.getState().setWindow(Y, Y + 30 * DAY);
-    usePlayhead.getState().panWindow(10 * DAY);
+  it("a window asked past the end pins at the data bounds without shrinking", () => {
+    usePlayhead.getState().setWindow(HI + 70 * DAY, HI + 100 * DAY);
     const s = usePlayhead.getState();
-    expect(s.windowMin).toBe(Y + 10 * DAY);
+    expect(s.windowMax).toBe(HI);
     expect(s.windowMax - s.windowMin).toBe(30 * DAY);
-  });
-
-  it("panWindow pins at the data bounds without shrinking", () => {
-    usePlayhead.getState().setWindow(HI - 30 * DAY, HI);
-    usePlayhead.getState().panWindow(100 * DAY); // way past the end
-    const s = usePlayhead.getState();
-    expect(s.windowMax).toBe(HI);
-    expect(s.windowMax - s.windowMin).toBe(30 * DAY); // width preserved
-  });
-
-  it("zoomToFit resets the window to the full span", () => {
-    usePlayhead.getState().setWindow(Y, Y + DAY);
-    usePlayhead.getState().zoomToFit();
-    const s = usePlayhead.getState();
-    expect(s.windowMin).toBe(LO);
-    expect(s.windowMax).toBe(HI);
   });
 
   it("holds the invariant minTime <= windowMin < windowMax <= maxTime", () => {
@@ -238,8 +223,8 @@ describe("playhead window - zoom transport (Phase 1)", () => {
 
   it("window ops never move the playhead or playback state (decoupled)", () => {
     usePlayhead.setState({ playhead: Y, isPlaying: false });
-    usePlayhead.getState().zoomAt(Y, 0.5);
-    usePlayhead.getState().panWindow(DAY);
+    usePlayhead.setState(zoomedWindow(usePlayhead.getState(), Y, 0.5));
+    usePlayhead.getState().setWindow(Y, Y + DAY);
     expect(usePlayhead.getState().playhead).toBe(Y);
     expect(usePlayhead.getState().isPlaying).toBe(false);
   });
@@ -427,5 +412,95 @@ describe("widenBounds: the same data grew", () => {
     usePlayhead.getState().setBounds(0, 15_000);
     const s = usePlayhead.getState();
     expect([s.playhead, s.markA, s.markB, s.windowMin, s.windowMax]).toEqual([15_000, null, null, 0, 15_000]);
+  });
+});
+
+// What a person does before all the data is in: later bounds must not take it back.
+describe("a person's early act", () => {
+  const ph = () => usePlayhead.getState();
+  beforeEach(() =>
+    usePlayhead.setState({ minTime: 0, maxTime: 0, windowMin: 0, windowMax: 0, playhead: 0, markA: null, markB: null, opening: null, moved: false }),
+  );
+
+  it.each([
+    ["a time, the same one too", () => ph().setPlayhead(10_000)],
+    ["back to the start", () => ph().snapToStart()],
+    ["play", () => ph().play()],
+    ["the play button", () => ph().toggle()],
+  ])("%s counts as a move", (_name, act) => {
+    ph().setBounds(0, 10_000);
+    act();
+    expect(ph().moved).toBe(true);
+  });
+
+  it("data arriving, a link's position, a zoom and a pause are not moves", () => {
+    ph().openAt({ playhead: 5_000 });
+    ph().setBounds(0, 10_000);
+    ph().widenBounds(0, 12_000);
+    ph().setWindow(2_000, 8_000);
+    ph().pause();
+    expect(ph().moved).toBe(false);
+  });
+
+  it("play before there is any span leaves a link's position standing", () => {
+    ph().openAt({ playhead: 7_000 });
+    ph().play();
+    expect(ph().moved).toBe(false);
+    ph().setBounds(0, 10_000);
+    expect(ph().playhead).toBe(7_000);
+  });
+
+  it.each([
+    ["a press on the still empty track", () => ph().setPlayhead(0)],
+    ["back to the start on the still empty bar", () => ph().snapToStart()],
+  ])("%s is not a move: there was nothing to move", (_name, act) => {
+    act();
+    expect(ph().moved).toBe(false);
+  });
+
+  it.each([
+    ["a press on the still empty track", () => ph().setPlayhead(0)],
+    ["back to the start on the still empty bar", () => ph().snapToStart()],
+    ["a mark on the still empty bar", () => ph().toggleMark()],
+  ])("%s leaves a link's time and marks standing", (_name, act) => {
+    ph().openAt({ playhead: 7_000, a: 2_000, b: 3_000 });
+    act();
+    ph().setBounds(0, 10_000);
+    expect([ph().playhead, ph().markA, ph().markB]).toEqual([7_000, 2_000, 3_000]);
+  });
+
+  it("play ends a link's position, so later bounds do not take the playhead back", () => {
+    ph().openAt({ playhead: 2_000 });
+    ph().setBounds(0, 10_000);
+    ph().play();
+    usePlayhead.setState({ playhead: 3_000 }); // the playback driver's write
+    ph().widenBounds(0, 12_000);
+    expect(ph().playhead).toBe(3_000);
+  });
+
+  it("a zoom and a mark over a link's position outlast later bounds, and the link's time still lands", () => {
+    ph().openAt({ playhead: 11_000 });
+    ph().setBounds(0, 10_000);
+    ph().setWindow(1_000, 8_000);
+    ph().toggleMark();
+    ph().widenBounds(0, 12_000);
+    expect([ph().playhead, ph().windowMin, ph().windowMax, ph().markA]).toEqual([11_000, 1_000, 8_000, 10_000]);
+  });
+
+  it("zooming all the way out over a link's zoom shows the whole span of later bounds", () => {
+    ph().openAt({ window: [1_000, 8_000] });
+    ph().setBounds(0, 10_000);
+    ph().setWindow(0, 10_000);
+    ph().widenBounds(0, 12_000);
+    expect([ph().windowMin, ph().windowMax]).toEqual([0, 12_000]);
+  });
+
+  it("widenBounds takes a playhead at the end along only when asked to", () => {
+    ph().setBounds(0, 10_000);
+    ph().widenBounds(0, 12_000, true);
+    expect(ph().playhead).toBe(12_000);
+    ph().setPlayhead(4_000);
+    ph().widenBounds(0, 14_000, true);
+    expect(ph().playhead).toBe(4_000);
   });
 });

@@ -2,7 +2,7 @@
  * The ATO storytelling layer: in an account takeover the TIMING is the
  * signature, so the timeline renders it as evidence - the one severity
  * session's elapsed-time chips (+7m), the quiet dwell gap before it
- * (48H QUIET), and a per-day density band where Day 28 lights up against
+ * (48H QUIET), and the chart's days, where Day 28 lights up against
  * 29 quiet days. Pure functions over generic ticks; no Priya-specific code.
  */
 import { describe, expect, it } from "vitest";

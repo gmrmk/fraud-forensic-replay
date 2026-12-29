@@ -110,8 +110,9 @@ export const LIMITS = {
   labelChars: 60,
   idHex: 32,
   maxTime: 4102444800000,
-  /** seq is the highest seq of the scenario plus one and is never reused, so the bound sits far
-   *  above the note limit; 12 digits can never hold a run of 13 digits (safety review, 2026-11-19). */
+  /** seq is the highest seq of the scenario plus one, so the seq of a removed last note is given
+   *  again. It counts up by one, so the bound sits far above the note limit;
+   *  12 digits can never hold a run of 13 digits. */
   maxSeq: 999_999_999_999,
   notesPerScenario: 1000,
   fileNotes: 500,

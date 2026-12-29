@@ -7,7 +7,7 @@ cases. Fraud Forensic Replay shows how an investigator reads a case: you step th
 see which rules fired, and see the decision and the evidence behind it.
 
 The three cases are card fraud, an account takeover, and a key takeover on an AI platform. In the
-last one, one new device signs in to console seats at nine organizations, creates an API key in
+last one, one new device logs in to console seats at nine organizations, creates an API key in
 each, and that night every key spends up to 58 times its organization's usual hourly rate.
 
 Try it in 90 seconds: open the card fraud case
@@ -37,9 +37,9 @@ https://gmrmk.github.io/fraud-forensic-replay/
 Eight stories ship in this copy, and the app's Scenario menu lists all eight. Three are described
 here. Each story is a scenario: one case with its own data. Each opens in the investigator app at
 its share link. The address bar keeps in step with the scenario, the moment, the camera, the
-selection and the theme, so a copied address reopens the same view. In the Scenario menu the three
-described here are listed as "Card · Houston→Lagos", "Account · Houston ATO" and "Platform · key
-takeover".
+selection, the open matches or path and the theme, so a copied address reopens the same view. In the
+Scenario menu the three described here are listed as "Card, Houston to Lagos", "Account, Houston
+ATO" and "Platform, key takeover".
 
 **Card fraud** (`card-fraud`). A Houston cardholder, Marcus Chen, buys fuel at a pump that 30 of
 the book's 301 cards used. All 30 later show fraud, and the investigator's notes name the pump as
@@ -49,15 +49,15 @@ Texas. The investigator's note records the cardholder saying the card was in his
 fail the Lekki swipes as fraud and pass the fuel purchase as genuine.
 https://gmrmk.github.io/fraud-forensic-replay/?scenario=card-fraud&theme=light
 
-**Account takeover** (`priya-ato`). Priya Patel's account is signed in to from a device it has
-never seen, through a data center in Frankfurt, and the sign-in passes the one-time code. Within
+**Account takeover** (`priya-ato`). A device never seen before logs in to Priya Patel's account,
+through a data center in Frankfurt, and the login passes the one-time code. Within
 half an hour the email on file changes, a new payee is added, and $4,200 goes to that payee by
 wire. A second wire of $3,800 is blocked half an hour later. Its decline reason, a velocity rule,
 is authored data: this tool does not compute it.
 https://gmrmk.github.io/fraud-forensic-replay/?scenario=priya-ato&theme=light
 
 **Token spend** (`platform-access`). On a fictional AI platform, one new device on an Amsterdam
-hosting network signs in to nine console seats at nine organisations. Each session then creates an
+hosting network logs in to nine console seats at nine organisations. Each session then creates an
 API key, and that night each key spends from Singapore at up to about 58 times its organisation's
 median hour. Two other cases are cleared or held: a new laptop on the company VPN, and a planned
 batch run not yet confirmed.
@@ -65,19 +65,19 @@ https://gmrmk.github.io/fraud-forensic-replay/?scenario=platform-access&theme=li
 
 The other five, one line each, under their names in the Scenario menu:
 
-- **Platform · one key, many networks** (`key-many-networks`): one static API key and five seats
+- **Platform, one key on many networks** (`key-many-networks`): one static API key and five seats
   change network again and again, seats of twelve organisations redeem a limit reset within four
   minutes of an offer opening, and a daily request count steps up more than sevenfold.
-- **Platform · runs and a shared key** (`agent-runs-shared-key`): a swarm of workers runs five
+- **Platform, runs and a shared key** (`agent-runs-shared-key`): a swarm of workers runs five
   times in a week on shared API keys, and one key reaches two workspaces, one of which holds health
   data.
-- **Platform · seats on two networks** (`seats-two-networks`): five seats send 1,122 requests in
+- **Platform, seats on two networks** (`seats-two-networks`): five seats send 1,122 requests in
   seven days, and 14 times a seat is seen on a second network.
-- **Platform · daily volume and failed calls** (`volume-step`): one workspace's daily request count
+- **Platform, daily volume and failed calls** (`volume-step`): one workspace's daily request count
   holds near 26,000 for seven days, then reads 83,810 and 129,660, and on three days a separate
   path of calls fails every time.
-- **Platform · failed sign-ins, then a grant** (`seat-failed-signins`): failed sign-ins on one
-  seat, then a sign-in, a credential grant, limit resets and a burst of requests, beside a steady
+- **Platform, failed logins before a grant** (`seat-failed-signins`): failed logins on one
+  seat, then a login, a credential grant, limit resets and a burst of requests, beside a steady
   seat of the same organisation.
 
 ## 4. The 90 second path
@@ -85,7 +85,7 @@ The other five, one line each, under their names in the Scenario menu:
 Use the card fraud story.
 
 1. Open the card fraud link. The case opens on its top finding, selected. Look at the Inspector,
-   the panel on the right: the decisions and the evidence for that event.
+   the panel on the right: the risk indicators and the facts of that event.
 2. Tab to the timeline, or click it (a click also moves the playhead). Press `,` to step to the
    previous event and `.` to step to the next. The selection, the Inspector and the globe follow.
 3. Press `m` to drop a mark at the playhead, step to another event and press `m` again. The
@@ -119,7 +119,7 @@ first (command 3).
    port, stop and start again. The customer app runs with `npm run dev` in `frontend/customer`,
    at `http://localhost:5174/`.
 7. The static site, in four steps:
-   - `node scripts/build-static.mjs` writes the site to `site/` (297 files, 6.3 MB).
+   - `node scripts/build-static.mjs` writes the site to `site/` (297 files, 6.5 MB).
    - In a second terminal, from the repository root, serve it and leave it running:
      `backend\.venv\Scripts\python.exe -m http.server 4173 --bind ::1`
    - Once, in `frontend/investigator`: `npx playwright install chromium`
@@ -139,8 +139,7 @@ folder that this copy does not have. No test fails when the gate ends with `CRAF
 All data is seeded and deterministic. Command 3 builds `data/replay.db`, the card story's
 database: on the machine it was checked on, the seed took 12 to 19 s and the scoring step 26 to
 42 s. Rebuilt in a scratch folder, every table matched the original in row count and content,
-43,617 model scores included, except one column: `customers.created_at` holds the time of the
-build.
+43,617 model scores included.
 
 The scoring step finds its model by the database's file name, so the file must be called
 `replay.db`.
@@ -169,9 +168,8 @@ story are in `data/<story id>/decision.json`.
 - Bank timestamps are all stored at UTC-5, the Lagos swipes included, and all amounts are in US
   dollars. The token spend story's timestamps are stored in UTC. The app shows every time in
   Houston time.
-- `backend/places.py` can look up real businesses near a point, for map context. It needs a key
-  that this copy does not have, none of the eight stories uses it, and the running app reads only
-  its cache.
+- `backend/places.py` reads real businesses near a point from files that this copy does not have.
+  None of the eight stories uses it.
 - Locations taken from network addresses are city level.
 - Distances are great-circle distances.
 - The token spend story mirrors no real provider's telemetry.

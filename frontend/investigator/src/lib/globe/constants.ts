@@ -7,15 +7,9 @@
  * Marker palette / glyph (ratified N10, 2026-05-28): auth cyan, fraud red,
  * login magenta, place grey; each a small full-alpha dot inside a large
  * low-alpha halo. Auth + fraud share one source; colour is data-driven on
- * is_fraud (ML_AUTH_COLOR).
+ * is_fraud (repaint.ts, mlAuthColorExpr).
  */
-import type maplibregl from "maplibre-gl";
 import type { Theme } from "../../theme/axes";
-
-export const ML_AUTH = "#00e5ff";
-export const ML_FRAUD = "#ff3d2e";
-export const ML_LOGIN = "#ff5ce8";
-export const ML_PLACE = "#7a7a7a";
 
 export const ML_HALO_RADIUS = 9;
 export const ML_DOT_RADIUS = 3;
@@ -31,14 +25,6 @@ export const EMPTY_FC: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
   features: [],
 };
-
-// Data-driven auth/fraud colour for the shared transaction source.
-export const ML_AUTH_COLOR = [
-  "case",
-  ["==", ["get", "is_fraud"], 1],
-  ML_FRAUD,
-  ML_AUTH,
-] as maplibregl.ExpressionSpecification;
 
 // ── Timezone overlay geometry/opacity (opt-in day/night + UTC bands) ──
 // Subtle by design: markers + arcs must read THROUGH the overlay (HARD RULE).

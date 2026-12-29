@@ -11,25 +11,13 @@ export function FraudAlertBanner({ alert, onReview }: Props) {
   const { count } = alert;
 
   return (
-    <div
-      className="flex items-center gap-[13px] bg-fraud-bg border border-fraud-line rounded-[13px] mb-[18px]"
-      style={{ padding: "14px 16px" }}
-    >
-      {/* Icon tile */}
-      <div
-        className="bg-fraud text-white flex items-center justify-center font-extrabold rounded-[9px] flex-none"
-        style={{ width: 34, height: 34, fontSize: 17 }}
-        aria-hidden="true"
-      >
-        !
-      </div>
-
-      <div className="flex-1 min-w-0">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 bg-fraud-bg rounded-[13px] mb-4" style={{ padding: "14px 16px" }}>
+      <div className="flex-1 min-w-[220px]">
         <div className="text-fraud font-bold" style={{ fontSize: 13.5 }}>
           We spotted {count} unusual {count === 1 ? "charge" : "charges"} in Lagos, Nigeria
         </div>
-        <div style={{ fontSize: 12, color: "#9b443a", marginTop: 2 }}>
-          Card-present transactions {Math.round(alert.miles).toLocaleString("en-US")} mi from your last purchase,{" "}
+        <div className="mt-0.5" style={{ fontSize: 12, color: "#9b443a" }}>
+          Your card was used in person {Math.round(alert.miles).toLocaleString("en-US")} mi from your last purchase,{" "}
           {hoursMinutes(alert.minutes)} later. Did you make these?
         </div>
       </div>
@@ -37,8 +25,8 @@ export function FraudAlertBanner({ alert, onReview }: Props) {
       <button
         type="button"
         onClick={onReview}
-        className="bg-fraud text-white rounded-lg font-semibold ml-auto flex-none"
-        style={{ padding: "9px 15px", fontSize: 12.5 }}
+        className="w-full sm:w-auto min-h-11 px-4 bg-fraud text-white rounded-lg font-semibold"
+        style={{ fontSize: 12.5 }}
       >
         Review charges
       </button>

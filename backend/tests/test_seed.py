@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 
 import seed
+from arcs import haversine_miles
 from db import connect, init_db
 
 
@@ -342,6 +343,22 @@ def test_lagos_cluster_is_rapid(tmp_path) -> None:
             datetime.fromisoformat(b["timestamp"]) - datetime.fromisoformat(a["timestamp"])
         ).total_seconds() / 60
         assert gap_min <= 5, f"cluster gap {gap_min:.1f}min exceeds 5"
+
+
+def test_the_lekki_swipes_stand_in_lekki(tmp_path) -> None:
+    """The Lagos swipes all name Lekki, so each stands within 3 miles of it (geodatos.net)."""
+    rows = _all_rows(tmp_path / "lekki.db")
+    lagos = [r for r in rows if r["merchant_country"] == "NG"]
+    assert len(lagos) == 4 and all("Lekki" in r["merchant_name"] for r in lagos)
+    for r in lagos:
+        assert haversine_miles(6.4463, 3.4772, r["merchant_lat"], r["merchant_lng"]) < 3, r["id"]
+    # The app takes 3958.8 miles for the Earth's radius and arcs.py 3958.7613. Both print the trip
+    # from Houston in whole miles, so the first swipe stands where the two agree.
+    first = lagos[0]
+    miles = haversine_miles(
+        seed.MARCUS_HOME_LAT, seed.MARCUS_HOME_LNG, first["merchant_lat"], first["merchant_lng"]
+    )
+    assert round(miles) == round(miles * 3958.8 / 3958.7613) == 6534
 
 
 def test_three_named_precursor_microtests(tmp_path) -> None:

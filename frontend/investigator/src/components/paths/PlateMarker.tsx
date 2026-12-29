@@ -1,50 +1,66 @@
 /**
- * One maplibre Marker whose element is a real <button> holding a React-portalled stop plate, anchored
- * `right` so the plate stands left of the record's point, level with it. It follows BadgeMarker's
- * pattern (the verdict layer's badges): the button stops the pointer events the map listens for, so a
- * press on a plate never pans the map or reaches a layer beneath it, and activation is a native click
- * (the keyboard's Enter and Space fire the same click). The button also stops the pointer's moves, so
- * the map's own hover for the records beneath the plate never replaces the plate's words. BadgeMarker
- * itself is not edited: its anchors are the capsule's and the flag's.
+ * One maplibre Marker whose element is a real <button> holding a React-portalled child: a stop's circle, its middle on
+ * the record's place, or the button of a long row. The button stops the pointer events the map listens for, so a press
+ * never pans the map or reaches a layer beneath it, and activation is a native click (the keyboard's Enter and Space
+ * fire the same click). It also stops the pointer's moves, so the map's own hover for the records beneath never
+ * replaces its words.
  *
- * A plate on the far side of the globe is hidden by the Marker's own opacity and by the verdict
- * markers' class (`verdict-marker`, whose rule in index.css hides a covered marker, so it cannot be
- * pressed either). The plate's own opacity is set inside, on the plate, never on this element.
+ * The Marker is made once. A new place or offset is set on it, so the button keeps the focus and its tooltip while a
+ * row is laid out again.
  *
- * What this file does not do: it words nothing and decides nothing; the layer gives it the name, the
- * point, the offset and the plate.
+ * On the far side of the globe the button is see-through and takes no pointer. It is not hidden (as the verdict
+ * markers are): a hidden element loses the focus, and the arrow keys go to stops on the far side.
+ *
+ * What this file does not do: it words nothing and decides nothing; the layer gives it the name, the place, the
+ * offset and the child.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import maplibregl from "maplibre-gl";
 import { tip } from "../ui/Tip";
 
-// A pointer moving on a plate must not reach the map. maplibre listens for `mousemove` on the canvas
-// container, which holds the markers. Without the stop, the map's tooltip for the records under the plate,
-// and the path line's own hover, write over the plate's words on every move. `pointerover` and `pointerout`,
+// A pointer moving on a circle must not reach the map. maplibre listens for `mousemove` on the canvas
+// container, which holds the markers. Without the stop, the map's tooltip for the records under the circle,
+// and the path line's own hover, write over the circle's words on every move. `pointerover` and `pointerout`,
 // which the tooltip layer reads, are not stopped, and neither is the native `mouseout`, so the map still
-// hides a tooltip it had up when the pointer leaves the canvas for a plate. The map's drag reads `mousemove`
-// on the document in the capture phase, which a stop at the plate does not reach, so a pan across a plate
-// still pans.
+// hides a tooltip it had up when the pointer leaves the canvas for a circle. The map's drag reads `mousemove`
+// on the document in the capture phase, which a stop here does not reach, so a pan across a circle still pans.
 const STOPPED = ["mousedown", "pointerdown", "touchstart", "dblclick", "mousemove"] as const;
+// The focus is an outline with a gap: a ring would lie under the circle's own.
 const MARKER_CLASS =
-  "verdict-marker absolute left-0 top-0 block p-0 m-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-signal";
+  "absolute left-0 top-0 flex p-0 m-0 border-0 rounded-full bg-transparent cursor-pointer focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-signal [&.maplibregl-marker-covered]:pointer-events-none";
 
 interface Props {
   map: maplibregl.Map;
   lng: number;
   lat: number;
-  /** The marker's offset from the point in px: left of it, stepping down for a second path's plate. */
+  /** The side of the button that stands at the place, before the offset. */
+  anchor?: "center" | "left" | "right";
+  /** Px from the place. */
   offset: readonly [number, number];
   /** The button's accessible name. */
   name: string;
   /** The tooltip's lines: a name first, then values. */
   lines: readonly string[];
-  onActivate: (trigger: HTMLElement) => void;
+  /** For the button of a row: whether the row is unfolded. */
+  expanded?: boolean;
+  tabIndex: number;
+  /** Stands above its neighbours. */
+  raised?: boolean;
+  /** Takes the focus, once it is on the map. */
+  take?: boolean;
+  onActivate: (button: HTMLElement) => void;
+  onMenu: (e: MouseEvent, button: HTMLElement) => void;
+  onKey: (e: KeyboardEvent) => void;
+  /** The pointer came, or left. */
+  onPoint?: (over: boolean) => void;
+  /** The focus came, or left. */
+  onFocus?: (has: boolean) => void;
   children: ReactNode;
 }
 
-export function PlateMarker({ map, lng, lat, offset, name, lines, onActivate, children }: Props) {
+export function PlateMarker(props: Props) {
+  const { map, lng, lat, anchor = "center", offset, name, lines, expanded, tabIndex, raised = false, take = false, children } = props;
   const [el] = useState(() => {
     const b = document.createElement("button");
     b.type = "button";
@@ -52,25 +68,47 @@ export function PlateMarker({ map, lng, lat, offset, name, lines, onActivate, ch
     for (const type of STOPPED) b.addEventListener(type, (e) => e.stopPropagation());
     return b;
   });
-  const activate = useRef(onActivate);
+  const latest = useRef(props);
   useEffect(() => {
-    activate.current = onActivate;
+    latest.current = props;
   });
 
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      e.stopPropagation();
-      activate.current(el);
+    let over = false;
+    const point = (now: boolean): void => {
+      if (over === now) return;
+      over = now;
+      latest.current.onPoint?.(now);
     };
-    el.addEventListener("click", onClick);
-    return () => el.removeEventListener("click", onClick);
+    const on: { [K in keyof HTMLElementEventMap]?: (e: HTMLElementEventMap[K]) => void } = {
+      click: (e) => {
+        e.stopPropagation();
+        latest.current.onActivate(el);
+      },
+      contextmenu: (e) => latest.current.onMenu(e, el),
+      keydown: (e) => latest.current.onKey(e),
+      pointerenter: () => point(true),
+      pointerleave: () => point(false),
+      focus: () => latest.current.onFocus?.(true),
+      blur: () => latest.current.onFocus?.(false),
+    };
+    const all = Object.entries(on) as [string, EventListener][];
+    for (const [type, fn] of all) el.addEventListener(type, fn);
+    return () => {
+      for (const [type, fn] of all) el.removeEventListener(type, fn);
+      // A circle that goes from under the pointer gets no leave.
+      point(false);
+    };
   }, [el]);
 
   useEffect(() => {
     el.setAttribute("aria-label", name);
-  }, [el, name]);
+    el.setAttribute("tabindex", String(tabIndex));
+    el.style.setProperty("z-index", raised ? "1" : "");
+    if (expanded !== undefined) el.setAttribute("aria-expanded", String(expanded));
+  }, [el, name, tabIndex, raised, expanded]);
 
-  // The tooltip sits on the button itself, so hover on the plate and keyboard focus on the button
+  // The tooltip sits on the button itself, so hover on the circle and keyboard focus on the button
   // both find it (the tooltip layer looks for `data-tip` on the element and its ancestors).
   const text = lines.join("\n");
   useEffect(() => {
@@ -81,16 +119,27 @@ export function PlateMarker({ map, lng, lat, offset, name, lines, onActivate, ch
     };
   }, [el, text]);
 
-  // The offset goes in as two numbers, so a new array of the same values makes no new Marker.
   const [dx, dy] = offset;
+  const marker = useRef<maplibregl.Marker | null>(null);
   useEffect(() => {
-    const m = new maplibregl.Marker({ element: el, anchor: "right", offset: [dx, dy], opacityWhenCovered: 0 })
-      .setLngLat([lng, lat])
-      .addTo(map);
+    const { lng, lat, offset } = latest.current;
+    const m = new maplibregl.Marker({ element: el, anchor, offset: [offset[0], offset[1]], opacityWhenCovered: 0 }).setLngLat([lng, lat]).addTo(map);
+    marker.current = m;
     return () => {
+      marker.current = null;
       m.remove();
     };
-  }, [map, el, dx, dy, lng, lat]);
+  }, [map, el, anchor]);
+  useEffect(() => {
+    marker.current?.setLngLat([lng, lat]);
+  }, [lng, lat]);
+  useEffect(() => {
+    marker.current?.setOffset([dx, dy]);
+  }, [dx, dy]);
+
+  useEffect(() => {
+    if (take) el.focus({ preventScroll: true });
+  }, [el, take]);
 
   return createPortal(children, el);
 }

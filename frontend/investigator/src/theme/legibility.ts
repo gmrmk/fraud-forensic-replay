@@ -10,7 +10,7 @@
 
 import { hexToRgb01 } from "./to-rgb";
 
-type Rgb01 = [number, number, number];
+export type Rgb01 = [number, number, number];
 
 /** WCAG relative luminance for an sRGB color in 0..1 channels. */
 export function relativeLuminance([r, g, b]: Rgb01): number {

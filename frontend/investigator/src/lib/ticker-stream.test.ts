@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import type { ScenarioNode } from "./scenarios";
-import { buildTickerStream } from "./ticker-stream";
+import { buildTickerStream, resolveTemplate } from "./ticker-stream";
 // The shipped manifests ARE the contract: node.primary/secondary are
-// ${field} TEMPLATE strings ("$${amount} · ${merchant_name}"), never
+// ${field} TEMPLATE strings ("$${amount} at ${merchant_name}"), never
 // bare field keys. Loaded raw from the real backend files so a manifest
 // drift breaks this suite instead of shipping an empty ticker - the
 // prior bare-key fixtures matched no shipped manifest and kept the
@@ -47,8 +47,8 @@ const authNode: ScenarioNode = {
   palette: "auth",
   source: "transactions",
   timestamp: "timestamp",
-  primary: "$${amount} · ${merchant_name}",
-  secondary: "${mcc} · ${merchant_country}",
+  primary: "$${amount} at ${merchant_name}",
+  secondary: "${mcc}, ${merchant_country}",
 };
 
 const loginNode: ScenarioNode = {
@@ -58,7 +58,7 @@ const loginNode: ScenarioNode = {
   source: "login_events",
   timestamp: "timestamp",
   primary: "${device_fp}",
-  secondary: "${outcome} · ${ip_type}",
+  secondary: "${outcome}, ${ip_type}",
 };
 
 // Ambient reference geometry - the manifest declares NO timestamp
@@ -113,7 +113,7 @@ describe("buildTickerStream", () => {
     // label/palette from metadata, not from hardcoded kind switches.
     expect(stream[0].node).toBe(authNode);
     expect(stream[1].node).toBe(loginNode);
-    expect(stream[0].primary).toBe("$4.75 · Daily Grind");
+    expect(stream[0].primary).toBe("$4.75 at Daily Grind");
     expect(stream[1].primary).toBe("Handset-Browser-A1F8");
     expect(stream[0].ts).toBe("2026-05-26T08:00:00-05:00");
     expect(stream[0].raw).toBe(byKind.auth[1]);
@@ -137,8 +137,8 @@ describe("buildTickerStream", () => {
     );
 
     expect(stream).toHaveLength(1);
-    expect(stream[0].primary).toBe("$13.59 · Vinyl Vault");
-    expect(stream[0].secondary).toBe("5999 · US");
+    expect(stream[0].primary).toBe("$13.59 at Vinyl Vault");
+    expect(stream[0].secondary).toBe("5999, US");
   });
 
   it("pads a money-named field to two decimals by field-name pattern: 890.5 -> 890.50", () => {
@@ -158,7 +158,7 @@ describe("buildTickerStream", () => {
       [authNode],
     );
 
-    expect(stream[0].primary).toBe("$890.50 · Heskford Lekki");
+    expect(stream[0].primary).toBe("$890.50 at Heskford Lekki");
   });
 
   it("passes non-money template fields through unformatted", () => {
@@ -178,7 +178,7 @@ describe("buildTickerStream", () => {
     );
 
     expect(stream).toHaveLength(1);
-    expect(stream[0].secondary).toBe("challenged · vpn");
+    expect(stream[0].secondary).toBe("challenged, vpn");
   });
 
   it("does NOT decimal-pad a money-named field whose value is not a finite number", () => {
@@ -198,7 +198,7 @@ describe("buildTickerStream", () => {
       [authNode],
     );
 
-    expect(stream[0].primary).toBe("$13.5 · Daily Grind");
+    expect(stream[0].primary).toBe("$13.5 at Daily Grind");
   });
 
   it("renders a null/missing template field as the empty string in its slot", () => {
@@ -283,6 +283,17 @@ describe("buildTickerStream", () => {
   });
 });
 
+describe("resolveTemplate and an empty field", () => {
+  it("leaves no comma at either end and never two in a row", () => {
+    const template = "${a}, ${b}, ${c}";
+    expect(resolveTemplate(template, { a: "x", c: "z" })).toBe("x, z");
+    expect(resolveTemplate(template, { a: "x" })).toBe("x");
+    expect(resolveTemplate(template, { c: "z" })).toBe("z");
+    expect(resolveTemplate(template, {})).toBe("");
+    expect(resolveTemplate("${a}, ${b}", { a: "1,200", b: "Houston, TX" })).toBe("1,200, Houston, TX");
+  });
+});
+
 describe("buildTickerStream against the REAL shipped manifests", () => {
   it("card-fraud auth node renders amount + merchant / mcc + country from a real-shaped row", () => {
     const stream = buildTickerStream(
@@ -301,11 +312,11 @@ describe("buildTickerStream against the REAL shipped manifests", () => {
       [nodeFor(cardFraudManifest, "auth")],
     );
 
-    expect(stream[0].primary).toBe("$4.75 · Daily Grind");
-    expect(stream[0].secondary).toBe("5812 · US");
+    expect(stream[0].primary).toBe("$4.75 at Daily Grind");
+    expect(stream[0].secondary).toBe("5812, US");
   });
 
-  it("card-fraud fraud node keeps the old ticker's full density: $890.50 · Heskford Lekki / 5411 · NG", () => {
+  it("card-fraud fraud node keeps the old ticker's full density: $890.50 at Heskford Lekki / 5411, NG", () => {
     const stream = buildTickerStream(
       {
         fraud: [
@@ -322,8 +333,8 @@ describe("buildTickerStream against the REAL shipped manifests", () => {
       [nodeFor(cardFraudManifest, "fraud")],
     );
 
-    expect(stream[0].primary).toBe("$890.50 · Heskford Lekki");
-    expect(stream[0].secondary).toBe("5411 · NG");
+    expect(stream[0].primary).toBe("$890.50 at Heskford Lekki");
+    expect(stream[0].secondary).toBe("5411, NG");
   });
 
   it("priya-ato transfer node resolves the literal-$ compound template: ${rail} $${amount}", () => {
@@ -342,7 +353,7 @@ describe("buildTickerStream against the REAL shipped manifests", () => {
       [nodeFor(priyaManifest, "transfer")],
     );
 
-    expect(stream[0].primary).toBe("tamsinmere $1500.00");
+    expect(stream[0].primary).toBe("tamsinmere $1,500.00");
     expect(stream[0].secondary).toBe("sent");
   });
 

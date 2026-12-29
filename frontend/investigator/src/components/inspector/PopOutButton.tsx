@@ -1,6 +1,7 @@
 import { usePivotStore, type PopoutView } from "../../store/pivot";
 import { popoutOpened } from "../../lib/window-focus";
 import type { Entity } from "../../lib/entity";
+import { tip } from "../ui/Tip";
 
 interface Props {
   entity: Entity;
@@ -17,7 +18,9 @@ export function PopOutButton({ entity, view }: Props) {
     <button
       type="button"
       aria-label={name}
-      title={name}
+      // The tooltip repeats the name, so it is not also given as a description and read twice.
+      {...tip([name])}
+      aria-description={undefined}
       onClick={(e) => {
         const id = openPopout(entity, view);
         if (id) popoutOpened(id, e.currentTarget);

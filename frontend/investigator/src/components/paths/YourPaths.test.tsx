@@ -1,11 +1,11 @@
 /**
- * Your paths, the block of the Paths menu that lists the investigator's saved paths: the rows (T21), the
- * details of a row (T22), Rename (T23) and Remove (T24). Paths are made through the real marks store and
+ * Your paths, the investigator's saved paths on the Paths side of the left list: the rows, an open row,
+ * Rename and Remove. Paths are made through the real marks store and
  * the memory backing; records are entities the real case lookup finds through the pivot data. A refusal is
  * made by replacing one store action with a function that answers it, never by a mock of the whole store.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { YourPaths } from "./YourPaths";
 import { usePathSession } from "./path-session";
 import { NOTE_TIME, SCENARIO } from "../notes/test-support";
@@ -15,9 +15,8 @@ import type { Entity } from "../../lib/entity";
 import type { CustomPath, RecordRef } from "../../lib/marks/types";
 import type { ScenarioNode } from "../../lib/scenarios";
 import { fail, type Check } from "../../lib/notes/types";
-import { PATH_WORDS, rowTip } from "../../lib/tooltip-words/paths";
+import { PATH_WORDS } from "../../lib/tooltip-words/paths";
 import { TipLayer, showTipAt } from "../ui/Tip";
-import { useLayers } from "../../store/layers";
 import { useMarksStore } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
 import { usePivotData } from "../../store/pivot-data";
@@ -27,14 +26,14 @@ const entity = (id: string, name: string, i: number, placed: boolean): Entity =>
   id,
   kind: "stop",
   timestamp: NOTE_TIME + i * 60_000,
-  coords: placed ? { lat: 29.76, lng: -95.37 } : null,
-  fields: {},
+  coords: placed ? { lat: i < 3 ? 29.76 : 6.45, lng: i < 3 ? -95.37 : 3.47 } : null,
+  fields: { land: i < 3 ? "US" : "NG" },
   displayMetadata: { primaryLabel: name, secondaryLabel: "", paletteKind: "stop", pivotableFields: [] },
 });
 
-/** Twelve records: the first four placed, the fifth with no place, then seven more placed. */
+/** Twelve records: three in one country, then nine in another, of which the fifth has no place. */
 const ENTITIES: Entity[] = Array.from({ length: 12 }, (_, i) => entity(`rec-${i + 1}`, `Stop ${i + 1} name`, i, i !== 4));
-const SCHEMA_NODE: ScenarioNode = { kind: "stop", label: "Stop", palette: "stop", source: "stop" };
+const SCHEMA_NODE: ScenarioNode = { kind: "stop", label: "Stop", palette: "stop", source: "stop", country: "land" };
 const ref = (n: number): RecordRef => ({ kind: "stop", id: `rec-${n}` });
 const refs = (...ns: number[]): RecordRef[] => ns.map(ref);
 
@@ -68,7 +67,7 @@ beforeEach(async () => {
   useNotesStore.getState().clear();
   useMarksStore.getState().setBacking(null);
   useMarksStore.getState().clear();
-  usePathSession.setState({ draft: null, hidden: [], chosen: null });
+  usePathSession.setState({ draft: null, hidden: [], chosen: null, shown: null, picked: null });
   usePivotData.setState({ entities: ENTITIES });
   useSchema.setState({ nodes: [SCHEMA_NODE] });
   startNotesTransport(true);
@@ -77,169 +76,150 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  useLayers.setState({ hiddenKinds: [] });
   usePivotData.setState({ entities: [] });
   useSchema.setState({ nodes: [] });
 });
 
-const switchOf = (name: string) => screen.getByRole("button", { name });
+const switchOf = (name: string) => screen.getByRole("button", { name: `Line of ${name}` });
+const names = () => [...document.querySelectorAll("[data-path-row] [data-path-name]")].map((n) => n.textContent);
+const rowOf = (name: string) => [...document.querySelectorAll<HTMLElement>("[data-path-row]")].find((r) => r.querySelector("[data-path-name]")?.textContent === name) as HTMLElement;
 
-describe("YourPaths rows (T21)", () => {
+describe("YourPaths rows", () => {
   it("draws nothing when the scenario holds no saved path", () => {
     const { container } = render(<YourPaths />);
     expect(container.innerHTML).toBe("");
   });
 
-  it("heads the rows with the lens and Your paths, and the heading says what it is", async () => {
+  it("has one row and one square for each path, in seq order, and no heading and no lens", async () => {
     await seedTwo();
-    render(<YourPaths />);
-    const heading = screen.getByRole("heading", { name: "Your paths" });
-    const box = heading.parentElement as HTMLElement;
-    expect(box.querySelector('[data-glyph="lens"]')).not.toBeNull();
-    expect(box.getAttribute("data-tip")).toBe("Paths you made.");
+    const { container } = render(<YourPaths />);
+    expect(names()).toEqual(["Path 1", "Path 2"]);
+    const squares = screen.getAllByRole("button").filter((b) => b.hasAttribute("aria-pressed"));
+    expect(squares.map((b) => b.getAttribute("aria-label"))).toEqual(["Line of Path 1", "Line of Path 2"]);
+    expect(squares.every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+    expect(squares.every((b) => (b.firstElementChild as HTMLElement).style.backgroundColor === "var(--text)")).toBe(true);
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(container.querySelector('[data-glyph="lens"]')).toBeNull();
   });
 
-  it("draws one pressed-state switch for each path, in seq order, named for the path", async () => {
+  it("a row shows the countries of the stops, none twice in a row, and the miles of the legs that can be measured", async () => {
     await seedTwo();
     render(<YourPaths />);
-    const names = screen.getAllByRole("button").filter((b) => b.hasAttribute("aria-pressed"));
-    expect(names.map((b) => b.getAttribute("aria-label"))).toEqual(["Path 1, your path", "Path 2, your path"]);
-    expect(names.every((b) => b.getAttribute("aria-pressed") === "true")).toBe(true);
+    const part = (name: string, what: string) => rowOf(name).querySelector(`[data-${what}]`)?.textContent;
+    expect(part("Path 1", "countries")).toBe("US, NG");
+    expect(part("Path 1", "miles")).toBe("6,523 mi");
+    // Its first stop has no place, so its one leg has no length.
+    expect(part("Path 2", "countries")).toBe("NG");
+    expect(part("Path 2", "miles")).toBe("");
   });
 
-  it("shows each path's stop count, read aloud as stops, and a details chevron named for the path", async () => {
-    await seedTwo();
+  it("a stop whose record is not in the data gives no country and no miles", async () => {
+    await makePath([ref(1), { kind: "stop", id: "rec-gone" }], "Path 1");
     render(<YourPaths />);
-    const one = switchOf("Path 1, your path");
-    const two = switchOf("Path 2, your path");
-    expect(one.textContent).toContain("4");
-    expect(one.textContent).toContain("4 stops");
-    expect(two.textContent).toContain("2 stops");
-    expect(screen.getByRole("button", { name: "Path 1 details" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Path 2 details" })).toBeTruthy();
+    expect(rowOf("Path 1").querySelector("[data-countries]")?.textContent).toBe("US");
+    expect(rowOf("Path 1").querySelector("[data-miles]")?.textContent).toBe("");
   });
 
-  it("a press on a switch hides that path for this visit, and a second press shows it again", async () => {
+  it("a press on a square hides that path for this visit, and a second press shows it again", async () => {
     const { one } = await seedTwo();
     render(<YourPaths />);
-    fireEvent.click(switchOf("Path 1, your path"));
+    fireEvent.click(switchOf("Path 1"));
     expect(usePathSession.getState().hidden).toEqual([one.id]);
-    expect(switchOf("Path 1, your path").getAttribute("aria-pressed")).toBe("false");
-    expect(switchOf("Path 2, your path").getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(switchOf("Path 1, your path"));
+    expect(switchOf("Path 1").getAttribute("aria-pressed")).toBe("false");
+    expect(switchOf("Path 2").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(switchOf("Path 1"));
     expect(usePathSession.getState().hidden).toEqual([]);
   });
 
   it("the pointer or the focus on a row chooses that path, and leaving it or blurring chooses none", async () => {
     const { one, two } = await seedTwo();
     render(<YourPaths />);
-    const row = switchOf("Path 1, your path").closest("[data-tip]") as HTMLElement;
-    fireEvent.pointerEnter(row);
+    const line = rowOf("Path 1").parentElement as HTMLElement;
+    fireEvent.pointerEnter(line);
     expect(usePathSession.getState().chosen).toBe(one.id);
-    fireEvent.pointerLeave(row);
+    fireEvent.pointerLeave(line);
     expect(usePathSession.getState().chosen).toBeNull();
-    fireEvent.focus(switchOf("Path 2, your path"));
+    fireEvent.focus(switchOf("Path 2"));
     expect(usePathSession.getState().chosen).toBe(two.id);
-    fireEvent.blur(switchOf("Path 2, your path"), { relatedTarget: document.body });
+    fireEvent.blur(switchOf("Path 2"), { relatedTarget: document.body });
     expect(usePathSession.getState().chosen).toBeNull();
   });
 
-  it("a menu that closes while the pointer is on a row leaves no path chosen", async () => {
+  it("a side that goes while the pointer is on a row leaves no path chosen", async () => {
     const { one } = await seedTwo();
     const { unmount } = render(<YourPaths />);
-    fireEvent.pointerEnter(switchOf("Path 1, your path").closest("[data-tip]") as HTMLElement);
+    fireEvent.pointerEnter(rowOf("Path 1").parentElement as HTMLElement);
     expect(usePathSession.getState().chosen).toBe(one.id);
     unmount();
     expect(usePathSession.getState().chosen).toBeNull();
   });
 
-  it("a row's tooltip says what the path is and where it is drawn, and drops the second line for a path switched off", async () => {
+  it("a row's tooltip says whose the path is", async () => {
     await seedTwo();
     render(<YourPaths />);
-    const tipOf = (name: string) => (switchOf(name).closest("[data-tip]") as HTMLElement).getAttribute("data-tip");
-    expect(tipOf("Path 1, your path")).toBe(rowTip(4, "globe").join("\n"));
-    fireEvent.click(switchOf("Path 1, your path"));
-    expect(tipOf("Path 1, your path")).toBe(rowTip(4, null).join("\n"));
-  });
-
-  it("a path whose every stop is hidden by a layer switch reads as drawn on neither surface", async () => {
-    await makePath(refs(1, 2), "Path 1");
-    render(<YourPaths />);
-    act(() => useLayers.setState({ hiddenKinds: ["stop"] }));
-    const row = switchOf("Path 1, your path").closest("[data-tip]") as HTMLElement;
-    expect(row.getAttribute("data-tip")).toBe(rowTip(2, null).join("\n"));
+    expect(rowOf("Path 1").getAttribute("data-tip")).toBe("Path 1\nYour path, 4 stops.\nUS, NG\nPress to show its stops here and on the map.");
   });
 });
 
-describe("YourPaths details (T22)", () => {
-  function openOne(): HTMLElement {
-    fireEvent.click(screen.getByRole("button", { name: "Path 1 details" }));
-    const id = screen.getByRole("button", { name: "Path 1 details" }).getAttribute("aria-controls") as string;
-    return document.getElementById(id) as HTMLElement;
-  }
-
-  it("is folded at first and opens on the chevron", async () => {
-    await seedTwo();
+describe("YourPaths, an open row", () => {
+  it("is closed at first, and a press picks the path, turns it on and shows Rename, Remove and then its stops", async () => {
+    const { one } = await seedTwo();
+    usePathSession.setState({ hidden: [one.id] });
     render(<YourPaths />);
-    const chevron = screen.getByRole("button", { name: "Path 1 details" });
-    expect(chevron.getAttribute("aria-expanded")).toBe("false");
+    expect(rowOf("Path 1").getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
-    const region = openOne();
-    expect(chevron.getAttribute("aria-expanded")).toBe("true");
-    expect(region).toBeTruthy();
+    fireEvent.click(rowOf("Path 1"));
+    expect(rowOf("Path 1").getAttribute("aria-expanded")).toBe("true");
+    expect(usePathSession.getState()).toMatchObject({ picked: one.id, hidden: [] });
+    const stops = [...document.querySelectorAll("li[data-block]")];
+    expect(stops.map((li) => li.querySelector("[data-name]")?.textContent)).toEqual(["Stop 1 name", "Stop 2 name", "Stop 3 name", "Stop 4 name"]);
+    expect(screen.getByRole("button", { name: "Remove" }).compareDocumentPosition(stops[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(rowOf("Path 1"));
+    expect(usePathSession.getState().picked).toBeNull();
+    expect(document.querySelector("li[data-block]")).toBeNull();
+    expect(usePathSession.getState().hidden).toEqual([]);
   });
 
-  it("lists the stops one line each: the number, the kind's label and the record's headline", async () => {
+  it("is the path the side Yours shows too, and still is once it is closed", async () => {
+    const { two } = await seedTwo();
+    render(<YourPaths />);
+    fireEvent.click(rowOf("Path 2"));
+    expect(usePathSession.getState().shown).toBe(two.id);
+    fireEvent.click(rowOf("Path 2"));
+    expect(usePathSession.getState()).toMatchObject({ picked: null, shown: two.id });
+  });
+
+  // No leg of it can be measured, and its second stop still has its circle on the map.
+  it("says the map also where the path has no miles", async () => {
     await seedTwo();
     render(<YourPaths />);
-    const region = openOne();
-    const lines = [...region.querySelectorAll("li")];
-    expect(lines).toHaveLength(4);
-    expect(lines[0].textContent).toContain("1");
-    expect(lines[0].textContent).toContain("Stop: Stop 1 name");
-    expect(lines[3].textContent).toContain("4");
-    expect(lines[3].textContent).toContain("Stop: Stop 4 name");
-    // The whole line is in the title, for a line that is cut.
-    expect((lines[1].querySelector("[title]") as HTMLElement).getAttribute("title")).toBe("2 Stop: Stop 2 name");
-    expect((lines[1].querySelector("[title]") as HTMLElement).className).toContain("truncate");
+    expect(rowOf("Path 2").getAttribute("data-tip")).toContain("on the map.");
+    expect(switchOf("Path 2").getAttribute("data-tip")).toContain("the map.");
   });
 
-  it("reads Record not found in the faint tone for a stop whose record is not in the data, the others in the muted tone", async () => {
+  it("says so where a stop's record is not in the data", async () => {
     await makePath([ref(1), { kind: "stop", id: "rec-gone" }], "Path 1");
     render(<YourPaths />);
-    const region = openOne();
-    const lines = [...region.querySelectorAll("li")];
-    const words = (li: Element) => li.querySelector("[title]") as HTMLElement;
-    expect(words(lines[1]).textContent).toBe("Record not found");
-    expect(words(lines[1]).style.color).toBe("var(--text-faint)");
-    expect(words(lines[0]).style.color).toBe("var(--text-muted)");
+    fireEvent.click(rowOf("Path 1"));
+    expect([...document.querySelectorAll("li[data-block] [data-name]")].map((n) => n.textContent)).toEqual(["Stop 1 name", "Record not found"]);
   });
 
-  it("lists the first eight stops of a longer path and counts the rest", async () => {
-    await makePath(refs(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12), "Path 1");
-    render(<YourPaths />);
-    const region = openOne();
-    expect(region.querySelectorAll("li")).toHaveLength(8);
-    expect(within(region).getByText("+4 more")).toBeTruthy();
-  });
-
-  it("is indented as the Layers details are, and nothing in it is faded by opacity", async () => {
+  it("a rename goes on while another path is opened", async () => {
     await seedTwo();
     render(<YourPaths />);
-    const region = openOne();
-    for (const c of ["pb-2.5", "pl-[17px]", "pr-8"]) expect(region.classList.contains(c), c).toBe(true);
-    const faded = [...region.querySelectorAll<HTMLElement>("*")].filter(
-      (el) => [...el.classList].some((c) => /(^|:)opacity-/.test(c)) || el.style.opacity !== "",
-    );
-    expect(faded).toEqual([]);
+    fireEvent.click(rowOf("Path 1"));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Path name" }), { target: { value: "Half typed" } });
+    fireEvent.click(rowOf("Path 2"));
+    expect((screen.getByRole("textbox", { name: "Path name" }) as HTMLInputElement).value).toBe("Half typed");
   });
 });
 
-describe("YourPaths Rename (T23)", () => {
+describe("YourPaths Rename", () => {
   async function openRename(): Promise<CustomPath> {
     const { one } = await seedTwo();
     render(<YourPaths />);
-    fireEvent.click(screen.getByRole("button", { name: "Path 1 details" }));
+    fireEvent.click(rowOf("Path 1"));
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     return one;
   }
@@ -287,10 +267,11 @@ describe("YourPaths Rename (T23)", () => {
       fireEvent.keyDown(field(), { key: "Enter" });
     });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith(one.id, { name: `Caf${String.fromCodePoint(0xe9)}`, stops: one.stops });
+    expect(spy).toHaveBeenCalledWith(one.id, expect.any(Function));
+    expect(spy.mock.calls[0][1](one)).toEqual({ name: `Caf${String.fromCodePoint(0xe9)}`, stops: one.stops });
     expect(useMarksStore.getState().paths[0].name).toBe(`Caf${String.fromCodePoint(0xe9)}`);
     expect(screen.queryByRole("textbox", { name: "Path name" })).toBeNull();
-    expect(screen.getByRole("button", { name: `Caf${String.fromCodePoint(0xe9)}, your path` })).toBeTruthy();
+    expect(names()).toEqual([`Caf${String.fromCodePoint(0xe9)}`, "Path 2"]);
   });
 
   it("a save clears the chosen path: the field leaves with the focus in it, so no blur reaches the row", async () => {
@@ -340,7 +321,7 @@ describe("YourPaths Rename (T23)", () => {
     type("Changed");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox", { name: "Path name" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Path 1, your path" })).toBeTruthy();
+    expect(rowOf("Path 1")).toBeTruthy();
     expect(useMarksStore.getState().paths[0].name).toBe("Path 1");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename" }));
   });
@@ -348,7 +329,7 @@ describe("YourPaths Rename (T23)", () => {
 
 // The tooltip layer reads a control's words once, on the pointer's arrival. Save takes the place Rename stood,
 // so a pointer that rests there meets Save with no new arrival, and its words must follow the field at once.
-describe("YourPaths Save's tooltip follows the field (R4)", () => {
+describe("YourPaths Save's tooltip follows the field", () => {
   async function openRename(): Promise<void> {
     await seedTwo();
     render(
@@ -357,7 +338,7 @@ describe("YourPaths Save's tooltip follows the field (R4)", () => {
         <TipLayer />
       </>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Path 1 details" }));
+    fireEvent.click(rowOf("Path 1"));
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     // The stores load on real timers above; the tooltip's delays run on these.
     vi.useFakeTimers();
@@ -372,7 +353,11 @@ describe("YourPaths Save's tooltip follows the field (R4)", () => {
     });
 
   afterEach(() => {
-    act(() => showTipAt(null));
+    act(() => {
+      // The map can hide only its own.
+      showTipAt({ x: 0, y: 0 }, ["Reset"]);
+      showTipAt(null);
+    });
     vi.useRealTimers();
   });
 
@@ -407,7 +392,8 @@ describe("YourPaths Save's tooltip follows the field (R4)", () => {
     fireEvent.pointerOver(save());
     settle();
     fireEvent.pointerOut(save(), { relatedTarget: document.body });
-    act(() => showTipAt(null));
+    fireEvent.pointerOver(document.body);
+    settle();
     type("");
     settle();
     expect(screen.queryByRole("tooltip")).toBeNull();
@@ -428,11 +414,11 @@ describe("YourPaths Save's tooltip follows the field (R4)", () => {
   });
 });
 
-describe("YourPaths Remove (T24)", () => {
+describe("YourPaths Remove", () => {
   async function openDetails(): Promise<CustomPath> {
     const { one } = await seedTwo();
     render(<YourPaths />);
-    fireEvent.click(screen.getByRole("button", { name: "Path 1 details" }));
+    fireEvent.click(rowOf("Path 1"));
     return one;
   }
 
@@ -457,7 +443,7 @@ describe("YourPaths Remove (T24)", () => {
 
   it("the second Remove removes the path from the store, then the session forgets it, and the row goes", async () => {
     const one = await openDetails();
-    fireEvent.click(switchOf("Path 1, your path"));
+    fireEvent.click(switchOf("Path 1"));
     expect(usePathSession.getState().hidden).toEqual([one.id]);
     const forget = vi.fn(usePathSession.getState().forget);
     usePathSession.setState({ forget });
@@ -472,25 +458,25 @@ describe("YourPaths Remove (T24)", () => {
     expect(removed.mock.invocationCallOrder[0]).toBeLessThan(forget.mock.invocationCallOrder[0]);
     expect(useMarksStore.getState().paths.map((p) => p.name)).toEqual(["Path 2"]);
     expect(usePathSession.getState().hidden).toEqual([]);
-    expect(screen.queryByRole("button", { name: "Path 1, your path" })).toBeNull();
+    expect(names()).not.toContain("Path 1");
   });
 
-  it("after a confirmed Remove the focus goes to the menu's dialog, not to the page", async () => {
+  it("after a confirmed Remove the focus goes to the side Paths, not to the page", async () => {
     await seedTwo();
     render(
-      <div role="dialog" aria-label="Paths" tabIndex={-1}>
+      <div data-paths-side role="group" aria-label="Paths" tabIndex={-1}>
         <YourPaths />
       </div>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Path 1 details" }));
+    fireEvent.click(rowOf("Path 1"));
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     const confirm = screen.getByRole("button", { name: "Remove" });
     act(() => confirm.focus());
     await act(async () => {
       fireEvent.click(confirm);
     });
-    expect(screen.queryByRole("button", { name: "Path 1, your path" })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Paths" }));
+    expect(names()).not.toContain("Path 1");
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Paths" }));
   });
 
   it("Keep puts the two buttons back and removes nothing", async () => {
@@ -518,5 +504,46 @@ describe("YourPaths Remove (T24)", () => {
     expect(screen.getByText("Not removed").closest("[data-tip]")?.getAttribute("data-tip")).toBe(PATH_WORDS.tips.notRemoved);
     expect(forget).not.toHaveBeenCalled();
     expect(useMarksStore.getState().paths.some((p) => p.id === one.id)).toBe(true);
+  });
+});
+
+describe("YourPaths Rename of a path that another window has removed", () => {
+  it("keeps the row, the typed name and Not saved, and Cancel takes the row away", async () => {
+    const one = await makePath(refs(1, 2), "Path 1");
+    render(
+      <div data-paths-side role="group" tabIndex={-1} aria-label="Paths">
+        <YourPaths />
+      </div>,
+    );
+    fireEvent.click(rowOf("Path 1"));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Path name" }), { target: { value: "Lagos ring" } });
+    await useMarksStore.getState().backing!.removePath(one.id);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(useMarksStore.getState().paths).toEqual([]);
+    expect((screen.getByRole("textbox", { name: "Path name" }) as HTMLInputElement).value).toBe("Lagos ring");
+    expect(screen.getByRole("status").textContent).toBe("Not saved");
+    expect(screen.getByRole("status").getAttribute("data-tip")).toBe("Another window removed this path.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Path name" })).toBeNull();
+    expect(names()).not.toContain("Path 1");
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Paths" }));
+  });
+});
+
+describe("YourPaths Rename and the stops another window added", () => {
+  it("Save writes the stops as they are stored, not as the row drew them", async () => {
+    const one = await makePath(refs(1, 2), "Path 1");
+    render(<YourPaths />);
+    fireEvent.click(rowOf("Path 1"));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Path name" }), { target: { value: "Lagos ring" } });
+    await useMarksStore.getState().backing!.updatePath(one.id, { name: "Path 1", stops: refs(1, 2, 3) });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(useMarksStore.getState().paths).toMatchObject([{ name: "Lagos ring", stops: refs(1, 2, 3) }]);
   });
 });

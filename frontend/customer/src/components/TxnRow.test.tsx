@@ -18,8 +18,8 @@ const LABEL = "Declined, not charged";
 
 it("a declined, flagged row prints FLAGGED then DECLINED and the amount with no minus sign", () => {
   const { getByText } = render(<TxnRow tx={row({ auth_response_code: "05" })} />);
-  const flagged = getByText("FLAGGED");
-  const declined = getByText("DECLINED");
+  const flagged = getByText("Flagged");
+  const declined = getByText("Declined");
   expect(flagged.compareDocumentPosition(declined) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const amount = getByText("$580.40");
   expect(amount.className).toContain("line-through");
@@ -41,15 +41,15 @@ it("a declined row carries its words as visually hidden text that no ancestor hi
 
 it("an approved, flagged row prints FLAGGED, no DECLINED, and the amount with its minus sign", () => {
   const { getByText, queryByText } = render(<TxnRow tx={row({ auth_response_code: "00" })} />);
-  expect(getByText("FLAGGED")).toBeInTheDocument();
-  expect(queryByText("DECLINED")).toBeNull();
+  expect(getByText("Flagged")).toBeInTheDocument();
+  expect(queryByText("Declined")).toBeNull();
   expect(getByText("-$580.40")).toBeInTheDocument();
   expect(queryByText(LABEL)).toBeNull();
 });
 
 it("a row with no response code reads as approved", () => {
   const { queryByText, getByText } = render(<TxnRow tx={row()} />);
-  expect(queryByText("DECLINED")).toBeNull();
+  expect(queryByText("Declined")).toBeNull();
   expect(getByText("-$580.40")).toBeInTheDocument();
 });
 
@@ -57,8 +57,8 @@ it("an approved, unflagged row is unchanged: no badge of either kind and -$ befo
   const { queryByText, getByText } = render(
     <TxnRow tx={row({ is_fraud: 0, amount: 24.5, merchant_country: "US", auth_response_code: "00" })} />,
   );
-  expect(queryByText("FLAGGED")).toBeNull();
-  expect(queryByText("DECLINED")).toBeNull();
+  expect(queryByText("Flagged")).toBeNull();
+  expect(queryByText("Declined")).toBeNull();
   expect(getByText("-$24.50")).toBeInTheDocument();
   expect(queryByText(LABEL)).toBeNull();
 });
@@ -67,8 +67,8 @@ it("a declined row that is not flagged still carries the DECLINED badge and the 
   const { getByText, queryByText } = render(
     <TxnRow tx={row({ is_fraud: 0, merchant_country: "US", auth_response_code: "05" })} />,
   );
-  expect(queryByText("FLAGGED")).toBeNull();
-  expect(getByText("DECLINED")).toBeInTheDocument();
+  expect(queryByText("Flagged")).toBeNull();
+  expect(getByText("Declined")).toBeInTheDocument();
   expect(getByText("$580.40").className).toContain("line-through");
   expect(getByText(LABEL)).toBeInTheDocument();
 });

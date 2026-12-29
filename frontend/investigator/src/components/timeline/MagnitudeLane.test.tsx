@@ -6,26 +6,23 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MagnitudeLane } from "./MagnitudeLane";
 import type { BucketGrid } from "../../lib/head-edge";
-import { laneBarWords, laneFoldWords, laneScaleWords } from "../../lib/tooltip-words/lane";
+import { laneBarWords, laneFoldWords } from "../../lib/tooltip-words/lane";
 import { amount, span } from "../../lib/time-words";
 import {
   LANE_EDGE_VAR,
-  LANE_LINE_VAR,
   LANE_PLOT_PX,
   barWidthPct,
   buildLane,
   emptyLaneLike,
   formatLaneNumber,
-  formatStep,
   laneName,
   lanePlotLabel,
-  laneScaleText,
   type LaneModel,
   type LanesSlot,
 } from "../../lib/timeline-lanes";
 import { makeProjector, type TimelineProjector } from "../../lib/timeline-projector";
 import { usePlayhead } from "../../store/playhead";
-import { compositeOver, contrastRatio } from "../../theme/legibility";
+import { contrastRatio } from "../../theme/legibility";
 import { hexToRgb01 } from "../../theme/to-rgb";
 import { PALETTES } from "../../theme/tokens";
 import type { Entity } from "../../lib/entity";
@@ -94,7 +91,6 @@ interface Opts {
   whose?: string;
   head?: { grids: readonly BucketGrid[] };
   below?: ReactNode;
-  foldedView?: ReactNode;
 }
 
 const props = (o: Opts = {}) => {
@@ -110,9 +106,8 @@ const props = (o: Opts = {}) => {
     formatTime,
     ...(o.inset !== undefined ? { inset: o.inset } : {}),
     ...(o.whose !== undefined ? { whose: o.whose } : {}),
-    ...(o.head !== undefined ? { head: o.head } : {}),
+    head: o.head ?? { grids: [] },
     ...(o.below !== undefined ? { below: o.below } : {}),
-    ...(o.foldedView !== undefined ? { foldedView: o.foldedView } : {}),
   };
 };
 
@@ -148,24 +143,21 @@ const spokenText = (el: Element): string => {
 };
 
 describe("MagnitudeLane header", () => {
-  it("shows the node label, quantity label, unit, step and scale text on an open button", () => {
+  it("shows the lane's name and nothing else on an open button", () => {
     const lane = gapLane(named);
     const { q } = mount({ lane });
     const button = q<HTMLButtonElement>("button");
     expect(q("[data-magnitude-node]").textContent).toBe("Parcel");
     expect(q("[data-magnitude-label]").textContent).toBe("Weight");
-    expect(q("[data-magnitude-unit]").textContent).toBe("kg");
-    expect(q("[data-magnitude-step]").textContent).toBe(formatStep(HOUR));
-    expect(q("[data-magnitude-scale]").textContent).toBe(laneScaleText(lane));
-    // The scale caption takes --caption-on-glass, not text-muted.
-    expect(q("[data-magnitude-scale]").className).toContain("text-[color:var(--caption-on-glass)]");
-    expect(q("[data-magnitude-scale]").className).not.toContain("text-muted");
+    const header = q("[data-magnitude-header]").cloneNode(true) as Element;
+    header.querySelector("[data-fold-mark]")?.remove();
+    expect(header.textContent).toBe("Parcel, Weight");
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(button.getAttribute("aria-controls")).toBe(q("[data-magnitude-plot]").id);
     expect(button.getAttribute("aria-controls")).not.toBe("");
     expect(button.hasAttribute("aria-label")).toBe(false);
     expect(button.hasAttribute("title")).toBe(false);
-    expect(spokenText(button)).toBe("Parcel Weight kg 1H");
+    expect(spokenText(button)).toBe("Parcel Weight");
     // The header writes its text in capitals; the app's reset sets a button's text-transform to
     // none, so the button carries the class itself (seen in the built page, 2026-11-14).
     expect(button.className.split(/\s+/)).toContain("uppercase");
@@ -182,142 +174,65 @@ describe("MagnitudeLane header", () => {
     expect(q("[data-magnitude-header]")).toBeTruthy();
   });
 
-  it("draws no label and no unit span for a lane with neither, and still draws the step", () => {
-    const { q, container } = mount({ lane: gapLane(bare) });
+  it("prints the quantity and the unit only where they add a word to the name", () => {
+    const { q, container } = mount({ lane: { ...gapLane(named), nodeLabel: "Failed calls", label: "Failed calls", unit: "calls" } });
     expect(container.querySelector("[data-magnitude-label]")).toBeNull();
-    expect(container.querySelector("[data-magnitude-unit]")).toBeNull();
-    expect(q("[data-magnitude-step]").textContent).toBe("1H");
-    expect(spokenText(q("button"))).toBe("Parcel 1H");
+    expect(spokenText(q("button"))).toBe("Failed calls");
+    expect(q("button").getAttribute("data-tip")).not.toContain("Failed calls, Failed calls");
+    expect(q("button").getAttribute("data-tip")).not.toContain("The unit is");
   });
 
-  it("separates the parts with a middle dot, and a slash before the step when a unit precedes it", () => {
+  it("draws no label span for a lane with none", () => {
+    const { q, container } = mount({ lane: gapLane(bare) });
+    expect(container.querySelector("[data-magnitude-label]")).toBeNull();
+    expect(spokenText(q("button"))).toBe("Parcel");
+  });
+
+  it("separates the two parts of the name with a comma", () => {
     const { q } = mount({ lane: gapLane(named) });
     // The fold mark (a span and its picture) is aria-hidden too: it is left out of the separators.
     const sepsOf = (button: Element): (string | null)[] =>
       Array.from(button.querySelectorAll("[aria-hidden='true']"))
         .filter((n) => !n.closest("[data-fold-mark]"))
         .map((n) => n.textContent);
-    // a dot before the quantity label, a dot before the unit and a slash before the step
-    expect(sepsOf(q("button"))).toEqual(["·", "·", "/"]);
+    expect(sepsOf(q("button"))).toEqual([","]);
     const bare2 = mount({ lane: gapLane(bare) });
-    expect(sepsOf(bare2.q("button"))).toEqual(["·"]);
+    expect(sepsOf(bare2.q("button"))).toEqual([]);
   });
 });
 
 // ---- The readout ---------------------------------------------------------------------------------
 
-describe("MagnitudeLane readout", () => {
+describe("MagnitudeLane number at the line", () => {
+  const figure = (container: HTMLElement) => container.querySelector("[data-lane-figure]");
+
   it("shows the grouped value of the bucket at the playhead and follows it", () => {
     setPlayhead(T0 + 2.5 * HOUR);
-    const { q } = mount();
-    const readout = q("[data-magnitude-readout]");
-    expect(readout.textContent).toContain("1,200");
-    expect(readout.getAttribute("data-magnitude-value")).toBe("1200");
-    expect(readout.hasAttribute("data-empty")).toBe(false);
+    const { container } = mount();
+    expect(figure(container)?.textContent).toBe("1,200");
+    expect(figure(container)?.getAttribute("data-lane-figure-value")).toBe("1200");
     setPlayhead(T0 + 7.5 * HOUR);
-    expect(readout.textContent).toContain("1,700");
-    expect(readout.getAttribute("data-magnitude-value")).toBe("1700");
+    expect(figure(container)?.textContent).toBe("1,700");
+    expect(figure(container)?.getAttribute("data-lane-figure-value")).toBe("1700");
   });
 
-  it("shows a hyphen and a spoken 'no data at playhead' after the last bucket and in a gap, in the same spans", () => {
-    setPlayhead(T0 + 2.5 * HOUR);
-    const { q } = mount();
-    const readout = q("[data-magnitude-readout]");
-    const [visible, hidden] = Array.from(readout.children) as HTMLElement[];
-    expect(readout.children).toHaveLength(2);
-    expect(hidden.className).toContain("sr-only");
-    expect(hidden.textContent).toBe("");
-    expect(visible.hasAttribute("aria-hidden")).toBe(false);
-
-    for (const gap of [T0 + 5.5 * HOUR, T0 + 20 * HOUR]) {
-      setPlayhead(gap);
-      expect(Array.from(readout.children)).toEqual([visible, hidden]);
-      expect(visible.textContent).toBe("-");
-      expect(visible.getAttribute("aria-hidden")).toBe("true");
-      expect(hidden.textContent).toBe("no data at playhead");
-      expect(readout.hasAttribute("data-empty")).toBe(true);
-      expect(readout.hasAttribute("data-magnitude-value")).toBe(false);
-    }
-    setPlayhead(T0 + 3.5 * HOUR);
-    expect(visible.textContent).toBe("1,300");
-    expect(hidden.textContent).toBe("");
-  });
-
-  it("shows two decimals when the lane's values are not whole (added after the Phase B check)", () => {
+  it("shows two decimals when the lane's values are not whole", () => {
     const lane = buildLane(at([0, 1], [12.5, 7.25]), named);
     if (!lane) throw new Error("fixture lane is empty");
     setPlayhead(T0 + 0.5 * HOUR);
-    const { q } = mount({ lane });
-    const readout = q("[data-magnitude-readout]");
-    expect(readout.textContent).toBe("12.50");
-    expect(readout.getAttribute("data-magnitude-value")).toBe("12.50");
+    const { container } = mount({ lane });
+    expect(figure(container)?.textContent).toBe("12.50");
     setPlayhead(T0 + 1.5 * HOUR);
-    expect(readout.textContent).toBe("7.25");
+    expect(figure(container)?.textContent).toBe("7.25");
   });
 
   it("is plain text, not a live region", () => {
-    const { q } = mount();
-    expect(q("[data-magnitude-readout]").closest("[aria-live]")).toBeNull();
-    expect(q("[data-magnitude-readout]").hasAttribute("aria-live")).toBe(false);
-  });
-
-  it("still reads with the playhead outside the window while the line and band are hidden", () => {
-    // The window starts at hour 3.5; the playhead is inside the bucket of hour 1.
-    const project = makeProjector(T0 + 3.5 * HOUR, T0 + 13.5 * HOUR);
-    setPlayhead(T0 + 1.5 * HOUR);
-    const { q } = mount({ project });
-    expect(q("[data-magnitude-readout]").getAttribute("data-magnitude-value")).toBe("1100");
-    expect(q("[data-lane-line]").style.visibility).toBe("hidden");
-    expect(q("[data-lane-band]").style.visibility).toBe("hidden");
-  });
-});
-
-// ---- The two marks -------------------------------------------------------------------------------
-
-describe("MagnitudeLane playhead marks", () => {
-  it("puts the line at the playhead's percent and the band over the bucket", () => {
-    const lane = gapLane(named);
-    const project = hundred();
     setPlayhead(T0 + 2.5 * HOUR);
-    const { q } = mount({ lane, project });
-    const line = q("[data-lane-line]");
-    const band = q("[data-lane-band]");
-    expect(line.style.visibility).toBe("visible");
-    expect(band.style.visibility).toBe("visible");
-    expect(parseFloat(line.style.left)).toBeCloseTo(2.5, 6);
-    expect(line.style.width).toBe("1px");
-    expect(line.style.pointerEvents).toBe("none");
-    expect(parseFloat(band.style.left)).toBeCloseTo(2, 6);
-    expect(parseFloat(band.style.width)).toBeCloseTo(1, 6);
-    expect(band.style.minWidth).toBe("2px");
-    expect(band.style.pointerEvents).toBe("none");
+    const { container } = mount();
+    expect(figure(container)?.closest("[aria-live]")).toBeNull();
   });
 
-  it("hides the band in no bucket but keeps the line, and hides both outside the window", () => {
-    const { q } = mount();
-    setPlayhead(T0 + 5.5 * HOUR);
-    expect(q("[data-lane-line]").style.visibility).toBe("visible");
-    expect(q("[data-lane-band]").style.visibility).toBe("hidden");
-    setPlayhead(T0 + 101 * HOUR);
-    expect(q("[data-lane-line]").style.visibility).toBe("hidden");
-    expect(q("[data-lane-band]").style.visibility).toBe("hidden");
-    setPlayhead(T0 - HOUR);
-    expect(q("[data-lane-line]").style.visibility).toBe("hidden");
-  });
-
-  it("shows the line with the playhead exactly at either edge of the window (added after the Phase B check)", () => {
-    const { q } = mount();
-    setPlayhead(T0);
-    expect(q("[data-lane-line]").style.visibility).toBe("visible");
-    expect(q("[data-lane-band]").style.visibility).toBe("visible");
-    setPlayhead(T0 + 100 * HOUR);
-    expect(q("[data-lane-line]").style.visibility).toBe("visible");
-    expect(q("[data-lane-band]").style.visibility).toBe("hidden");
-    // At the end the line stays on the plot's last pixel; at 100% it would be clipped (review, 2026-11-14).
-    expect(q("[data-lane-line]").style.left).toBe("calc(100% - 1px)");
-  });
-
-  it("draws a bar exactly at the top whole, with no cut (added after the review)", () => {
+  it("draws a bar exactly at the top whole, with no cut", () => {
     // Eighteen values 100 to 270 and nothing above: the top is the largest value, 270.
     const values = Array.from({ length: 18 }, (_, i) => 100 + 10 * i);
     const lane = buildLane(at(values.map((_, i) => i), values), named);
@@ -328,20 +243,11 @@ describe("MagnitudeLane playhead marks", () => {
     expect(last?.querySelectorAll("[data-bar-piece]")).toHaveLength(1);
   });
 
-  it("gives the plot the track's pointer and no text selection (added after the review)", () => {
+  it("gives the plot the track's pointer and no text selection", () => {
     const { q } = mount();
     const classes = q("[data-magnitude-plot]").className.split(/\s+/);
     expect(classes).toContain("cursor-pointer");
     expect(classes).toContain("select-none");
-  });
-
-  it("keeps both marks in the document in every state", () => {
-    const { container } = mount();
-    for (const ms of [T0 - HOUR, T0 + 2.5 * HOUR, T0 + 5.5 * HOUR, T0 + 200 * HOUR]) {
-      setPlayhead(ms);
-      expect(container.querySelectorAll("[data-lane-line]")).toHaveLength(1);
-      expect(container.querySelectorAll("[data-lane-band]")).toHaveLength(1);
-    }
   });
 });
 
@@ -480,25 +386,19 @@ describe("MagnitudeLane folding", () => {
     expect(onToggle).toHaveBeenCalledWith("parcel");
   });
 
-  // The pin of a folded lane that hides the plot, kept for the no-slot case. A `foldedView` is the
-  // slot contract below ("MagnitudeLane slots"): the open plot stays hidden while the button says
-  // it is not expanded, and the small version is a separate element.
-  it("when folded and with no slot, hides the plot, keeps the header and readout, and keeps the same button", () => {
+  it("when folded, hides the plot, keeps the header, and keeps the same button", () => {
     const lane = gapLane(named);
     const view = mount({ lane, collapsed: false });
     const button = view.q("button");
     const plot = view.q("[data-magnitude-plot]");
-    const readout = view.q("[data-magnitude-readout]");
     view.rerender(<MagnitudeLane {...props({ lane, collapsed: true })} />);
     expect(view.q("button")).toBe(button);
     expect(view.q("[data-magnitude-plot]")).toBe(plot);
-    expect(view.q("[data-magnitude-readout]")).toBe(readout);
     expect(plot.hasAttribute("hidden")).toBe(true);
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.getAttribute("aria-controls")).toBe(plot.id);
-    expect(view.container.querySelector("[data-magnitude-scale]")).toBeNull();
     expect(view.q("[data-magnitude-header]")).toBeTruthy();
-    expect(spokenText(button)).toBe("Parcel Weight kg 1H");
+    expect(spokenText(button)).toBe("Parcel Weight");
   });
 
   it("draws the one fold mark, open then closed, and prints no triangle character as text", () => {
@@ -536,7 +436,7 @@ describe("MagnitudeLane folding", () => {
 // ---- Item B5: the lane's id, its words, the inset, whose, the head's pieces and the slots --------
 
 const GRIDS: BucketGrid[] = [{ step: HOUR, firstBucketStart: T0 }];
-const tipNameOf = (lane: LaneModel): string => (lane.label ? `${lane.nodeLabel} · ${lane.label}` : lane.nodeLabel);
+const tipNameOf = (lane: LaneModel): string => (lane.label ? `${lane.nodeLabel}, ${lane.label}` : lane.nodeLabel);
 const tipOf = (el: Element): string => el.getAttribute("data-tip") ?? "";
 
 describe("MagnitudeLane identity and words", () => {
@@ -550,19 +450,21 @@ describe("MagnitudeLane identity and words", () => {
   it("says what the fold button is, from the words file, and the instruction follows the state", () => {
     const lane = gapLane(named);
     const open = mount({ lane });
-    expect(tipOf(open.q("button"))).toBe(laneFoldWords(tipNameOf(lane), "kg", formatStep(HOUR), undefined, true).join("\n"));
+    expect(tipOf(open.q("button"))).toBe(laneFoldWords(lane, undefined, true).join("\n"));
     const folded = mount({ lane, collapsed: true });
-    expect(tipOf(folded.q("button"))).toBe(laneFoldWords(tipNameOf(lane), "kg", formatStep(HOUR), undefined, false).join("\n"));
+    expect(tipOf(folded.q("button"))).toBe(laneFoldWords(lane, undefined, false).join("\n"));
     // The accessible name is still its text: the words are a description, not a label or a title.
     expect(open.q("button").hasAttribute("aria-label")).toBe(false);
     expect(open.q("button").hasAttribute("title")).toBe(false);
   });
 
-  it("says the scale on the scale text, with the bars over the top when there are some", () => {
+  it("says the unit and the scale on the button, with the bars over the top when there are some", () => {
     const lane = cutLane();
     const { q } = mount({ lane });
     expect(lane.scale.above).toBe(2);
-    expect(tipOf(q("[data-magnitude-scale]"))).toBe(laneScaleWords(amount(lane.scale.top, "kg"), 2, amount(lane.scale.max, "kg")).join("\n"));
+    expect(tipOf(q("button"))).toContain("The unit is kg.");
+    expect(tipOf(q("button"))).toContain(`The plot runs from 0 to ${amount(lane.scale.top, "")}.`);
+    expect(tipOf(q("button"))).toContain(`2 bars are over that. The plot cuts them. The largest bar is ${amount(lane.scale.max, "")}.`);
   });
 
   it("gives each bar the lane's name, the row, the hour and the amount, and says a cut bar is cut", () => {
@@ -607,9 +509,9 @@ describe("MagnitudeLane whose", () => {
     expect(who.textContent).toBe("Acme Co");
     expect(q("[data-magnitude-header]").contains(who)).toBe(true);
     expect(q("button").contains(who)).toBe(true);
-    expect(spokenText(q("button"))).toBe("Parcel Weight kg 1H Acme Co");
+    expect(spokenText(q("button"))).toBe("Parcel Weight Acme Co");
     expect(q("[data-magnitude-lane]").getAttribute("aria-label")).toBe(`${laneName(lane)}, Acme Co alone`);
-    expect(tipOf(q("button"))).toBe(laneFoldWords(tipNameOf(lane), "kg", formatStep(HOUR), "Acme Co", true).join("\n"));
+    expect(tipOf(q("button"))).toBe(laneFoldWords(lane, "Acme Co", true).join("\n"));
     expect(tipOf(q("button"))).not.toMatch(/all rows/i);
     // A long name is cut by the box and not by the header's other parts.
     expect(who.className).toContain("truncate");
@@ -622,12 +524,11 @@ describe("MagnitudeLane whose", () => {
   });
 
   // INT-1b (a): a lane with no bars (the one row has no value for it) keeps its header and says whose.
-  it("a lane with no bars draws its header, the row's name, the scale and a plot with no bucket", () => {
+  it("a lane with no bars draws its header, the row's name and a plot with no bucket", () => {
     const lane = emptyLaneLike(gapLane(named));
     const { q, qa } = mount({ lane, whose: "Acme Co", head: { grids: [] } });
     expect(q("[data-magnitude-lane]").hasAttribute("data-lane-empty")).toBe(true);
     expect(q("[data-magnitude-whose]").textContent).toBe("Acme Co");
-    expect(q("[data-magnitude-scale]").textContent).toBe(laneScaleText(lane));
     expect(q("[data-magnitude-plot]").getAttribute("aria-label")).toBe(lanePlotLabel(lane, formatTime));
     expect(qa("[data-bucket]")).toHaveLength(0);
     // A tick of the playhead over an empty lane draws no number at the line.
@@ -644,26 +545,22 @@ describe("MagnitudeLane whose", () => {
     const { q, container } = mount({ lane });
     expect(container.querySelector("[data-magnitude-whose]")).toBeNull();
     expect(q("[data-magnitude-lane]").getAttribute("aria-label")).toBe(laneName(lane));
-    expect(spokenText(q("button"))).toBe("Parcel Weight kg 1H");
+    expect(spokenText(q("button"))).toBe("Parcel Weight");
   });
 });
 
 describe("MagnitudeLane head pieces", () => {
-  it("draws the head's line and the lane's number in the plot, and no readout, line or band of its own", () => {
+  it("draws the head's line and the lane's number in the plot", () => {
     setPlayhead(T0 + 2.5 * HOUR);
     const lane = gapLane(named);
-    const { q, container } = mount({ lane, head: { grids: GRIDS } });
+    const { q } = mount({ lane, head: { grids: GRIDS } });
     const plot = q("[data-magnitude-plot]");
     expect(plot.querySelector("[data-head-sled]")).not.toBeNull();
     const figure = plot.querySelector("[data-lane-figure]");
     expect(figure?.getAttribute("data-lane-figure")).toBe("parcel");
     expect(figure?.getAttribute("data-lane-figure-value")).toBe("1200");
-    expect(container.querySelector("[data-magnitude-readout]")).toBeNull();
-    expect(container.querySelector("[data-lane-line]")).toBeNull();
-    expect(container.querySelector("[data-lane-band]")).toBeNull();
-    // The header keeps its button and its scale text.
-    expect(spokenText(q("button"))).toBe("Parcel Weight kg 1H");
-    expect(q("[data-magnitude-scale]").textContent).toBe(laneScaleText(lane));
+    // The header keeps its button.
+    expect(spokenText(q("button"))).toBe("Parcel Weight");
   });
 
   it("passes the lane's id to the number", () => {
@@ -672,15 +569,6 @@ describe("MagnitudeLane head pieces", () => {
     expect(q("[data-lane-figure]").getAttribute("data-lane-figure")).toBe("weekly");
   });
 
-  it("draws today's header and plot when no head is passed", () => {
-    setPlayhead(T0 + 2.5 * HOUR);
-    const { q, container } = mount();
-    expect(q("[data-magnitude-header] [data-magnitude-readout]")).toBeTruthy();
-    expect(q("[data-lane-line]")).toBeTruthy();
-    expect(q("[data-lane-band]")).toBeTruthy();
-    expect(container.querySelector("[data-head-sled]")).toBeNull();
-    expect(container.querySelector("[data-lane-figure]")).toBeNull();
-  });
 });
 
 describe("MagnitudeLane slots", () => {
@@ -697,112 +585,17 @@ describe("MagnitudeLane slots", () => {
     expect(container.querySelector("[data-testid='below']")).toBeNull();
   });
 
-  // The slot contract that replaces the pin "a folded lane hides the plot" for a lane with a
-  // `foldedView`: the open plot stays hidden while aria-expanded is false, and the small version
-  // is a separate element that aria-controls does not name.
-  it("renders `foldedView` as a separate element while folded, with the open plot still hidden", () => {
-    const lane = gapLane(named);
-    const { q, container } = mount({ lane, collapsed: true, foldedView: <div data-testid="small">small</div> });
-    const button = q("button");
-    const plot = q("[data-magnitude-plot]");
-    const small = q("[data-testid='small']");
-    expect(plot.hasAttribute("hidden")).toBe(true);
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(button.getAttribute("aria-controls")).toBe(plot.id);
-    expect(plot.contains(small)).toBe(false);
-    const holder = small.closest("[data-lane-folded-view]");
-    expect(holder).not.toBeNull();
-    expect(holder?.id ?? "").not.toBe(plot.id);
-    expect(holder?.hasAttribute("id")).toBe(false);
-    expect(button.getAttribute("aria-controls")).not.toBe(holder?.id);
-    expect(holder?.hasAttribute("data-magnitude-plot")).toBe(false);
-    expect(container.querySelectorAll("[data-magnitude-plot]")).toHaveLength(1);
-  });
-
-  it("removes the `foldedView` when the lane opens, and keeps the same button and plot", () => {
-    const lane = gapLane(named);
-    const view = mount({ lane, collapsed: true, foldedView: <div data-testid="small">small</div> });
-    const button = view.q("button");
-    const plot = view.q("[data-magnitude-plot]");
-    view.rerender(<MagnitudeLane {...props({ lane, collapsed: false, foldedView: <div data-testid="small">small</div> })} />);
-    expect(view.container.querySelector("[data-testid='small']")).toBeNull();
-    expect(view.q("button")).toBe(button);
-    expect(view.q("[data-magnitude-plot]")).toBe(plot);
-    expect(plot.hasAttribute("hidden")).toBe(false);
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-  });
-
-  it("with no slot passed and the lane folded, keeps the header's readout as today", () => {
-    const { q, container } = mount({ collapsed: true });
-    expect(q("[data-magnitude-header] [data-magnitude-readout]")).toBeTruthy();
-    expect(container.querySelector("[data-lane-folded-view]")).toBeNull();
-  });
 });
 
 // ---- Contrast ------------------------------------------------------------------------------------
 
-type Rgb = [number, number, number];
-
-/** The material of each theme at its plain glass fill (rainbow keeps the base fill, tokens.ts lines
- *  175 and 213) and at its firmed-up one (neon takes the override, lines 238 and 244). */
-const FILLS = {
-  dark: { plain: PALETTES.dark.rainbow, firm: PALETTES.dark.neon },
-  light: { plain: PALETTES.light.rainbow, firm: PALETTES.light.neon },
-} as const;
-
-const triplet = (t: string): Rgb => {
-  const [r, g, b] = t.split(/\s+/).map((n) => parseInt(n, 10) / 255);
-  return [r, g, b];
-};
-
-/** The glass panel's one flat fill (src/index.css, `.glass`: rgb(var(--glass-tint) / var(--glass-fill)))
- *  over a backdrop. */
-const flatFill = (m: { glassTint: string; glassFill: number }, backdrop: Rgb): Rgb =>
-  compositeOver(triplet(m.glassTint), m.glassFill, backdrop);
-
-const BACKDROPS: Record<"dark" | "light", Rgb[]> = {
-  dark: [
-    [0, 0, 0],
-    [128 / 255, 128 / 255, 128 / 255],
-  ],
-  light: [
-    [0, 0, 0],
-    [128 / 255, 128 / 255, 128 / 255],
-    [1, 1, 1],
-  ],
-};
-
 describe("MagnitudeLane contrast", () => {
-  it("reads the plain and the firmed-up fill of each theme from the tokens", () => {
-    expect(FILLS.dark.plain.material.glassFill).toBe(0.52);
-    expect(FILLS.dark.firm.material.glassFill).toBe(0.74);
-    expect(FILLS.light.plain.material.glassFill).toBe(0.85);
-    expect(FILLS.light.firm.material.glassFill).toBe(0.88);
+  it.each(["dark", "light"] as const)("keeps the edge at 4.5 and the line at 3 over the bar's panel in the %s theme", (theme) => {
+    const { material, neutral } = PALETTES[theme].quiet;
+    const panel = material.panelBase.split(" ").map((n) => Number(n) / 255) as [number, number, number];
+    expect(contrastRatio(hexToRgb01(neutral.textMuted), panel)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(hexToRgb01(neutral.text), panel)).toBeGreaterThanOrEqual(3);
   });
-
-  for (const theme of ["dark", "light"] as const) {
-    it(`keeps the edge at 4.5 and the line at 3 over the flat glass fill in the ${theme} theme`, () => {
-      let edgeMin = Infinity;
-      let lineMin = Infinity;
-      for (const fill of ["plain", "firm"] as const) {
-        const cell = FILLS[theme][fill];
-        const edge = hexToRgb01(cell.neutral.textMuted);
-        const line = hexToRgb01(cell.neutral.text);
-        for (const backdrop of BACKDROPS[theme]) {
-          const flat = flatFill(cell.material, backdrop);
-          edgeMin = Math.min(edgeMin, contrastRatio(edge, flat));
-          lineMin = Math.min(lineMin, contrastRatio(line, flat));
-        }
-      }
-      expect(edgeMin).toBeGreaterThanOrEqual(4.5);
-      expect(lineMin).toBeGreaterThanOrEqual(3);
-      // This test's own tighter figures, from the flat fill (measured 2026-11-15, rounded down): the
-      // edge, and the line against the same panel. Dark measured 4.8006 and 7.3110, light 5.2333 and
-      // 11.3704 (the old three-stop gradient measured 4.6147, 7.0278 and 5.2333, 11.3704).
-      expect(edgeMin).toBeGreaterThanOrEqual(theme === "light" ? 5.2 : 4.8);
-      expect(lineMin).toBeGreaterThanOrEqual(theme === "light" ? 11.3 : 7.3);
-    });
-  }
 });
 
 // ---- The source ----------------------------------------------------------------------------------
@@ -811,14 +604,9 @@ describe("MagnitudeLane source", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(resolve(here, "MagnitudeLane.tsx"), "utf8");
 
-  it("paints through the two named constants and holds no literal colour variable", () => {
+  it("paints through the named constant and holds no literal colour variable", () => {
     expect(source).toContain("LANE_EDGE_VAR");
-    expect(source).toContain("LANE_LINE_VAR");
-    // The one literal variable is the scale caption's token:
-    // its class is taken out before the check, and it must appear exactly once.
-    const caption = "text-[color:var(--caption-on-glass)]";
-    expect(source.split(caption).length - 1).toBe(1);
-    expect(source.replace(caption, "")).not.toContain("var(--");
+    expect(source).not.toContain("var(--");
   });
 
   it("reads no clock of its own and animates nothing", () => {
@@ -830,12 +618,11 @@ describe("MagnitudeLane source", () => {
     for (const word of ["usage", "spend", "usd"]) expect(source.toLowerCase()).not.toContain(word);
   });
 
-  it("holds the two variable names the design gives", () => {
+  it("holds the variable name the design gives", () => {
     expect(LANE_EDGE_VAR).toBe("--text-muted-rgb");
-    expect(LANE_LINE_VAR).toBe("--text-rgb");
   });
 
-  it("formats the readout through the model's formatter", () => {
+  it("formats a number through the model's formatter", () => {
     expect(formatLaneNumber(4133.565, 2)).toBe("4,133.57");
   });
 });

@@ -36,7 +36,7 @@ export interface LaneRows {
   entities?: readonly Entity[];
 }
 
-/** The lanes of a pack as declarations, in the order `buildLanes` draws them: the nodes' own, then
+/** The lanes of a pack as declarations, in the order they are drawn: the nodes' own, then
  *  the manifest's. An invalid manifest entry is left out, and an id a node's lane has is too. */
 export function laneDeclarations(nodes: readonly ScenarioNode[], declared?: unknown): LaneDeclaration[] {
   const own = magnitudeNodes(nodes);
@@ -62,7 +62,7 @@ export function laneEntities(rows: LaneRows, kinds: ReadonlySet<string>): Entity
  * The lanes of a pack. With `alone` (the entities of the soloed row, narrowed by the one solo
  * derivation) each lane is built from them: a sum lane on the row's largest hourly bar, any other
  * lane on the top it has over `entities`. A lane the row has no value for stays, with no bars and
- * the top it has over `entities`. With no `alone` the result is what `buildLanes` gives.
+ * the top it has over `entities`. With no `alone` every lane adds all rows.
  */
 export function buildCaseLanes(
   nodes: readonly ScenarioNode[],

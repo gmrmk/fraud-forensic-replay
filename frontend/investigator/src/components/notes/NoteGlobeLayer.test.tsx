@@ -72,7 +72,7 @@ describe("NoteGlobeLayer", () => {
     useSelection.setState({ selected: null });
     useLayers.setState({ showAuths: true, showLogins: true, showPlaces: false, hiddenKinds: [], hiddenValues: {}, yoursOn: false });
     useSchema.setState({ nodes: [] });
-    useNotesStore.setState({ scenario: SCENARIO, notes: [mk(1, T, { category: "Question", body: bodyOf("Look here.") })], customCategories: [], skipped: 0, error: null });
+    useNotesStore.setState({ scenario: SCENARIO, notes: [mk(1, T, { category: "Question", body: bodyOf("Look here.") })], customCategories: [], error: null });
     useMarksStore.setState({ scenario: SCENARIO, nodes: [], paths: [] });
   });
 

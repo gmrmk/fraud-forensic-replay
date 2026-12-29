@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { TEXT_SIZE_KEY } from "../lib/text-size";
-import { applyTextSize, chromeToWindowNow, useTextSize, windowToChromeNow } from "./text-size";
+import { applyTextSize, chromeToWindowNow, useTextSize } from "./text-size";
 
 const root = (): HTMLElement => document.documentElement;
 
@@ -52,11 +52,10 @@ describe("the text size store", () => {
     }
   });
 
-  it("converts a length at the step now held, in the two named directions", () => {
+  it("converts a chrome length to the window's at the step now held", () => {
     useTextSize.getState().setSize(125);
-    expect(windowToChromeNow(1000)).toBeCloseTo(800, 8);
     expect(chromeToWindowNow(800)).toBeCloseTo(1000, 8);
     useTextSize.getState().setSize(100);
-    expect(windowToChromeNow(1000)).toBe(1000);
+    expect(chromeToWindowNow(800)).toBe(800);
   });
 });

@@ -1,15 +1,20 @@
 import { create } from "zustand";
+import { matchNounsOf, type MatchNouns } from "../lib/match-set";
 import type { ScenarioFieldWords, ScenarioLane, ScenarioNode, ScenarioRows } from "../lib/scenarios";
 
-/** The manifest's root keys for the timeline's rows and lanes, as the manifest declares them
- *  (unchecked: the code that reads one checks it there). Each is undefined when the pack has none. */
+/** The manifest's root keys for the timeline's rows and lanes and for the matches' words, as the
+ *  manifest declares them (unchecked: the code that reads one checks it there, and `matches` is
+ *  checked here). Each is undefined when the pack has none. */
 export interface ActiveKeys {
   rows?: ScenarioRows;
   fields?: Record<string, ScenarioFieldWords>;
   lanes?: ScenarioLane[];
+  matches?: unknown;
 }
 
-interface SchemaState extends ActiveKeys {
+interface SchemaState extends Omit<ActiveKeys, "matches"> {
+  /** Who holds a matched value, in words; null for a pack that declares none or gets it wrong. */
+  matchNouns: MatchNouns | null;
   /** The active scenario's id (null until the manifest has loaded). */
   scenarioId: string | null;
   nodes: ScenarioNode[];
@@ -29,8 +34,9 @@ export const useSchema = create<SchemaState>((set, get) => ({
   rows: undefined,
   fields: undefined,
   lanes: undefined,
+  matchNouns: null,
   setNodes: (nodes) => set({ nodes }),
   setActive: (scenarioId, nodes, keys) =>
-    set({ scenarioId, nodes, rows: keys?.rows, fields: keys?.fields, lanes: keys?.lanes }),
+    set({ scenarioId, nodes, rows: keys?.rows, fields: keys?.fields, lanes: keys?.lanes, matchNouns: matchNounsOf(keys?.matches) }),
   nodeFor: (kind) => get().nodes.find((n) => n.kind === kind),
 }));

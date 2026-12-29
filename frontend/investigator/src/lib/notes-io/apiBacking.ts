@@ -9,8 +9,9 @@
  * - Failures. No answer (a network failure, a 5xx, a reply that is not JSON) throws
  *   `NotesIoError("no_answer")`, which the store reads as "the backend did not answer". A 4xx on
  *   create, update or addCategory resolves a value the store cannot take (a bad reply), so the
- *   window says "The backend refused the note." The code of a refusal is read from `detail.code`
+ *   window says "Not saved. Check the text and the category." The code of a refusal is read from `detail.code`
  *   only, against a list (errors.ts); no message, path or text of a reply is ever passed on.
+ *   An update that answers 404 throws `not_found`: the note is gone, and the window keeps its words.
  *   Import and export throw the code, because the file side reads it to pick its sentence.
  * - The marks routes (`/api/notes/marks...`) follow the same rules: a 4xx on put, add, create or
  *   update resolves the same refused value (the marks store reads it as a bad reply); a remove that
@@ -79,6 +80,7 @@ export function createApiBacking(fetchImpl?: FetchLike): NotesTransport {
       },
       async update(id: string, fields: NoteFields) {
         const a = await call("PUT", `${PREFIX}/${encodeURIComponent(id)}`, fields);
+        if (a.status === 404) throw new NotesIoError("not_found");
         return ok(a) ? a.data : REFUSED;
       },
       async remove(id: string) {

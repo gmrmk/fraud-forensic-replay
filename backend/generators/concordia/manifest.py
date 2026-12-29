@@ -14,10 +14,14 @@ from pathlib import Path
 
 SCENARIO_ID = "card-fraud-concordia"
 
+# The field that holds a row's country, by kind. Set here rather than on each node so that a
+# config's own nodes get it too; a kind not named has no country.
+_COUNTRY_FIELDS = {"auth": "merchant_country", "fraud": "merchant_country", "login": "ip_country"}
+
 
 def build_manifest(db_rel: str, cfg) -> dict:
     sql = "SELECT * FROM transactions WHERE is_fraud = {f} ORDER BY timestamp"
-    return {
+    manifest = {
         "id": cfg.id,
         "label": cfg.label,
         "db": db_rel,
@@ -41,7 +45,7 @@ def build_manifest(db_rel: str, cfg) -> dict:
                     "coords": {"lat": "merchant_lat", "lng": "merchant_lng"},
                     "timestamp": "timestamp",
                     "primary": "${merchant_name}",
-                    "secondary": "${mcc} · ${merchant_country}",
+                    "secondary": "${mcc}, ${merchant_country}",
                     "pivotable": ["mcc", "merchant_country", "merchant_name", "card_id"],
                 },
                 {
@@ -53,7 +57,7 @@ def build_manifest(db_rel: str, cfg) -> dict:
                     "coords": {"lat": "merchant_lat", "lng": "merchant_lng"},
                     "timestamp": "timestamp",
                     "primary": "${merchant_name}",
-                    "secondary": "${mcc} · ${merchant_country}",
+                    "secondary": "${mcc}, ${merchant_country}",
                     "pivotable": ["mcc", "merchant_country", "merchant_name", "card_id"],
                 },
                 {
@@ -70,12 +74,27 @@ def build_manifest(db_rel: str, cfg) -> dict:
                 },
             ]
         ),
+        # Who holds a matched value, in order, with the words for one and for many. A field in
+        # `own` belongs to one holder, so a match on it counts no holders. These words stay out
+        # of `fields`, where a named field is offered in the Group menu.
+        "matches": {
+            "holders": [
+                {"field": "card_id", "one": "card", "many": "cards"},
+                {"field": "account_id", "one": "account", "many": "accounts"},
+            ],
+            "own": ["card_id", "account_id", "session_id"],
+        },
         # Arrows are per-scenario (cfg), not hardcoded: an account-takeover pack
         # emits none, so its served manifest carries no card-fraud impossible-travel
         # control (PROFILES Customer B: "the globe shows nothing").
         "arrows": cfg.arrows,
         "rules": cfg.rules,
     }
+    manifest["nodes"] = [
+        {**n, "country": _COUNTRY_FIELDS[n["kind"]]} if n["kind"] in _COUNTRY_FIELDS else n
+        for n in manifest["nodes"]
+    ]
+    return manifest
 
 
 def write_manifest(path: Path, db_rel: str, cfg) -> None:

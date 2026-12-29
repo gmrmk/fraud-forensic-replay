@@ -18,8 +18,8 @@ describe("globeKindLine", () => {
     expect(globeKindLine("Authorization", 3, null)).toBe("Authorization 3");
   });
 
-  it("adds the amount for a kind that has one, after a middle dot", () => {
-    expect(globeKindLine("Token usage", 54, "22,797.25 USD")).toBe("Token usage 54 · 22,797.25 USD in all");
+  it("adds the amount for a kind that has one, after a comma", () => {
+    expect(globeKindLine("Token usage", 54, "22,797.25 USD")).toBe("Token usage 54, 22,797.25 USD in all");
   });
 
   it("keeps a kind's label unchanged, whatever words it holds", () => {

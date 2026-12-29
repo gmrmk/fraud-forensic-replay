@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import sqlite3
 
-from rules.shared import Decision, _gap_runs, _minutes_between, _subject_card_rows
+from rules.shared import (
+    Decision,
+    _gap_runs,
+    _longest_gap,
+    _subject_card_rows,
+)
 
 _SK_MIN_RUN = 3  # legitimate fallback is a singleton; a run is the tell
 _SK_WINDOW_MIN = 60.0  # max gap between consecutive fallbacks inside one run
@@ -29,39 +34,23 @@ def _eval_skimmer_signature(
         return []
 
     last = run[-1]
-    span_min = _minutes_between(run[0]["timestamp"], last["timestamp"])
     peak = max(int(r.get("risk_score") or 0) for r in run)
-    countries = sorted({str(r.get("merchant_country") or "?") for r in run})
-    inputs = [
-        {
-            "label": "Fallback run",
-            "value": " · ".join(f"${r['amount']:.2f} {r['merchant_name']}" for r in run),
-        },
-        {"label": "Run window", "value": f"{span_min:.0f} min"},
-        {"label": "Run countries", "value": ", ".join(countries)},
-    ]
     thresholds = [
         {
-            "label": "Fallback run",
-            "actual": f"{len(run)} in {span_min:.0f} min",
-            "bound": f">= {_SK_MIN_RUN} within {_SK_WINDOW_MIN:.0f}-min gaps",
-            "breached": True,
+            "label": "Stripe swipes in a row",
+            "actual": str(len(run)),
+            "bound": f"{_SK_MIN_RUN} or more",
         },
         {
-            "label": "Chip baseline",
-            "actual": f"{chip_count} chip auths",
-            "bound": f">= {_SK_MIN_CHIP_BASELINE} (proven chip-capable)",
-            "breached": False,
+            "label": "Longest gap",
+            "actual": _longest_gap(run),
+            "bound": f"{_SK_WINDOW_MIN:.0f} min or less",
         },
-    ]
-    evidence = [
         {
-            "label": f"Fallback {i + 1}",
-            "value": f"${r['amount']:.2f} {r['merchant_name']} "
-            f"({r.get('merchant_country', '?')}, risk {r.get('risk_score', '?')})",
-            "entity_ref": r["id"],
-        }
-        for i, r in enumerate(run)
+            "label": "Chip payments on this card",
+            "actual": str(chip_count),
+            "bound": f"{_SK_MIN_CHIP_BASELINE} or more",
+        },
     ]
     return [
         Decision(
@@ -74,11 +63,10 @@ def _eval_skimmer_signature(
             },
             subject_path_kind="fraud" if last.get("is_fraud") == 1 else "auth",
             trigger_entity_ids=[r["id"] for r in run],
-            inputs=inputs,
+            inputs=[],
             thresholds=thresholds,
             verdict=rule.get("verdict", "SKIMMER SIGNATURE"),
             decision=rule.get("decision", "REVIEW"),
-            evidence=evidence,
             severity=round((peak if peak else 500) / 1000.0, 2),
         )
     ]

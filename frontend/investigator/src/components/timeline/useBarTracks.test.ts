@@ -364,7 +364,7 @@ describe("useBarTracks: depth", () => {
 
 // C0: a decision kind is an overlay only while the manifest can place it. Where no node declares
 // coords, its rows are step events: a tick, a row of the track set (a rest row named by the kind's
-// label when the record has no grouping value), and a kind the dots paint in the manifest's colour.
+// label when the record has no grouping value), and a kind whose dots take the manifest's colour.
 describe("a decision kind in a manifest that places nothing", () => {
   const ruling = node("ruling", {
     label: "Ruling", palette: "#ff6b6b", pivotable: [],
@@ -386,9 +386,9 @@ describe("a decision kind in a manifest that places nothing", () => {
     expect(result.current.ticks.find((t) => t.id === "r1")?.kind).toBe("ruling");
     const rest = result.current.set!.tracks.filter((t) => t.rest);
     expect(rest.map((t) => [t.key, t.name])).toEqual([["k:ruling", "Ruling"]]);
-    // The dots paint it as its own kind, in the manifest's colour, not as an authorization.
+    // The dots take it as its own kind, in the manifest's colour, not as an authorization.
     expect(result.current.dots.kindFor("ruling")).toBe("ruling");
-    expect(result.current.dots.paint("ruling")).toBe("rgb(255 107 107)");
+    expect(result.current.dots.onPanel("ruling")).toBe("#ff6b6b");
     expect(result.current.dots.kindLabel("ruling")).toBe("Ruling");
   });
 
@@ -404,7 +404,7 @@ describe("a decision kind in a manifest that places nothing", () => {
 });
 
 // The Layers switches (C3 c, C5 b): a switched-off kind or value leaves every list the bar draws, before
-// the solo. Before item 1 PIN_WINS is false, so nothing here asserts a pin's win.
+// the solo.
 describe("useBarTracks: the Layers switches", () => {
   // The stop node declares a filter on the field the rows group by, so a value of it can be switched off.
   const filtered: ScenarioNode[] = [node("stop", { filter: { field: "team_id", label: "Squad" } }), node("reading"), nodes[2]];
@@ -563,7 +563,9 @@ describe("useBarTracks: the Layers switches", () => {
       expect(t.allEvents.filter((e) => e.match.kind === "entity" && e.match.entity.kind === "reading").map((e) => e.id)).toEqual([reading.id]);
       expect(t.stepEvents.map((e) => e.id)).toContain(reading.id);
       expect(t.ticks.map((x) => x.id)).toContain(reading.id);
-      expect(t.shownCase.genericEntities?.filter((e) => e.kind === "reading").map((e) => e.id)).toEqual([reading.id]);
+      expect(t.rows.genericEntities?.filter((e) => e.kind === "reading").map((e) => e.id)).toEqual([reading.id]);
+      // The day's figures are a sum, so the record is not in their case.
+      expect(t.shownCase.genericEntities?.some((e) => e.kind === "reading")).toBe(false);
       // The kind line stays with count 1, and the control counts it: 4 stops and the reading of 7.
       expect(t.kinds.lines.map((l) => [l.name, l.count])).toEqual([["Stop", 4], ["Reading", 1]]);
       expect(t.kinds.total).toBe(5);
@@ -725,7 +727,6 @@ describe("useBarTracks: a story's own kinds follow the theme and the colour mode
     const t = keyRun().result.current;
     expect(lane(t).palette).toBe("#ffd166");
     expect(t.set?.barPalette).toBe("#ffd166");
-    expect(t.dots.paint("signin", 0.5)).toBe("rgb(255 155 210 / 0.5)");
     expect(t.dots.onPanel("signin")).toBe("#ff9bd2");
   });
 
@@ -734,18 +735,17 @@ describe("useBarTracks: a story's own kinds follow the theme and the colour mode
     const t = keyRun().result.current;
     expect(lane(t).palette).toBe("#755200");
     expect(t.set?.barPalette).toBe("#755200");
-    expect(t.dots.paint("signin", 0.5)).toBe("rgb(226 0 125 / 0.5)");
     expect(t.dots.onPanel("signin")).toBe("#e2007d");
   });
 
   it("a live switch of the theme and of the mode in one mount equals a fresh mount in that state", () => {
     const { result } = keyRun();
-    const read = (t: typeof result.current) => [lane(t).palette, t.set?.barPalette, t.dots.paint("signin", 0.5), t.dots.onPanel("signin")];
+    const read = (t: typeof result.current) => [lane(t).palette, t.set?.barPalette, t.dots.onPanel("signin")];
     const states: [Theme, ColorMode, string[]][] = [
-      ["light", "neon", ["#755200", "#755200", "rgb(226 0 125 / 0.5)", "#e2007d"]],
-      ["light", "deuteranopia", ["#4b4e53", "#4b4e53", "rgb(0 32 77 / 0.5)", "#00204d"]],
-      ["dark", "deuteranopia", ["#a1a1a1", "#a1a1a1", "rgb(0 104 250 / 0.5)", "#0068fa"]],
-      ["dark", "neon", ["#ffd166", "#ffd166", "rgb(255 155 210 / 0.5)", "#ff9bd2"]],
+      ["light", "neon", ["#755200", "#755200", "#e2007d"]],
+      ["light", "deuteranopia", ["#4b4e53", "#4b4e53", "#00204d"]],
+      ["dark", "deuteranopia", ["#a1a1a1", "#a1a1a1", "#0068fa"]],
+      ["dark", "neon", ["#ffd166", "#ffd166", "#ff9bd2"]],
     ];
     for (const [theme, color, want] of states) {
       put(theme, color);
@@ -760,7 +760,6 @@ describe("useBarTracks: a story's own kinds follow the theme and the colour mode
       for (const color of COLOR_MODES) {
         put(theme, color);
         const t = renderHook(() => useBarTracks({ transactions: NO_TRANSACTIONS })).result.current;
-        expect(t.dots.paint("auth")).toBe("rgb(var(--r1-rgb))");
         expect(t.dots.onPanel("auth")).toBe("var(--r1-on-panel)");
       }
     }

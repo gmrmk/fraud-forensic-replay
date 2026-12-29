@@ -26,6 +26,8 @@ export interface GlobeTipEntry {
   /** The record's amount when its kind declares an amount field and the record holds a number there. */
   value: number | null;
   unit: string;
+  /** The record was refused: its amount counts as nothing in a sum. */
+  refused?: boolean;
 }
 
 /** The part of a manifest node the tooltip reads. */
@@ -57,6 +59,7 @@ export function buildGlobeTipIndex(
       facts: factsFor?.(e) ?? [],
       value: typeof raw === "number" && Number.isFinite(raw) ? raw : null,
       unit: node?.magnitudeUnit ?? "",
+      refused: e.refused,
     });
   }
   return index;
@@ -85,7 +88,7 @@ export function globeTip(
   for (const r of entries) {
     const k = kinds.get(r.kind) ?? { label: r.kindLabel, n: 0, sum: null, unit: r.unit };
     k.n += 1;
-    if (r.value !== null) k.sum = (k.sum ?? 0) + r.value;
+    if (r.value !== null) k.sum = (k.sum ?? 0) + (r.refused ? 0 : r.value);
     kinds.set(r.kind, k);
   }
   const lines = [globeManyTitle(entries.length)];

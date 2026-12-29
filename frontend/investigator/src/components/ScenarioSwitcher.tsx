@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   ensureChosenScenario,
@@ -82,7 +83,8 @@ export function ScenarioSwitcher({
       })
       .catch((err: Error) => {
         if (cancelled) return;
-        setError(err.message);
+        console.error(err); // the cause is for the console, the screen says what did not load
+        setError("Scenario did not load.");
         onError?.();
       });
     return () => {
@@ -112,7 +114,8 @@ export function ScenarioSwitcher({
         setSwitching(false);
       })
       .catch((err: Error) => {
-        setError(err.message);
+        console.error(err);
+        setError("Scenario did not open.");
         setSwitching(false);
       });
   };
@@ -129,23 +132,18 @@ export function ScenarioSwitcher({
         // ellipsis (the cell below), the button never passes the card, and the whole line stays in
         // the tooltip. The accessible name is the button's text, which the cut does not remove.
         style={{ maxWidth: "100%" }}
-        {...tip(["Scenario", `${switching ? "switching…" : (active?.label ?? "-")} · Synthetic data`])}
+        {...tip(["Scenario", `${switching ? "switching…" : (active?.label ?? "-")}, Synthetic data`])}
         className="flex items-baseline gap-1.5 text-[10px] uppercase tracking-widest text-[color:var(--text-faint-on-panel)] hover:text-muted transition"
       >
-        {/* One cell holds the three parts, so one ellipsis cuts the line at its end; the 6 px
-            between the parts is the margin the button's gap gave them. The arrow stays outside. */}
+        {/* One cell holds the three parts, so one ellipsis cuts the line at its end. The arrow stays
+            outside. Every pack is generated data; the risk score is authored from the outcome (D1). */}
         <span className="min-w-0 truncate">
-          <span className="mr-1.5">Scenario ·</span>
-          <span className="mr-1.5 text-muted">
-            {switching ? "switching…" : (active?.label ?? "-")}
-          </span>
-          {/* Every pack is generated data; the risk score is authored from the outcome (D1). */}
-          <span>· Synthetic data</span>
+          <span className="sr-only">Scenario: </span><span className="text-muted">{switching ? "switching…" : (active?.label ?? "-")}</span><span data-synthetic><span>, </span>Synthetic data</span>
         </span>
         <span
           className={`inline-block text-[8px] transition-transform ${open ? "rotate-180" : ""}`}
         >
-          ▾
+          <ChevronDown size={15} aria-hidden="true" />
         </span>
       </button>
 
@@ -166,19 +164,11 @@ export function ScenarioSwitcher({
                 role="option"
                 aria-selected={isActive}
                 onClick={() => pick(s)}
-                className="w-full px-3 py-2 flex items-baseline justify-between gap-3 border-b border-panel-border/60 last:border-0 hover:bg-accent/5 transition text-left"
+                className={`w-full px-3 py-2 flex transition text-left ${isActive ? "bg-accent/15" : "hover:bg-accent/5"}`}
               >
-                <span className="flex items-baseline gap-2 min-w-0">
-                  <span
-                    className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
-                      isActive ? "bg-accent" : "bg-dim"
-                    }`}
-                  />
-                  <Eyebrow tone="muted" className="truncate">
-                    {s.label}
-                  </Eyebrow>
-                </span>
-                <span className="font-mono text-[9px] text-dim shrink-0">{s.id}</span>
+                <Eyebrow tone={isActive ? "text" : "muted"} className="truncate">
+                  {s.label}
+                </Eyebrow>
               </FocusButton>
             );
           })}

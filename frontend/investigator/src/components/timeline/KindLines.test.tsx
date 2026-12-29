@@ -14,7 +14,7 @@ import { kindLines, kindsTotal, type KindLine } from "../../lib/kind-lines";
 import type { RowTick } from "../../lib/row-ticks";
 import { makeProjector } from "../../lib/timeline-projector";
 import type { LanesSlot } from "../../lib/timeline-lanes";
-import { kindLineWords, kindsFoldName, kindsFoldWords, kindsGroupName, totalLabel, totalText } from "../../lib/tooltip-words/kinds";
+import { kindLineWords, kindsFoldName, kindsFoldWords, kindsGroupName } from "../../lib/tooltip-words/kinds";
 import { useClockForm } from "../../store/clock-form";
 import { usePlayhead } from "../../store/playhead";
 
@@ -27,7 +27,7 @@ const kindLabel = (kind: string): string => LABELS[kind] ?? kind;
 let serial = 0;
 /** An event at hour `h` after T0. */
 const tick = (kind: string, h: number): RowTick => ({
-  id: `${kind}-${serial++}`, kind, label: `${kind} ${h}`, secondary: "", facts: [], t: T0 + h * HOUR, session: null, challengeVar: null, newDevice: false, blocked: false,
+  id: `${kind}-${serial++}`, kind, label: `${kind} ${h}`, secondary: "", facts: [], t: T0 + h * HOUR, challengeVar: null, newDevice: false, blocked: false,
 });
 
 // The window runs from hour 10 to hour 30. Hours 2 and 3 lie outside it.
@@ -58,7 +58,6 @@ function mount(o: Opts = {}) {
       slot={slot}
       grids={grids}
       prominence={0.5}
-      paint={() => "#3366cc"}
       onPanel={() => "#3366cc"}
       kindFor={(k) => k}
       kindLabel={kindLabel}
@@ -197,13 +196,17 @@ describe("KindsFold", () => {
   }
   const button = (c: HTMLElement) => c.querySelector("[data-kinds-fold]") as HTMLElement;
 
-  it("reads the whole case with the word Total, in the owner's words", () => {
-    const { container } = render(<Fold />);
-    expect(button(container).textContent).toContain(totalText(NOUN, 417));
-    expect(button(container).textContent).toContain("Total Events: 417");
+  it("reads Events, with no number, whatever the Layers switches hide", () => {
+    const seen = (c: HTMLElement): string => {
+      const copy = button(c).cloneNode(true) as HTMLElement;
+      copy.querySelectorAll("[data-fold-mark]").forEach((n) => n.remove());
+      return copy.textContent ?? "";
+    };
+    expect(seen(render(<Fold />).container)).toBe("Events");
+    expect(seen(render(<KindsFold noun={NOUN} count={19} all={99} open={false} onToggle={() => {}} listId="kinds-list" soloName={null} />).container)).toBe("Events");
   });
 
-  it("begins its accessible name with its visible text and says its state and its press", () => {
+  it("says the whole case in its accessible name, then its state and its press", () => {
     const { container } = render(<Fold />);
     expect(button(container).getAttribute("aria-label")).toBe(kindsFoldName(NOUN, 417, false));
     expect(button(container).getAttribute("aria-label")).toMatch(/^Total Events: 417\. It is folded\. Press to open the events by kind\.$/);
@@ -248,17 +251,13 @@ describe("KindsFold", () => {
     expect(document.activeElement).toBe(button(container));
   });
 
-  it("reads a count of one in the singular", () => {
+  it("says a count of one in the singular", () => {
     const { container } = render(<Fold count={1} />);
-    expect(button(container).textContent).toContain("Total Event: 1");
+    expect(button(container).getAttribute("aria-label")).toMatch(/^Total Event: 1\. /);
   });
 
-  it("reads shown over all while the Layers switches hide events, in its text, its name and its tooltip", () => {
+  it("says shown over all while the Layers switches hide events, in its name and its tooltip", () => {
     const { container } = render(<KindsFold noun={NOUN} count={19} all={99} open={false} onToggle={() => {}} listId="kinds-list" soloName={null} />);
-    // The drawn label has the short form; the name and the tooltip keep the full words.
-    expect(button(container).textContent).toContain("Events: 19 / 99");
-    expect(button(container).textContent).not.toContain("Total");
-    expect(button(container).textContent).toContain(totalLabel(NOUN, 19, 99));
     expect(button(container).getAttribute("aria-label")).toMatch(/^Total Events: 19 \/ 99\. /);
     expect(button(container).getAttribute("data-tip")?.split("\n")[0]).toBe("Total Events: 19 / 99");
     expect(button(container).getAttribute("aria-label")).toBe(kindsFoldName(NOUN, 19, false, 99));
@@ -266,10 +265,9 @@ describe("KindsFold", () => {
     expect(button(container).getAttribute("data-tip")).toContain("The Layers menu hides 80 of the 99 events.");
   });
 
-  it("reads today's text when `all` equals the count or is left out", () => {
+  it("says no slash when `all` equals the count or is left out", () => {
     const same = render(<KindsFold noun={NOUN} count={19} all={19} open={false} onToggle={() => {}} listId="kinds-list" soloName={null} />);
-    expect(button(same.container).textContent).toContain("Total Events: 19");
-    expect(button(same.container).textContent).not.toContain("/");
+    expect(button(same.container).getAttribute("aria-label")).toMatch(/^Total Events: 19\. /);
     const { container } = render(<Fold />);
     expect(button(container).getAttribute("data-tip")).not.toContain("The Layers menu");
   });
@@ -286,7 +284,6 @@ describe("KindLines under the Layers switches", () => {
         slot={slot}
         grids={grids}
         prominence={0.5}
-        paint={() => "#3366cc"}
         onPanel={() => "#3366cc"}
         kindFor={(k) => k}
         kindLabel={kindLabel}

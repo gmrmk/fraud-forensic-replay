@@ -32,7 +32,7 @@ describe("MarksLayer", () => {
     const { container } = render(<MarksLayer project={project} />);
     expect(parseFloat(tick(container, "b")!.style.left)).toBeCloseTo(35.2, 9);
     const r = readout(container)!;
-    expect(r.textContent).toBe("A to B · 4 min 12 s");
+    expect(r.textContent).toBe("A to B, 4 min 12 s");
     expect(r.getAttribute("role")).toBe("status");
     expect(r.getAttribute("aria-live")).toBe("polite");
   });
@@ -75,6 +75,6 @@ describe("MarksLayer", () => {
     const { container } = render(<MarksLayer project={project} />);
     expect(tick(container, "a")).not.toBeNull();
     expect(tick(container, "b")).toBeNull();
-    expect(readout(container)!.textContent).toBe("A to B · 1 h 05 min");
+    expect(readout(container)!.textContent).toBe("A to B, 1 h 05 min");
   });
 });

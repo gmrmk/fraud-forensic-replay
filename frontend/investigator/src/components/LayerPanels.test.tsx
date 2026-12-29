@@ -3,7 +3,6 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { LayerPanels } from "./LayerPanels";
 import type { LoginEvent, Place, Transaction, Transfer } from "../types";
-import { cardLine } from "../lib/case-summary";
 import { useLayers } from "../store/layers";
 import { useSchema } from "../store/schema";
 import { usePlayhead } from "../store/playhead";
@@ -16,8 +15,8 @@ import { hexToRgb01 } from "../theme/to-rgb";
 /**
  * The Layers menu body: the switch rows for Authorizations, Places and Logins (the first and last
  * with folded details), a key row per pack-declared kind, and the Time zones switch. It sits in
- * the Layers menu's opaque surface and carries no panel shell. The path switches are PathPanel's
- * (PathPanel.test.tsx).
+ * the Layers menu's opaque surface and carries no panel shell. The path switches stand on the
+ * side Paths of the left list (paths/PathsSide.test.tsx).
  */
 type Props = ComponentProps<typeof LayerPanels>;
 
@@ -28,7 +27,6 @@ const NO_DATA: Props = {
   transfers: [],
   visibleTransactions: [],
   visibleLogins: [],
-  loadError: null,
 };
 
 function renderPanels(over: Partial<Props> = {}) {
@@ -113,11 +111,10 @@ describe("LayerPanels", () => {
 
   it("renders its rows with no panel shell and no gap utility", () => {
     const { container } = renderPanels(CARD_CASE);
-    // The menu is the one surface: no instrument, glass or grain inside the component.
+    // The menu is the one surface: no instrument and no glass inside the component.
     expect(container.querySelector(".instrument")).toBeNull();
     expect(container.querySelector(".glass")).toBeNull();
-    expect(container.querySelector(".grain")).toBeNull();
-    for (const name of ["Authorizations", "Logins", "Places · Context", "Time zones"]) {
+    for (const name of ["Authorizations", "Logins", "Places nearby", "Time zones"]) {
       expect(screen.getByText(name), name).toBeTruthy();
     }
     // The wrapper no longer positions itself over the map.
@@ -129,22 +126,27 @@ describe("LayerPanels", () => {
     }
   });
 
+  // The account story's data writes these two so, and both came out as raw words.
+  it("names the grocery and fitness categories with their codes", () => {
+    const rows = ["grocery", "fitness"].map((category) => ({ is_fraud: 0, category }) as unknown as Transaction);
+    renderPanels({ transactions: rows, visibleTransactions: rows });
+    unfold("Authorizations");
+    expect(screen.getByText("5411 Grocery")).toBeTruthy();
+    expect(screen.getByText("7997 Fitness")).toBeTruthy();
+  });
+
   it("shows no Places row without places", () => {
     renderPanels({ transactions: [{ is_fraud: 0 } as unknown as Transaction] });
-    expect(screen.queryByText("Places · Context")).toBeNull();
+    expect(screen.queryByText("Places nearby")).toBeNull();
   });
 
-  it("does not name the Places API in its Places line", () => {
+  it("says what Places holds in its tooltip, not under the row, and names no API", () => {
     useLayers.setState({ showPlaces: true });
     const { container } = renderPanels(CARD_CASE);
-    expect(container.textContent).toContain("Memorial · 8km radius");
-    expect(container.textContent).not.toContain("Places API");
-  });
-
-  it("shows the Places line only while Places is on", () => {
-    useLayers.setState({ showPlaces: false });
-    const { container } = renderPanels(CARD_CASE);
-    expect(container.textContent).not.toContain("Memorial · 8km radius");
+    expect(container.textContent).not.toContain("Within 8 km");
+    const words = toggle("Places").getAttribute("data-tip") ?? "";
+    expect(words).toContain("within 8 km of Memorial");
+    expect(words).not.toContain("API");
   });
 
   it("keeps every switch's name, pressed state and visible-of-total count, and each press writes its own layer", () => {
@@ -158,7 +160,7 @@ describe("LayerPanels", () => {
     });
     const cases: Array<[string, string, boolean]> = [
       ["Authorizations", "Authorizations 1 of 3", true],
-      ["Places", "Places · Context 2", true],
+      ["Places", "Places nearby 2", true],
       ["Logins", "Logins 1 of 2", false],
     ];
     for (const [label, name, pressed] of cases) {
@@ -195,22 +197,22 @@ describe("LayerPanels", () => {
     expect(screen.getByText("Authorizations").className).not.toContain("font-mono");
   });
 
-  it("colors an ERR count in the alarm tone and keeps the Authorizations row on a load failure", () => {
-    renderPanels({ loadError: "network" });
-    const err = screen.getByText("ERR");
-    expect(err.style.color).toBe("var(--alarm-on-panel)");
-    expect(toggle("Authorizations").textContent).toContain("ERR");
+  it("says Not loaded in the alarm tone, and offers no details, after a failed load", () => {
+    renderPanels({ transactions: null });
+    expect(toggle("Authorizations").querySelector<HTMLElement>(".tabular-nums")?.style.color).toBe("var(--alarm-on-panel)");
+    expect(screen.getByRole("button", { name: "Authorizations Not loaded" })).toBe(toggle("Authorizations"));
+    expect(screen.queryByRole("button", { name: /details/ })).toBeNull();
   });
 
-  it("speaks a load error as words in the Authorizations name, not the letters ERR", () => {
-    renderPanels({ loadError: "network" });
-    expect(toggle("Authorizations").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: /^Authorizations load error$/ })).toBe(toggle("Authorizations"));
+  it("says Not loaded for each kind whose set is null, and counts the others", () => {
+    renderPanels({ transactions: null, logins: null, places: null });
+    for (const label of ["Authorizations", "Logins", "Places"]) expect(toggle(label).textContent, label).toContain("Not loaded");
+    expect(screen.queryByRole("button", { name: /details/ })).toBeNull();
   });
 
   it("shows no card-era row for a pack without that data, and keeps Time zones", () => {
     renderPanels();
-    for (const name of ["Authorizations", "Logins", "Places · Context"]) expect(screen.queryByText(name)).toBeNull();
+    for (const name of ["Authorizations", "Logins", "Places nearby"]) expect(screen.queryByText(name)).toBeNull();
     expect(screen.queryByRole("button", { name: /details/i })).toBeNull();
     expect(switches().map((b) => b.textContent)).toEqual(["Time zones"]);
   });
@@ -228,11 +230,10 @@ describe("LayerPanels", () => {
         screen.getByRole("button", { name: `${label} details` }).getAttribute("aria-controls") as string,
       ) as HTMLElement;
 
-    it("are folded at first: no card line, no merchant table, no device line", () => {
+    it("are folded at first: no merchant table, no outcome table", () => {
       renderPanels(fixtures);
-      expect(screen.queryByText(cardLine(fixtures.transactions as Transaction[]))).toBeNull();
-      expect(screen.queryByText("5541 · Service Stn")).toBeNull();
-      expect(screen.queryByText("1 device · 1 event")).toBeNull();
+      expect(screen.queryByText("5541 Service Stn")).toBeNull();
+      expect(screen.queryByText("Failed")).toBeNull();
       expect(screen.getByRole("button", { name: "Authorizations details" }).getAttribute("aria-expanded")).toBe("false");
       expect(screen.getByRole("button", { name: "Logins details" }).getAttribute("aria-expanded")).toBe("false");
     });
@@ -240,20 +241,19 @@ describe("LayerPanels", () => {
     it("unfold and fold from their chevrons, each on its own", () => {
       renderPanels(fixtures);
       unfold("Authorizations");
-      expect(screen.getByText(cardLine(fixtures.transactions as Transaction[]))).toBeTruthy();
-      expect(screen.getByText("5541 · Service Stn")).toBeTruthy();
-      expect(screen.queryByText("1 device · 1 event")).toBeNull();
+      expect(screen.getByText("5541 Service Stn")).toBeTruthy();
+      expect(screen.queryByText("Failed")).toBeNull();
       const fold = screen.getByRole("button", { name: "Authorizations details" });
       expect(fold.getAttribute("aria-expanded")).toBe("true");
       // The chevron names the region it opens.
       const region = regionOf("Authorizations");
       expect(region).not.toBeNull();
-      expect(region.contains(screen.getByText("5541 · Service Stn"))).toBe(true);
+      expect(region.contains(screen.getByText("5541 Service Stn"))).toBe(true);
       unfold("Logins");
-      expect(screen.getByText("1 device · 1 event")).toBeTruthy();
+      expect(screen.getByText("Failed")).toBeTruthy();
       unfold("Authorizations");
-      expect(screen.queryByText("5541 · Service Stn")).toBeNull();
-      expect(screen.getByText("1 device · 1 event")).toBeTruthy();
+      expect(screen.queryByText("5541 Service Stn")).toBeNull();
+      expect(screen.getByText("Failed")).toBeTruthy();
       // Folded again, the chevron names no region: the attribute is gone, not dangling.
       expect(fold.hasAttribute("aria-controls")).toBe(false);
     });
@@ -264,22 +264,31 @@ describe("LayerPanels", () => {
       expect(useLayers.getState().showAuths).toBe(true);
     });
 
-    it("list every merchant category of the case, in a table with no scroll box of its own", () => {
-      // Twelve categories, more than nine; the menu's own scroller (TopMenu) handles a tall menu.
-      const cats = Array.from({ length: 12 }, (_, i) => `cat${String(i).padStart(2, "0")}`);
-      const many = cats.map((category) => ({ is_fraud: 0, category, card_id: "c1" }) as unknown as Transaction);
-      const { container } = renderPanels({ transactions: many, visibleTransactions: many });
+    const twelve = Array.from({ length: 12 }, (_, i) => `cat${String(i).padStart(2, "0")}`).map(
+      (category) => ({ is_fraud: 0, category, card_id: "c1" }) as unknown as Transaction,
+    );
+
+    it("list seven merchant categories and a row for the rest, with no scroll box of its own", () => {
+      const { container } = renderPanels({ transactions: twelve, visibleTransactions: twelve });
       unfold("Authorizations");
       const region = regionOf("Authorizations");
-      for (const c of cats) expect(within(region).getByText(c), c).toBeTruthy();
-      // The wrapper keeps its top margin and carries no scroll, focus stop or landmark.
-      const wrapper = within(region).getByText("cat00").closest("div.mt-1") as HTMLElement;
-      expect(wrapper).not.toBeNull();
-      expect(wrapper.contains(within(region).getByText("cat11"))).toBe(true);
+      expect(within(region).getAllByText(/^cat\d\d$/)).toHaveLength(7);
+      fireEvent.click(within(region).getByRole("button", { name: "5 more" }));
+      expect(within(region).getAllByText(/^cat\d\d$/)).toHaveLength(12);
+      expect(within(region).queryByRole("button", { name: /more$/ })).toBeNull();
+      // The pressed row is gone, so the focus stays on the table and not on the page.
+      expect(document.activeElement).toBe(region);
       expect(container.querySelector(".overflow-y-auto")).toBeNull();
       expect(container.querySelector("[class*='max-h-']")).toBeNull();
       expect(container.querySelector("[role='region']")).toBeNull();
-      expect(container.querySelector("[tabindex]")).toBeNull();
+    });
+
+    it("list all of eight categories, with no more row", () => {
+      const eight = twelve.slice(0, 8);
+      renderPanels({ transactions: eight, visibleTransactions: eight });
+      unfold("Authorizations");
+      expect(within(regionOf("Authorizations")).getAllByText(/^cat\d\d$/)).toHaveLength(8);
+      expect(screen.queryByRole("button", { name: /more$/ })).toBeNull();
     });
 
     it("indent the region under the label, clear of the chevron column, with room below", () => {
@@ -296,26 +305,13 @@ describe("LayerPanels", () => {
       }
     });
 
-    it("draw the card line and the device line in the muted tone at 11px", () => {
-      renderPanels(fixtures);
+    it("repeat no card id, no span of the case and no device line, and say the devices in the Logins tooltip", () => {
+      usePlayhead.setState({ minTime: 0, maxTime: 3_600_000 });
+      const { container } = renderPanels(fixtures);
       unfold("Authorizations");
       unfold("Logins");
-      const lines = [
-        screen.getByText(cardLine(fixtures.transactions as Transaction[])),
-        screen.getByText("1 device · 1 event"),
-      ];
-      for (const line of lines) {
-        expect(line.classList.contains("text-muted"), line.textContent ?? "").toBe(true);
-        expect(line.classList.contains("text-text"), line.textContent ?? "").toBe(false);
-        expect(line.classList.contains("text-[11px]"), line.textContent ?? "").toBe(true);
-      }
-    });
-
-    it("show the case's span under the card line", () => {
-      usePlayhead.setState({ minTime: 0, maxTime: 3_600_000 });
-      renderPanels(fixtures);
-      unfold("Authorizations");
-      expect(screen.getByText("1h 0m")).toBeTruthy();
+      for (const gone of ["c1", "1h 0m", "device", "event"]) expect(container.textContent, gone).not.toContain(gone);
+      expect(toggle("Logins").getAttribute("data-tip")?.split("\n").at(-1)).toBe("1 device");
       usePlayhead.setState({ minTime: 0, maxTime: 0 });
     });
 
@@ -371,40 +367,15 @@ describe("LayerPanels", () => {
       expect(screen.queryByRole("button", { name: "Time zones details" })).toBeNull();
     });
 
-    it("always shows its note and credit link, on or off, with or without card data", () => {
+    it("keeps its note in its tooltip and draws nothing under its row, on or off", () => {
       for (const on of [false, true]) {
         useLayers.setState({ showTimezone: on });
-        const { unmount } = renderPanels();
-        expect(screen.getByText("Day/night · standard UTC offsets, no DST")).toBeTruthy();
-        const link = screen.getByRole("link", { name: /^treyerl\/timezones · MIT/ });
-        expect(link.getAttribute("href")).toBe("https://github.com/treyerl/timezones");
-        expect(link.getAttribute("target")).toBe("_blank");
-        expect(link.getAttribute("rel")).toBe("noreferrer");
-        expect(link.className).not.toContain("outline-none");
-        expect(link.className).not.toContain("ring");
+        const { container, unmount } = renderPanels();
+        expect(toggle("Time zones").getAttribute("data-tip")).toContain("no daylight saving time");
+        expect(container.textContent).not.toContain("UTC");
+        // The credit stands with the other credits, in the settings menu.
+        expect(screen.queryByRole("link")).toBeNull();
         unmount();
-      }
-    });
-
-    it("draws its credit link underlined and says it opens in a new tab", () => {
-      renderPanels();
-      const link = screen.getByRole("link", { name: /^treyerl\/timezones · MIT/ });
-      expect(link.classList.contains("underline")).toBe(true);
-      expect(link.classList.contains("text-dim")).toBe(true);
-      const hint = link.querySelector("span.sr-only") as HTMLElement;
-      expect(hint.textContent).toBe(" (opens in a new tab)");
-      expect(link.textContent).toBe("treyerl/timezones · MIT (opens in a new tab)");
-      expect(screen.getByRole("link", { name: "treyerl/timezones · MIT (opens in a new tab)" })).toBe(link);
-    });
-
-    it("describes its switch by the note under it", () => {
-      renderPanels(CARD_CASE);
-      const note = screen.getByText("Day/night · standard UTC offsets, no DST");
-      expect(note.id).not.toBe("");
-      expect(toggle("Time zones").getAttribute("aria-describedby")).toBe(note.id);
-      // No other row carries a description.
-      for (const label of ["Authorizations", "Logins", "Places"]) {
-        expect(toggle(label).hasAttribute("aria-describedby"), label).toBe(false);
       }
     });
 
@@ -433,7 +404,7 @@ describe("LayerPanels", () => {
 
       it("is drawn for each kind of row above it: authorizations, places, logins, a pack kind", () => {
         const cases: Array<[string, Partial<Props>]> = [
-          ["a load error", { loadError: "network" }],
+          ["a set that did not load", { transactions: null }],
           ["transactions", { transactions: [{ is_fraud: 0 } as unknown as Transaction] }],
           ["places", { places: [{} as unknown as Place] }],
           ["logins", { logins: [{ outcome: "success" } as unknown as LoginEvent] }],
@@ -511,15 +482,16 @@ describe("LayerPanels", () => {
         expect(screen.getByText("shipment").closest("div.h-\\[26px\\]")?.nextElementSibling?.className).toContain("w-6");
       });
 
-      it("a load error only (no transactions, no logins): the same rows hold the slot", () => {
+      it("a set that did not load (no logins): the same rows hold the slot", () => {
         useSchema.setState({ nodes: [node("shipment")] });
         const { container } = renderPanels({
-          loadError: "network",
+          transactions: null,
           places: [{}] as unknown as Place[],
           genericByKind: { shipment: [] },
         });
         expect(screen.queryByRole("button", { name: "Logins details" })).toBeNull();
-        expect(container.querySelectorAll("span.w-6[aria-hidden]")).toHaveLength(3);
+        // The row that did not load has no chevron, so it holds a slot with the other three.
+        expect(container.querySelectorAll("span.w-6[aria-hidden]")).toHaveLength(4);
         for (const label of ["Places", "Time zones"]) {
           expect(toggle(label).nextElementSibling?.className, label).toContain("w-6");
         }
@@ -529,7 +501,7 @@ describe("LayerPanels", () => {
 
     it("holds no slot in a pack with neither Authorizations nor Logins", () => {
       const { container } = renderPanels({ places: [{}] as unknown as Place[] });
-      expect(screen.getByText("Places · Context")).toBeTruthy();
+      expect(screen.getByText("Places nearby")).toBeTruthy();
       expect(container.querySelectorAll("span.w-6")).toHaveLength(0);
     });
   });
@@ -573,7 +545,7 @@ describe("LayerPanels - generic kinds (B8)", () => {
     renderPanels({ genericByKind: { shipment: [mk("t1", "shipment", 100)], refund: [] } });
     // The kind with a record is a switch with a pressed state and its count.
     expect(toggle("Shipment").getAttribute("aria-pressed")).toBe("true");
-    expect(toggle("Shipment").textContent).toContain("1 / 1");
+    expect(toggle("Shipment").textContent).toBe("Shipment11");
     expect(switches().map((b) => b.textContent?.slice(0, 8))).toEqual(["Shipment", "Time zon"]);
     // The kind with none keeps today's key row: no button, a round dot.
     const row = screen.getByText("Refund").closest("div.h-\\[26px\\]") as HTMLElement;
@@ -581,7 +553,7 @@ describe("LayerPanels - generic kinds (B8)", () => {
     expect(row.closest("button")).toBeNull();
     expect(within(row).queryByRole("button")).toBeNull();
     expect(row.querySelector("span.rounded-full")).not.toBeNull();
-    expect(row.textContent).toContain("0 / 0");
+    expect(row.textContent).toBe("Refund00");
   });
 
   // The Layers menu's surface is the instrument panel, rgb(var(--panel-base)) (index.css).
@@ -603,13 +575,13 @@ describe("LayerPanels - generic kinds (B8)", () => {
         for (const color of COLOR_MODES) {
           useTheme.setState({ theme, color });
           useSchema.setState({
-            nodes: [node("console_signin", "Console sign-in", "#7ee787"), node("usage", "Token usage", "#f5a623")],
+            nodes: [node("console_signin", "Console login", "#7ee787"), node("usage", "Token usage", "#f5a623")],
           });
           const { unmount } = renderPanels({
             genericByKind: { console_signin: [mk("c1", "console_signin", 100)], usage: [mk("u1", "usage", 100)] },
           });
           // A kind with a record is a switch: its colour is the filled square of its row.
-          const dots = ["Console sign-in", "Token usage"].map((label) => swatch(toggle(label)));
+          const dots = ["Console login", "Token usage"].map((label) => swatch(toggle(label)));
           for (const d of dots) {
             const c = contrastRatio(rgbOf(d.style.backgroundColor), surfaceOf(theme, color));
             if (c < 3) failures.push(`${theme}.${color} ${d.style.backgroundColor} ${c.toFixed(2)}:1`);

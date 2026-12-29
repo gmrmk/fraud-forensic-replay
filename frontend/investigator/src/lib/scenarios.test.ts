@@ -37,8 +37,8 @@ beforeEach(() => {
 describe("fetchScenarios", () => {
   it("returns the id+label list from /api/scenarios", async () => {
     const list = [
-      { id: "card-fraud", label: "Card · Houston→Lagos" },
-      { id: "card-fraud-concordia", label: "Card · Concordia-generated" },
+      { id: "card-fraud", label: "Card, Houston to Lagos" },
+      { id: "card-fraud-concordia", label: "Card, Concordia-generated" },
     ];
     const fetchMock = vi.fn().mockResolvedValue(okJson(list));
     vi.stubGlobal("fetch", fetchMock);
@@ -57,7 +57,7 @@ describe("fetchActiveScenario", () => {
   it("reduces the active manifest to id + label + home + annotations", async () => {
     const manifest = {
       id: "card-fraud",
-      label: "Card · Houston→Lagos",
+      label: "Card, Houston to Lagos",
       db: "data/replay.db",
       home: { lat: 20.0, lng: -40.0, zoom: 2 },
       nodes: [],
@@ -66,7 +66,7 @@ describe("fetchActiveScenario", () => {
 
     await expect(fetchActiveScenario()).resolves.toEqual({
       id: "card-fraud",
-      label: "Card · Houston→Lagos",
+      label: "Card, Houston to Lagos",
       home: { lat: 20.0, lng: -40.0, zoom: 2 },
       annotations: [],
       nodes: [],
@@ -111,13 +111,13 @@ describe("fetchActiveScenario", () => {
 
 describe("selectScenario", () => {
   it("POSTs the id to /api/scenario/select", async () => {
-    const manifest = { id: "card-fraud-concordia", label: "Card · Concordia-generated" };
+    const manifest = { id: "card-fraud-concordia", label: "Card, Concordia-generated" };
     const fetchMock = vi.fn().mockResolvedValue(okJson(manifest));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(selectScenario("card-fraud-concordia")).resolves.toEqual({
       id: "card-fraud-concordia",
-      label: "Card · Concordia-generated",
+      label: "Card, Concordia-generated",
     });
     expect(fetchMock).toHaveBeenCalledWith("/api/scenario/select", {
       method: "POST",
@@ -135,7 +135,7 @@ describe("selectScenario", () => {
   });
 
   it("persists the chosen id so a backend restart cannot silently swap cases", async () => {
-    const manifest = { id: "priya-ato", label: "ATO · Priya" };
+    const manifest = { id: "priya-ato", label: "ATO, Priya" };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okJson(manifest)));
     await selectScenario("priya-ato");
     expect(localStorage.getItem("ffr.scenario")).toBe("priya-ato");
@@ -143,8 +143,8 @@ describe("selectScenario", () => {
 });
 
 describe("ensureChosenScenario", () => {
-  const ACTIVE_DEFAULT = { id: "card-fraud", label: "Card · Houston→Lagos" };
-  const ACTIVE_PRIYA = { id: "priya-ato", label: "ATO · Priya" };
+  const ACTIVE_DEFAULT = { id: "card-fraud", label: "Card, Houston to Lagos" };
+  const ACTIVE_PRIYA = { id: "priya-ato", label: "ATO, Priya" };
 
   it("returns the server's active scenario when no choice is stored", async () => {
     const fetchMock = vi.fn().mockResolvedValue(okJson(ACTIVE_DEFAULT));
@@ -211,7 +211,7 @@ describe("ensureChosenScenario", () => {
 
 describe("parseTemplateFields", () => {
   it("extracts field names from a compound template", () => {
-    expect(parseTemplateFields("$${amount} · ${merchant_name}")).toEqual(["amount", "merchant_name"]);
+    expect(parseTemplateFields("$${amount} at ${merchant_name}")).toEqual(["amount", "merchant_name"]);
   });
   it("handles a single placeholder", () => {
     expect(parseTemplateFields("${device_fp}")).toEqual(["device_fp"]);
@@ -270,6 +270,12 @@ describe("fetchActiveScenario: the manifest's root keys", () => {
     const active = await fetchActiveScenario();
     expect(active.lanes).toEqual(lanes);
     expect(active.rows).toEqual(FIXTURE.rows);
+  });
+
+  it("carries the words for who holds a value as the manifest has them", async () => {
+    const matches = { holders: [{ field: "region", one: "region", many: "regions" }], own: ["agent"] };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okJson({ ...FIXTURE, matches })));
+    expect((await fetchActiveScenario()).matches).toEqual(matches);
   });
 
   it("leaves all three undefined when the manifest declares none", async () => {

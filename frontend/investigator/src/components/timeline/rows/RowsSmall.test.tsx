@@ -42,7 +42,7 @@ function makeSet(heading: string, rows: number, events: readonly Ev[], bars: rea
   const trackOf = new Map<string, number>();
   const ticks: RowTick[] = events.map((e, n) => {
     trackOf.set(`e${n}`, e.row);
-    return { id: `e${n}`, kind: "k", label: `e${n}`, secondary: "", facts: [], t: e.t, session: null, challengeVar: null, newDevice: false, blocked: false };
+    return { id: `e${n}`, kind: "k", label: `e${n}`, secondary: "", facts: [], t: e.t, challengeVar: null, newDevice: false, blocked: false };
   });
   const set: TrackSet = {
     by: "g",
@@ -81,7 +81,6 @@ function slotFor(from: number, to: number): LanesSlot & { onPlotMouseDown: Retur
 }
 const setPlayhead = (ms: number) => act(() => usePlayhead.setState({ playhead: ms }));
 const figure = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-small-count-figure]");
-const label = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-small-label]");
 const bars = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-small-count]")];
 const heightOf = (bar: HTMLElement) => parseFloat((bar.firstElementChild as HTMLElement).style.height);
 
@@ -115,11 +114,6 @@ describe("the count, a story with an hourly step", () => {
     expect(figure(container)?.textContent).toBe("0 of 30");
   });
 
-  it("prints the range, 0 to the largest count of the whole case, in the name cell", () => {
-    const { container } = hourly(EVENING);
-    expect(label(container)?.textContent).toBe("Active / 1H · 0 to 21");
-  });
-
   it("marks its kind on the root, as the probe reads it", () => {
     const { container } = hourly(EVENING);
     expect(container.querySelector("[data-rows-small]")?.getAttribute("data-rows-small")).toBe("count");
@@ -140,18 +134,11 @@ describe("the count, a story with an hourly step", () => {
     expect(container.querySelector<HTMLElement>("[data-small-plot]")?.style.height).toBe("24px");
   });
 
-  it("says in the label's tooltip what active means and what the top of the scale is", () => {
-    const { container } = hourly(EVENING);
-    const words = label(container)?.getAttribute("data-tip") ?? "";
-    expect(words).toContain("A row is active when it shows an event or a bar over zero in that time.");
-    expect(words).toContain("At most 21 rows are active in one bar.");
-  });
-
   it("gives each bar a tooltip with its hour and its count out of all the named rows", () => {
     const { container } = hourly(EVENING);
     const evening = bars(container).find((b) => b.dataset.n === "15");
     expect(evening?.getAttribute("data-tip")).toContain("15 of 30");
-    expect(evening?.getAttribute("data-tip")).toContain("5:00p to 6:00p");
+    expect(evening?.getAttribute("data-tip")).toContain("5:00 PM to 6:00 PM");
   });
 
   it("writes the hours in the clock's form", () => {
@@ -177,11 +164,6 @@ describe("the count, a story with a day for its step (the card story's shape)", 
     return render(<RowsSmall set={DAILY.set} ticks={DAILY.ticks} slot={slot} grids={[]} soloKey={null} plotPx={1000} {...extra} />);
   };
 
-  it("prints the range as the largest count of the whole case, 9, and not the 128 named rows", () => {
-    const { container } = view(DAY2);
-    expect(label(container)?.textContent).toBe("Active / 1D · 0 to 9");
-  });
-
   it("fills the plot with the busiest day, and draws two different counts at two different heights", () => {
     const { container } = view(DAY2);
     const byN = new Map(bars(container).map((b) => [Number(b.dataset.n), heightOf(b)]));
@@ -206,21 +188,15 @@ describe("the count, a story with a day for its step (the card story's shape)", 
     ]);
   });
 
-  it("draws the heading and the count of named rows, with the heading cut to one line", () => {
+  it("draws the heading alone, cut to one line, and says how many rows there are in its words", () => {
     const { container } = view(DAY2, { onOpen: () => undefined });
     const button = container.querySelector<HTMLElement>("[data-small-open]")!;
-    expect(button.textContent).toContain("Merchant · 128");
+    expect(button.getAttribute("data-tip")).toContain("Merchant: 128 rows");
     expect(button.className).toContain("whitespace-nowrap");
     expect(button.querySelector(".truncate")?.textContent).toBe("Merchant");
   });
 
-  it("cuts a name cell that is too long to one line, whole in its tooltip", () => {
-    const { container } = view(DAY2);
-    expect(label(container)?.className).toContain("truncate");
-    expect(label(container)?.getAttribute("data-tip")).toContain("Merchant: active rows");
-  });
-
-  it("prints that row's own count under a solo, with its own range and bars, on this fixture", () => {
+  it("prints that row's own count under a solo, with its own bars, on this fixture", () => {
     // Row 4 has one event on the first day and three on the second (one of them from the nine).
     const soloed = makeSet(
       "Merchant",
@@ -231,7 +207,6 @@ describe("the count, a story with a day for its step (the card story's shape)", 
     setPlayheadSync(DAY2);
     const { container } = render(<RowsSmall set={soloed.set} ticks={soloed.ticks} slot={slot} grids={[]} soloKey="v:g4" plotPx={1000} />);
     expect(figure(container)?.textContent).toBe("3");
-    expect(label(container)?.textContent).toBe("Events / 1D · 0 to 3");
     const byN = new Map(bars(container).map((b) => [Number(b.dataset.n), heightOf(b)]));
     expect(byN.get(3)).toBe(SMALL_PLOT_PX);
     expect(byN.get(1)).toBe(SMALL_PLOT_PX / 3);
@@ -239,12 +214,11 @@ describe("the count, a story with a day for its step (the card story's shape)", 
 });
 
 describe("a window that leaves the busiest step of the case out", () => {
-  it("keeps the whole case's top in the label, so the bar in view is shorter than the plot", () => {
+  it("measures against the whole case's top, so the bar in view is shorter than the plot", () => {
     // The 21 row hour is at 8 AM; the window starts at 4 PM and holds only the 15 row hour.
     const slot = slotFor(EVENING - HOUR, EVENING + 4 * HOUR);
     setPlayheadSync(EVENING);
     const { container } = render(<RowsSmall set={HOURLY.set} ticks={HOURLY.ticks} slot={slot} grids={grids} soloKey={null} plotPx={1000} />);
-    expect(label(container)?.textContent).toBe("Active / 1H · 0 to 21");
     const inView = bars(container);
     expect(inView).toHaveLength(1);
     expect(heightOf(inView[0])).toBeCloseTo((15 / 21) * SMALL_PLOT_PX, 5);
@@ -269,17 +243,17 @@ describe("the day cells across a clock change", () => {
     ]);
   });
 
-  it("measures the half of the 25 hour day from its own span", () => {
+  it("reads the 25 hour day as one, on one side of the line, to its last minute", () => {
     const start = Date.parse("2026-11-01T05:00:00Z");
-    const side = (offset: number) => {
+    const read = (offset: number) => {
       setPlayheadSync(start + offset);
       const { container, unmount } = render(<RowsSmall set={fall.set} ticks={fall.ticks} slot={slot} grids={[]} soloKey={null} plotPx={5000} />);
-      const found = figure(container)?.dataset.side;
+      const found = [figure(container)?.textContent, figure(container)?.dataset.side];
       unmount();
       return found;
     };
-    // The half of 25 hours is at 12.5 hours; 24 hours would put it at 12.
-    expect(side(12.25 * HOUR)).toBe("right");
-    expect(side(12.75 * HOUR)).toBe("left");
+    // A day of 24 hours would end at 24.
+    for (const hours of [0, 12.25, 12.75, 24.98]) expect(read(hours * HOUR), String(hours)).toEqual(["4 of 5", "right"]);
+    expect(read(25 * HOUR)).toEqual(["1 of 5", "right"]);
   });
 });

@@ -36,7 +36,7 @@ export function markTip(m: MarkTipInput): string[] {
   if (m.time !== null) out.push(`Time: ${m.time}`);
   if (m.notes >= 1) out.push(`Notes: ${m.notes}`);
   if (m.disposition !== "none") out.push(`You marked this ${DISPOSITION_WORD[m.disposition]}.`);
-  if (m.disposition === "fail" && m.category !== null) out.push(`Category: ${m.category}`);
+  if (m.disposition === "fail" && m.category !== null) out.push(`Reason: ${m.category}`);
   if (m.pinned) out.push("Pinned.");
   return out;
 }

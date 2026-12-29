@@ -3,10 +3,13 @@
  * `{ kind, id }` and nothing else: no coordinates and no record data are stored, so the place and
  * the headline are looked up here at draw time, from the data the app holds.
  */
+import { selectedToEntity } from "../../lib/adapters/ffr-seed";
+import { refusedText } from "../../lib/declined";
 import type { EntityMatch, PivotContext } from "../../lib/matches";
 import { selectionId } from "../../lib/case-events";
 import { drawRecordOf, type DrawRecord } from "../../lib/marks/draw";
 import { entityLngLat } from "../../lib/node-anchor";
+import { sentenceLabel } from "../../lib/plain-case";
 import { checkLink } from "../../lib/notes/schema";
 import type { NoteLink } from "../../lib/notes/types";
 import { entityTimestamp } from "../../store/navigation";
@@ -33,23 +36,34 @@ export type RecordLookup = (link: NoteLink) => RecordInfo | null;
 const kindOf = (m: EntityMatch): string => (m.kind === "entity" ? m.entity.kind : m.kind);
 const isTx = (k: string): boolean => k === "auth" || k === "fraud";
 
-/** The record's own name for itself, one short line. */
+/** The record's own name for itself, one short line. A sign-in is its device, as in the list on the left, else its address. */
 export function headlineOf(m: EntityMatch): string {
   switch (m.kind) {
     case "auth":
     case "fraud":
       return m.tx.merchant_name;
     case "login":
-      return m.login.ip;
+      return m.login.device_fp || m.login.ip;
     case "place":
       return m.place.name;
+    // The adapter's words and not the data's codes. The list on the left says the same ones.
     case "account_event":
-      return m.event.field ?? m.event.kind;
-    case "transfer":
-      return `${m.transfer.rail} ${m.transfer.status}`;
+    case "transfer": {
+      // A profile change without a named field is still a change of the profile.
+      const named = m.kind === "account_event" && m.event.kind === "profile_change" && !m.event.field;
+      const { displayMetadata, fields } = selectedToEntity(named ? { ...m, event: { ...m.event, field: "profile" } } : m);
+      return sentenceLabel(refusedText(displayMetadata.primaryLabel.replaceAll("_", " "), fields));
+    }
     case "entity":
       return m.entity.displayMetadata.primaryLabel;
   }
+}
+
+/** The record's long name, for the head of a menu or a card: an amount and its shop, with the word when no money moved. */
+export function longNameOf(m: EntityMatch): string {
+  if (m.kind === "account_event" || m.kind === "transfer") return headlineOf(m);
+  const { displayMetadata, fields } = selectedToEntity(m);
+  return refusedText(displayMetadata.primaryLabel, fields) || headlineOf(m);
 }
 
 /**

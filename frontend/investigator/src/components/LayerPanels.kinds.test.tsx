@@ -13,7 +13,7 @@ import type { Entity } from "../lib/entity";
 import { manifestRowToEntity } from "../lib/adapters/manifest-row";
 import type { ScenarioNode } from "../lib/scenarios";
 import { verdictNode } from "../lib/verdict-fixtures";
-import { kindSwitchWords, moreWords, valueSwitchWords, valuesFoldWords } from "../lib/tooltip-words/layers";
+import { kindSwitchWords, loginsWords, moreWords, valueSwitchWords, valuesFoldWords } from "../lib/tooltip-words/layers";
 import { useLayers } from "../store/layers";
 import { usePivotData } from "../store/pivot-data";
 import { usePlayhead } from "../store/playhead";
@@ -33,7 +33,6 @@ const NO_DATA: Props = {
   transfers: [],
   visibleTransactions: [],
   visibleLogins: [],
-  loadError: null,
 };
 
 const T = Date.parse("2026-05-12T10:00:00Z");
@@ -43,7 +42,7 @@ const at = (i: number) => new Date(T + i * MIN).toISOString();
 const node = (kind: string, label: string, palette: string, extra: Partial<ScenarioNode> = {}): ScenarioNode => ({
   kind, label, palette, source: "sql", coords: null, timestamp: "at", primary: "${id}", ...extra,
 });
-const SIGN = node("sign", "Sign-in", "#ff9bd2", { filter: { field: "net", label: "Network type" }, pivotable: ["net"] });
+const SIGN = node("sign", "Login", "#ff9bd2", { filter: { field: "net", label: "Network type" }, pivotable: ["net"] });
 const RESET = node("reset", "Limit reset", "#7ee787");
 const EMPTY = node("empty", "Empty kind", "#ffb347");
 const VERDICT: ScenarioNode = { ...verdictNode, filter: { field: "state", label: "Status" } };
@@ -108,7 +107,7 @@ describe("LayerPanels: a row alone narrows a kind's reached count and leaves its
     useSolo.setState({ solo: { field: "net", value: "corporate" } });
     // The kept records are the ones App hands the menu: the decisions do not hold the soloed field.
     renderMenu({ soloEntities: [SIGNS[0], SIGNS[1], SIGNS[3]] });
-    expect(toggle("Sign-in").textContent).toContain("2 / 6");
+    expect(toggle("Login").textContent).toContain("2 / 6");
     expect(toggle("Limit reset").textContent).toContain("0 / 4");
     // A decision counts as the map draws its capsule, by the sign-in it works: d0 is reached, d2 is ahead.
     expect(toggle("Verdict").textContent).toContain("1 / 3");
@@ -118,16 +117,16 @@ describe("LayerPanels: a row alone narrows a kind's reached count and leaves its
 describe("LayerPanels: a kind with records is a switch (B1, B7)", () => {
   it("draws each kind that has a record as a switch with reached over total, and a kind with none as a key row", () => {
     renderMenu();
-    expect(toggle("Sign-in").textContent).toContain("2 / 6");
+    expect(toggle("Login").textContent).toContain("2 / 6");
     expect(toggle("Limit reset").textContent).toContain("2 / 4");
     expect(toggle("Verdict").textContent).toContain("2 / 3");
-    // Sign-in, Limit reset, Verdict (Empty kind is no switch), then Time zones.
+    // Login, Limit reset, Verdict (Empty kind is no switch), then Time zones.
     expect(switches().map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "false"]);
     // Empty kind has no record: today's key row, with no button.
     const key = screen.getByText("Empty kind").closest("div.h-\\[26px\\]") as HTMLElement;
     expect(key.closest("button")).toBeNull();
     expect(within(key).queryByRole("button")).toBeNull();
-    expect(key.textContent).toContain("0 / 0");
+    expect(key.querySelector(".tabular-nums")?.textContent).toBe("0");
     expect(switches().some((b) => b.textContent?.startsWith("Empty kind"))).toBe(false);
   });
 
@@ -140,7 +139,7 @@ describe("LayerPanels: a kind with records is a switch (B1, B7)", () => {
     expect(row.textContent).toContain("0 / 4");
     expect(row.querySelector("span.border-dim")).not.toBeNull();
     // Another kind is not touched.
-    expect(toggle("Sign-in").textContent).toContain("2 / 6");
+    expect(toggle("Login").textContent).toContain("2 / 6");
     fireEvent.click(toggle("Limit reset"));
     expect(useLayers.getState().hiddenKinds).toEqual([]);
     expect(toggle("Limit reset").textContent).toContain("2 / 4");
@@ -157,7 +156,7 @@ describe("LayerPanels: a kind with records is a switch (B1, B7)", () => {
 describe("LayerPanels: a kind opens into its values (B2, B4, B5)", () => {
   it("carries the chevron only on a kind that declares a filter, folded at first", () => {
     renderMenu();
-    expect(chevron("Sign-in").getAttribute("aria-expanded")).toBe("false");
+    expect(chevron("Login").getAttribute("aria-expanded")).toBe("false");
     expect(chevron("Verdict").getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: "Limit reset details" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Empty kind details" })).toBeNull();
@@ -166,8 +165,8 @@ describe("LayerPanels: a kind opens into its values (B2, B4, B5)", () => {
 
   it("lists one switch per value by total then value, as the data holds it, an empty one as a dash, each reached over total", () => {
     renderMenu();
-    fireEvent.click(chevron("Sign-in"));
-    const r = region("Sign-in");
+    fireEvent.click(chevron("Login"));
+    const r = region("Login");
     expect(r.classList.contains("pl-[17px]")).toBe(true);
     const values = inRegion(r);
     expect(values.map((b) => b.textContent)).toEqual(["corporate2 / 32 of 3", "education0 / 20 of 2", "-0 / 10 of 1"]);
@@ -176,44 +175,44 @@ describe("LayerPanels: a kind opens into its values (B2, B4, B5)", () => {
       expect(el.classList.contains("uppercase"), label).toBe(false);
       expect(el.className, label).not.toContain("tracking-");
     }
-    expect(chevron("Sign-in").getAttribute("aria-expanded")).toBe("true");
+    expect(chevron("Login").getAttribute("aria-expanded")).toBe("true");
   });
 
   it("flips one value with a press: it is listed in hiddenValues, and the kind reads the mixed square", () => {
     renderMenu();
-    fireEvent.click(chevron("Sign-in"));
-    expect(toggle("Sign-in").textContent).toContain("2 / 6");
+    fireEvent.click(chevron("Login"));
+    expect(toggle("Login").textContent).toContain("2 / 6");
     // The corporate value is the first row; its two reached sign-ins leave the kind's count.
-    fireEvent.click(inRegion(region("Sign-in"))[0]);
+    fireEvent.click(inRegion(region("Login"))[0]);
     expect(useLayers.getState().hiddenValues).toEqual({ sign: ["corporate"] });
-    expect(inRegion(region("Sign-in"))[0].getAttribute("aria-pressed")).toBe("false");
-    const kind = toggle("Sign-in");
+    expect(inRegion(region("Login"))[0].getAttribute("aria-pressed")).toBe("false");
+    const kind = toggle("Login");
     expect(kind.getAttribute("aria-pressed")).toBe("mixed");
     expect(kind.querySelector("svg")).not.toBeNull();
     expect(kind.querySelectorAll("svg rect")).toHaveLength(2);
     // The label keeps the text tone.
-    expect(within(kind).getByText("Sign-in").style.color).toBe("var(--text)");
+    expect(within(kind).getByText("Login").style.color).toBe("var(--text)");
     expect(kind.textContent).toContain("0 / 6");
   });
 
   it("reads every value off while its kind is off, and a value press turns the kind on with that value on", () => {
     renderMenu();
-    fireEvent.click(chevron("Sign-in"));
-    fireEvent.click(toggle("Sign-in"));
+    fireEvent.click(chevron("Login"));
+    fireEvent.click(toggle("Login"));
     expect(useLayers.getState().hiddenKinds).toEqual(["sign"]);
-    expect(inRegion(region("Sign-in")).map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false"]);
-    expect(toggle("Sign-in").getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(inRegion(region("Sign-in"))[0]);
+    expect(inRegion(region("Login")).map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false"]);
+    expect(toggle("Login").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(inRegion(region("Login"))[0]);
     expect(useLayers.getState().hiddenKinds).toEqual([]);
     expect(useLayers.getState().hiddenValues).toEqual({});
-    expect(inRegion(region("Sign-in")).map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
+    expect(inRegion(region("Login")).map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "true", "true"]);
   });
 
   it("turns a hidden value on when its kind is off and the press names that value", () => {
     useLayers.setState({ hiddenKinds: ["sign"], hiddenValues: { sign: ["education"] } });
     renderMenu();
-    fireEvent.click(chevron("Sign-in"));
-    fireEvent.click(inRegion(region("Sign-in"))[1]);
+    fireEvent.click(chevron("Login"));
+    fireEvent.click(inRegion(region("Login"))[1]);
     expect(useLayers.getState().hiddenKinds).toEqual([]);
     expect(useLayers.getState().hiddenValues).toEqual({});
   });
@@ -233,12 +232,12 @@ describe("LayerPanels: a decision kind's values take their tone's colour (B6)", 
   it("draws FAIL, PASS and WAITING in the alarm, pass and wait tones, and an ordinary kind's values in the kind's colour", () => {
     renderMenu();
     fireEvent.click(chevron("Verdict"));
-    fireEvent.click(chevron("Sign-in"));
+    fireEvent.click(chevron("Login"));
     const squares = (label: string) => inRegion(region(label)).map((b) => square(b).style.backgroundColor);
     expect(squares("Verdict")).toEqual(["var(--alarm-on-panel)", "var(--verdict-pass-on-panel)", "var(--verdict-wait-on-panel)"]);
-    const kindColour = square(toggle("Sign-in")).style.backgroundColor;
+    const kindColour = square(toggle("Login")).style.backgroundColor;
     expect(kindColour).not.toBe("");
-    expect(squares("Sign-in")).toEqual([kindColour, kindColour, kindColour]);
+    expect(squares("Login")).toEqual([kindColour, kindColour, kindColour]);
   });
 
   it("reads an unknown status word in the unknown tone", () => {
@@ -285,7 +284,7 @@ describe("LayerPanels: a long value list is cut (B3)", () => {
     fireEvent.click(chevron("Many"));
     fireEvent.click(within(region("Many")).getByRole("button", { name: /^5 more/ }));
     const before = document.activeElement;
-    fireEvent.click(chevron("Sign-in"));
+    fireEvent.click(chevron("Login"));
     expect(document.activeElement).toBe(before);
   });
 });
@@ -293,14 +292,14 @@ describe("LayerPanels: a long value list is cut (B3)", () => {
 describe("LayerPanels: every kind switch explains itself (B15)", () => {
   it("carries the kind, value, chevron and more tooltips from the words module", () => {
     renderMenu();
-    expect(toggle("Sign-in").getAttribute("data-tip")).toBe(kindSwitchWords("Sign-in").join("\n"));
+    expect(toggle("Login").getAttribute("data-tip")).toBe(kindSwitchWords("Login").join("\n"));
     expect(toggle("Limit reset").getAttribute("data-tip")).toBe(kindSwitchWords("Limit reset").join("\n"));
-    expect(chevron("Sign-in").getAttribute("data-tip")).toBe(valuesFoldWords("Sign-in", "Network type", false).join("\n"));
-    fireEvent.click(chevron("Sign-in"));
-    expect(chevron("Sign-in").getAttribute("data-tip")).toBe(valuesFoldWords("Sign-in", "Network type", true).join("\n"));
-    const [corporate, , none] = inRegion(region("Sign-in"));
-    expect(corporate.getAttribute("data-tip")).toBe(valueSwitchWords("Sign-in", "Network type", "corporate").join("\n"));
-    expect(none.getAttribute("data-tip")).toBe(valueSwitchWords("Sign-in", "Network type", "").join("\n"));
+    expect(chevron("Login").getAttribute("data-tip")).toBe(valuesFoldWords("Login", "Network type", false).join("\n"));
+    fireEvent.click(chevron("Login"));
+    expect(chevron("Login").getAttribute("data-tip")).toBe(valuesFoldWords("Login", "Network type", true).join("\n"));
+    const [corporate, , none] = inRegion(region("Login"));
+    expect(corporate.getAttribute("data-tip")).toBe(valueSwitchWords("Login", "Network type", "corporate").join("\n"));
+    expect(none.getAttribute("data-tip")).toBe(valueSwitchWords("Login", "Network type", "").join("\n"));
   });
 
   it("gives Authorizations and Logins the kind words", () => {
@@ -309,14 +308,14 @@ describe("LayerPanels: every kind switch explains itself (B15)", () => {
       logins: [{ outcome: "success" } as unknown as LoginEvent],
     });
     expect(toggle("Authorizations").getAttribute("data-tip")).toBe(kindSwitchWords("Authorizations").join("\n"));
-    expect(toggle("Logins").getAttribute("data-tip")).toBe(kindSwitchWords("Logins").join("\n"));
+    expect(toggle("Logins").getAttribute("data-tip")).toBe(loginsWords(1).join("\n"));
   });
 });
 
 describe("LayerPanels: the count column and the type of the kind rows", () => {
   it("holds the chevron slot on every row without a chevron once a kind is listed", () => {
     const { container } = renderMenu();
-    // Limit reset, Empty kind and Time zones carry the slot; Sign-in and Verdict carry the chevron.
+    // Limit reset, Empty kind and Time zones carry the slot; Login and Verdict carry the chevron.
     expect(container.querySelectorAll("span.w-6[aria-hidden]")).toHaveLength(3);
     expect(toggle("Limit reset").nextElementSibling?.className).toContain("w-6");
     expect(screen.getByText("Empty kind").closest("div.h-\\[26px\\]")?.nextElementSibling?.className).toContain("w-6");
@@ -325,17 +324,17 @@ describe("LayerPanels: the count column and the type of the kind rows", () => {
 
   it("keeps the value rows' own slot too, so the counts end at one edge", () => {
     renderMenu();
-    fireEvent.click(chevron("Sign-in"));
-    for (const b of inRegion(region("Sign-in"))) expect(b.nextElementSibling?.className).toContain("w-6");
+    fireEvent.click(chevron("Login"));
+    for (const b of inRegion(region("Login"))) expect(b.nextElementSibling?.className).toContain("w-6");
   });
 
   it("fades nothing: no element of the menu carries an opacity class or style", () => {
     // The off and mixed states are set before the render, so the walk reads them.
     useLayers.setState({ hiddenKinds: ["reset"], hiddenValues: { sign: ["education"] } });
     const { container } = renderMenu();
-    fireEvent.click(chevron("Sign-in"));
+    fireEvent.click(chevron("Login"));
     expect(toggle("Limit reset").getAttribute("aria-pressed")).toBe("false");
-    expect(toggle("Sign-in").getAttribute("aria-pressed")).toBe("mixed");
+    expect(toggle("Login").getAttribute("aria-pressed")).toBe("mixed");
     const faded = [...container.querySelectorAll<HTMLElement>("*")].filter(
       (el) => [...el.classList].some((c) => /(^|:)opacity-/.test(c)) || el.style.opacity !== "",
     );
@@ -344,10 +343,10 @@ describe("LayerPanels: the count column and the type of the kind rows", () => {
 
   it("sets no value label larger than 10 px", () => {
     renderMenu();
-    fireEvent.click(chevron("Sign-in"));
+    fireEvent.click(chevron("Login"));
     fireEvent.click(chevron("Verdict"));
     const sizes: number[] = [];
-    for (const label of ["Sign-in", "Verdict"]) {
+    for (const label of ["Login", "Verdict"]) {
       for (const el of region(label).querySelectorAll<HTMLElement>("*")) {
         for (const c of el.classList) {
           const m = /^text-\[(\d+)px\]$/.exec(c);

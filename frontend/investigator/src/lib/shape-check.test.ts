@@ -18,17 +18,20 @@ import {
   markProblems,
   pressProblems,
   readShape,
+  recordsInRoom,
   resetProblems,
+  storyProblems,
   switchProblems,
   worldZoom,
   type ShapeRead,
 } from "../../scripts/shape-check.mjs";
 
-/** A reading of a page 1,440 px wide. */
+/** A reading of a page 1,440 px wide, the list on its left and the Inspector on its right. */
 const read = (over: Partial<ShapeRead> = {}): ShapeRead => ({
   shape: "flat",
   world: [-300, 1748],
   width: 1440,
+  room: [300, 1108],
   next: "globe",
   stored: null,
   ...over,
@@ -42,19 +45,42 @@ describe("the sixth signal: the mark names the shape the address asked for", () 
 
   it("fails a mark of the other shape, or no mark, in either kind of cell", () => {
     expect(rules(markProblems(read({ shape: "flat" }), "globe"))).toEqual(["shape-mark"]);
-    expect(rules(markProblems(read({ shape: "globe", world: null }), "flat"))).toEqual(["shape-mark", "world-fills-window"]);
+    expect(rules(markProblems(read({ shape: "globe", world: null }), "flat"))).toEqual(["shape-mark", "world-fills-room"]);
     expect(rules(markProblems(read({ shape: null, world: null }), "globe"))).toEqual(["shape-mark"]);
   });
 
-  it("passes a flat cell whose world reaches both sides of the map within 1 px", () => {
-    expect(markProblems(read({ world: [1, 1439] }), "flat")).toEqual([]);
+  it("passes a flat cell whose world fills the room between the panels within 1 px", () => {
+    expect(markProblems(read({ world: [301, 1107] }), "flat")).toEqual([]);
+    expect(markProblems(read({ world: [215, 1655] }), "flat")).toEqual([]);
     expect(markProblems(read({ world: [-500, 2000] }), "flat")).toEqual([]);
   });
 
-  it("fails a flat cell with a strip outside the world on either side, or with no world edges", () => {
-    expect(rules(markProblems(read({ world: [2, 2000] }), "flat"))).toEqual(["world-fills-window"]);
-    expect(rules(markProblems(read({ world: [-500, 1438] }), "flat"))).toEqual(["world-fills-window"]);
-    expect(rules(markProblems(read({ world: null }), "flat"))).toEqual(["world-fills-window"]);
+  it("fails a flat cell with a strip outside the world between the panels, or with no world edges", () => {
+    expect(rules(markProblems(read({ world: [302, 2000] }), "flat"))).toEqual(["world-fills-room"]);
+    expect(rules(markProblems(read({ world: [-500, 1106] }), "flat"))).toEqual(["world-fills-room"]);
+    expect(rules(markProblems(read({ world: null }), "flat"))).toEqual(["world-fills-room"]);
+  });
+
+  it("asks for the whole map where no panel stands", () => {
+    expect(markProblems(read({ room: [0, 1440], world: [1, 1439] }), "flat")).toEqual([]);
+    expect(rules(markProblems(read({ room: [0, 1440], world: [2, 1440] }), "flat"))).toEqual(["world-fills-room"]);
+  });
+});
+
+describe("the story stands between the panels", () => {
+  // The world of 2,048 px from -300: longitude -95.4 at 181 px, behind the list; 3.4 at 743 px, between the panels.
+  const houston = { lng: -95.4 }, lagos = { lng: 3.4 };
+
+  it("counts the records between the panels by their longitude", () => {
+    expect(recordsInRoom(read(), [houston, lagos, lagos])).toBe(2);
+    expect(recordsInRoom(read({ world: null }), [lagos])).toBe(0);
+  });
+
+  it("passes when at least half of them stand there, and fails when most stand behind a panel", () => {
+    expect(storyProblems(read(), [houston, lagos])).toEqual([]);
+    const got = storyProblems(read(), [houston, houston, lagos]);
+    expect(rules(got)).toEqual(["story-in-room"]);
+    expect(got[0].what).toBe("1 of the story's 3 records stand between the panels");
   });
 });
 
@@ -74,32 +100,40 @@ describe("a press from the globe to the flat map", () => {
     expect(worldZoom(512)).toBe(0);
   });
 
-  it("passes a press that keeps the zoom and the centre", () => {
-    // Centre -40 at the middle of 1,440 px: longitude -180 is 140 degrees, 796 px, to its left.
-    expect(pressProblems({ lng: -40, zoom: 2 }, read({ world: [-76, 1972] }))).toEqual([]);
-  });
-
-  it("passes a press that slides the world as little as fills the window", () => {
-    // From centre -40 at zoom 1.6 and 1,280 px the world would start 36 px in from the left side; it slid to it.
-    expect(pressProblems({ lng: -40, zoom: 1.6 }, read({ width: 1280, world: [0, 1552] }))).toEqual([]);
-  });
-
-  it("fails a slide that leaves neither edge of the world at a side of the window", () => {
-    expect(rules(pressProblems({ lng: -40, zoom: 2 }, read({ world: [-150, 1898] })))).toEqual(["press-slide"]);
+  it("passes a press that keeps the zoom, wherever the world slides to", () => {
+    expect(pressProblems({ zoom: 2 }, read({ world: [-76, 1972] }))).toEqual([]);
+    expect(pressProblems({ zoom: 2 }, read({ world: [150, 2198] }))).toEqual([]);
   });
 
   it("fails a change of zoom when the world was as wide as the window", () => {
-    expect(rules(pressProblems({ lng: -40, zoom: 2 }, read({ world: [-291, 2309] })))).toEqual(["press-zoom"]);
+    expect(rules(pressProblems({ zoom: 2 }, read({ world: [-291, 2309] })))).toEqual(["press-zoom"]);
   });
 
   it("asks a world narrower than the window to be made as wide as the window, and no wider", () => {
     // Zoom 1.4 is a world of 1,351 px, narrower than 1,440 px.
-    expect(pressProblems({ lng: -40, zoom: 1.4 }, read({ world: [0, 1440] }))).toEqual([]);
-    expect(rules(pressProblems({ lng: -40, zoom: 1.4 }, read({ world: [-100, 1540] })))).toEqual(["press-zoom", "press-slide"]);
+    expect(pressProblems({ zoom: 1.4 }, read({ world: [0, 1440] }))).toEqual([]);
+    expect(rules(pressProblems({ zoom: 1.4 }, read({ world: [-100, 1540] })))).toEqual(["press-zoom"]);
+  });
+
+  // The address holds two decimals of zoom: at "1.32" the world may have been 1,274 to 1,283 px wide.
+  it("allows the zoom in the address half a hundredth of rounding at the edge of a full window", () => {
+    const before = { zoom: 1.32 };
+    expect(pressProblems(before, read({ width: 1280, world: [-2, 1281] }))).toEqual([]);
+    expect(pressProblems(before, read({ width: 1280, world: [0, 1280] }))).toEqual([]);
+  });
+
+  it.each([[[0, 1300]], [[-20, 1300]], [[10, 1270]]])("allows no more than that rounding there: a world of %j fails", (world) => {
+    expect(rules(pressProblems({ zoom: 1.32 }, read({ width: 1280, world })))).toContain("press-zoom");
+  });
+
+  it("says a world at that edge was narrower than the window when it neither fills nor keeps the zoom", () => {
+    const got = pressProblems({ zoom: 1.32 }, read({ width: 1280, world: [-320, 1600] }));
+    expect(rules(got)).toEqual(["press-zoom"]);
+    expect(got[0].what).toMatch(/narrower than the map/);
   });
 
   it("fails a press after which the page writes no world edges", () => {
-    expect(rules(pressProblems({ lng: -40, zoom: 2 }, read({ world: null })))).toEqual(["press-world"]);
+    expect(rules(pressProblems({ zoom: 2 }, read({ world: null })))).toEqual(["press-world"]);
   });
 });
 
@@ -137,13 +171,19 @@ describe("Reset view on a flat page opened with a camera in its address", () => 
 });
 
 describe("the reader of the page", () => {
-  const page = (attrs: Record<string, string>, next: string | null) => {
+  const box = (left: number, width: number) => () => ({ left, top: 0, width, height: 900, right: left + width, bottom: 900, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+  const page = (attrs: Record<string, string>, next: string | null, panels: [number, number][] = []) => {
     document.body.innerHTML = "";
-    const box = document.createElement("div");
-    box.setAttribute("data-testid", "globe-map");
-    for (const [k, v] of Object.entries(attrs)) box.setAttribute(k, v);
-    box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-    document.body.append(box);
+    const map = document.createElement("div");
+    map.setAttribute("data-testid", "globe-map");
+    for (const [k, v] of Object.entries(attrs)) map.setAttribute(k, v);
+    map.getBoundingClientRect = box(0, 1440);
+    document.body.append(map);
+    for (const [left, width] of panels) {
+      const panel = document.createElement("aside");
+      panel.getBoundingClientRect = box(left, width);
+      document.body.append(panel);
+    }
     if (next !== null) {
       const button = document.createElement("button");
       button.setAttribute("data-map-switch", next);
@@ -151,18 +191,18 @@ describe("the reader of the page", () => {
     }
   };
 
-  it("reads the mark, the world's edges, the map's width, the button and the stored choice", () => {
-    page({ "data-map-shape": "flat", "data-world-x": "-300,1748" }, "globe");
+  it("reads the mark, the world's edges, the map's width, the room between the panels, the button and the stored choice", () => {
+    page({ "data-map-shape": "flat", "data-world-x": "-300,1748" }, "globe", [[12, 288], [1108, 320], [1428, 0]]);
     localStorage.setItem(MAP_KEY, "flat");
-    expect(readShape({ key: MAP_KEY })).toEqual({ shape: "flat", world: [-300, 1748], width: 1440, next: "globe", stored: "flat" });
+    expect(readShape({ key: MAP_KEY })).toEqual({ shape: "flat", world: [-300, 1748], width: 1440, room: [300, 1108], next: "globe", stored: "flat" });
     localStorage.removeItem(MAP_KEY);
   });
 
   it("reads a missing part as null", () => {
     page({ "data-map-shape": "globe" }, null);
-    expect(readShape({ key: MAP_KEY })).toEqual({ shape: "globe", world: null, width: 1440, next: null, stored: null });
+    expect(readShape({ key: MAP_KEY })).toEqual({ shape: "globe", world: null, width: 1440, room: [0, 1440], next: null, stored: null });
     document.body.innerHTML = "";
-    expect(readShape({ key: MAP_KEY })).toEqual({ shape: null, world: null, width: null, next: null, stored: null });
+    expect(readShape({ key: MAP_KEY })).toEqual({ shape: null, world: null, width: null, room: null, next: null, stored: null });
   });
 
   it("uses nothing outside itself, as a page function", () => {

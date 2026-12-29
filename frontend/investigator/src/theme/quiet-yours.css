@@ -1,0 +1,41 @@
+/* The list of your stops, marks and notes and the list of paths. Read after quiet.css. */
+
+/* The two lists' buttons, as the strip's pair of counts stands: a raised ground and no line under it. */
+:root[data-color] aside[data-tip-beside] [data-sides] { gap: 0; padding: 3px; border-radius: 9px; background: rgb(var(--panel-floor)); }
+:root[data-color] aside[data-tip-beside] [data-sides] button { height: 26px; padding: 0 10px; border-radius: 7px; box-shadow: none; }
+:root[data-color] aside[data-tip-beside] [data-sides] button[aria-pressed="true"] { background: var(--hairline); }
+:root[data-color] aside[data-tip-beside] [data-sides] .uppercase { font-size: 13.5px; font-weight: 600; color: var(--text-muted) !important; }
+:root[data-color] aside[data-tip-beside] [data-sides] [aria-pressed="true"] .uppercase { color: var(--text) !important; }
+:root[data-color] aside[data-tip-beside] [data-new-path] { font-size: 13.5px; font-weight: 600; }
+
+/* The list: the circle at the left, everything else on one edge beside it. */
+:root[data-color] [data-yours-list] ol { --yl-x: 25px; --yl-y: 14.5px; --yl-pl: 48px; }
+:root[data-color] [data-yours-list] [data-yours-path] { padding: 4px 14px; }
+:root[data-color] [data-yours-list] [data-yours-path] :is(button, [data-path-name]) { font-size: 14.5px; line-height: 20px; }
+:root[data-color] [data-yours-list] [data-name] { font-size: 14.5px; line-height: 19px; }
+:root[data-color] [data-yours-list] [data-note] { font-size: 14.5px; line-height: 20px; }
+:root[data-color] [data-yours-list] :is([data-time], [data-leg]) { font-size: 13px; line-height: 17px; }
+:root[data-color] [data-yours-list] [data-note] + [data-note] { margin-top: 6px; }
+/* The button stands on the line of the time and is no taller than it. */
+:root[data-color] [data-yours-list] [data-write] { padding: 0 8px; border-radius: 6px; background: var(--hairline); font-size: 13px; font-weight: 600; line-height: 17px; }
+/* The decision is a plain word: the panel's rule for words in capitals is a heading's and is taken back here. */
+:root[data-color] aside[data-tip-beside] [data-yours-list] [data-word] { font-size: 13px; font-weight: 600; line-height: 17px; }
+:root[data-color] aside[data-tip-beside] [data-yours-list] [data-word="pass"] { color: var(--verdict-pass-on-panel) !important; }
+:root[data-color] aside[data-tip-beside] [data-yours-list] [data-word="wait"] { color: var(--verdict-wait-on-panel) !important; }
+:root[data-color] aside[data-tip-beside] [data-yours-list] [data-word="fail"] { color: color-mix(in srgb, var(--alarm-on-panel) 70%, var(--text)) !important; }
+
+/* The paths: the triangle at the left, the names on one edge beside it, the miles on one edge before the squares. */
+:root[data-color] [data-paths-side] :is([data-path-line], [data-path-group], [data-more-paths]) { height: 30px; }
+:root[data-color] [data-paths-side] [data-path-row] { padding-left: 14px; }
+:root[data-color] [data-paths-side] [data-path-row] [data-path-name] { font-size: 14.5px; }
+:root[data-color] [data-paths-side] [data-path-group] > :first-child { padding-left: 14px; font-size: 13.5px; }
+:root[data-color] [data-paths-side] [data-more-paths] { padding-left: 34px; }
+:root[data-color] [data-paths-side] [data-more-stops] { padding-left: 48px; line-height: 20px; }
+/* What can be done with a path of your own, under its row, and the button that makes one of the pinned records. */
+:root[data-color] [data-paths-side] [data-path-field] { padding-left: 34px; }
+:root[data-color] [data-paths-side] [data-path-field] input { height: 26px; border-radius: 7px !important; font-size: 14.5px; }
+:root[data-color] [data-paths-side] [data-path-acts] { padding: 2px 14px 8px 34px; }
+:root[data-color] [data-paths-side] [data-path-acts] :is(div, span) { font-size: 13.5px; }
+:root[data-color] [data-paths-side] :is([data-path-acts] button, [data-join-pinned]) { height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--hairline); font-size: 13.5px; font-weight: 600; }
+:root[data-color] [data-paths-side] [data-join-pinned] { margin-left: 34px; }
+:root[data-color] [data-paths-side] [data-join-pinned] > :last-child { font-weight: 400; }

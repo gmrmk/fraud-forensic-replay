@@ -3,7 +3,7 @@
 // colour a lit control's mark is drawn in. Pure: it draws nothing, holds no state and reads no clock.
 // It lives here, not beside the record window, because the window frame (components/pivot) fits its own
 // title, lit pin and lit flag with it, and the record window's folder imports the frame (a circle).
-// It does not fit a line, a spine or a dog-ear: they are not text and keep the raw accent.
+// It does not fit a line or a dog-ear: they are not text and keep the raw accent.
 import { compositeOver, legibleOnPanel } from "../theme/legibility";
 import { resolvePalette } from "../theme/resolve";
 import type { ColorMode, Theme } from "../theme/axes";
@@ -37,7 +37,7 @@ export function windowInk(accent: string, theme: Theme, color: ColorMode, minCon
 }
 
 /**
- * A window's kind colours in one theme and colour mode: the line (frame, spine, underline, dog-ear) and
+ * A window's kind colours in one theme and colour mode: the line (frame, underline, dog-ear) and
  * the title. A story's own kind (one the resolver holds an entry for) takes its mark for the line and its
  * text ink for the title. Any other kind, a kind that has a palette slot among them, keeps `fallback` for
  * the line and today's fit of it for the title, so nothing but a story's own kinds moves.

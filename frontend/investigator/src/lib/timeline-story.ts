@@ -5,7 +5,7 @@
  * silence after the phish, then five account-touching events in one session
  * inside an hour. These pure functions turn generic ticks into that story -
  * the severity session's elapsed-time chips ("+7m", Palantir's gap-tooltip
- * pattern), the bracketed dwell gap ("48H QUIET"), and a per-day density band
+ * pattern), the bracketed dwell gap ("48H QUIET"), and the days of the chart
  * (Sift's day-summary navigation pattern). Schema-agnostic: any scenario whose
  * events carry session ids and severity flags gets the same treatment.
  */
@@ -37,6 +37,8 @@ export interface DayCell {
   widthPct: number;
   count: number;
   severe: boolean;
+  /** How many of the day's events are severe. A cell made by hand for the band alone may leave it out. */
+  severeCount?: number;
 }
 
 const QUIET_FLOOR_MS = 12 * 3_600_000; // dwell under 12h is not a story beat
@@ -220,6 +222,7 @@ export function dayCells(ticks: StoryTick[], minTime: number, maxTime: number): 
       widthPct: ((visEnd - visStart) / span) * 100,
       count: 0,
       severe: false,
+      severeCount: 0,
     });
   }
 
@@ -229,7 +232,10 @@ export function dayCells(ticks: StoryTick[], minTime: number, maxTime: number): 
     const idx = dayKeys.indexOf(key);
     if (idx >= 0 && idx < cells.length) {
       cells[idx].count += 1;
-      if (t.severe || t.kind === "fraud") cells[idx].severe = true;
+      if (t.severe || t.kind === "fraud") {
+        cells[idx].severe = true;
+        cells[idx].severeCount = (cells[idx].severeCount ?? 0) + 1;
+      }
     }
   }
 

@@ -81,7 +81,7 @@ describe("no browser storage", () => {
     await marks.getState().addFailCategory("A typed Fail category");
     const path = await marks.getState().createPath([R1, R2]);
     if (!path.ok) throw new Error("create failed");
-    await marks.getState().updatePath(path.value.id, { name: "A renamed path", stops: [R2, R1] });
+    await marks.getState().updatePath(path.value.id, () => ({ name: "A renamed path", stops: [R2, R1] }));
     await marks.getState().removePath(path.value.id);
     let saved = "";
     await saveNotesFile(deps, (_name: string, text: string) => void (saved = text));

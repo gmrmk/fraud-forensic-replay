@@ -3,48 +3,37 @@ import { usePivotStore } from "../../store/pivot";
 import { nextNonOverlappingPosition } from "../../lib/smart-position";
 import { DETAIL_WINDOW_DIMS } from "../../lib/window-dims";
 import { chromeToWindowNow } from "../../store/text-size";
-import type { EntityMatch, MatchableField } from "../../lib/matches";
+import { standsApart, type EntityMatch, type MatchableField } from "../../lib/matches";
 
 interface Props {
   /** The entity of the rail row this badge sits on - a click quick-looks
    *  THIS entity in a glance window without touching the docked selection.
-   *  The deep ×N list drill stays in the docked MatchBadge/MatchesTable
+   *  The deep ×N list drill stays in the docked MatchBadge/MatchList
    *  flow (spec §3; owner decision 2026-07-02). */
   entity: EntityMatch;
   field: MatchableField;
   value: string;
   count: number;
-  baseline: number;
+  /** The counts of the field's other values. */
+  others: readonly number[];
 }
 
 type Tone = "cyan" | "red";
 
-/** Red = signature anomaly: a value with no baseline history, or one
- *  spiking to >= 3x its baseline frequency. */
-function tone(count: number, baseline: number): Tone {
-  if (baseline === 0 && count > 0) return "red";
-  if (baseline > 0 && count / baseline >= 3.0) return "red";
-  return "cyan";
-}
-
 // Inline styles because Tailwind opacity-slash modifiers no-op on hex color
-// tokens (see entity-palette.ts docstring).
+// tokens (see entity-palette.ts docstring). The ink is half the slot's on-panel colour and half the
+// text colour: on its own tint, over a row under the pointer, the slot's colour alone read down to 1.1.
 const TONE_STYLES: Record<Tone, CSSProperties> = {
-  cyan: { backgroundColor: "rgba(0, 229, 255, 0.15)" },
-  red: { backgroundColor: "rgba(255, 61, 46, 0.20)" },
+  cyan: { backgroundColor: "rgba(0, 229, 255, 0.15)", color: "color-mix(in srgb, var(--r1-on-panel) 50%, var(--text))" },
+  red: { backgroundColor: "rgba(255, 61, 46, 0.20)", color: "color-mix(in srgb, var(--alarm-on-panel) 50%, var(--text))" },
 };
 
-const TONE_TEXT_CLASS: Record<Tone, string> = {
-  cyan: "text-accent",
-  red: "text-signal",
-};
-
-export function PivotBadge({ entity, field, value, count, baseline }: Props) {
+export function PivotBadge({ entity, field, value, count, others }: Props) {
   const openGlance = usePivotStore((s) => s.openGlance);
 
   if (count === 0) return null;
 
-  const t = tone(count, baseline);
+  const t: Tone = standsApart(count, others) ? "red" : "cyan";
 
   const onClick = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -76,7 +65,7 @@ export function PivotBadge({ entity, field, value, count, baseline }: Props) {
       data-tone={t}
       onClick={onClick}
       style={TONE_STYLES[t]}
-      className={`inline-block ml-1 px-1 rounded-[2px] font-mono text-[9px] leading-none align-middle ${TONE_TEXT_CLASS[t]}`}
+      className="inline-block ml-1 px-1 rounded-[2px] font-mono text-[9px] leading-none align-middle"
       aria-label={`Preview matches for ${field}=${String(value)} (${count} matches)`}
     >
       ×{count}

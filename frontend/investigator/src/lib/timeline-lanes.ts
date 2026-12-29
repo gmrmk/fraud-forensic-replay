@@ -5,7 +5,7 @@ import type { MouseEvent } from "react";
 import { isGenericNode } from "./adapters/manifest-row";
 import type { Entity } from "./entity";
 import { barHeights, barStep, bucketStep, fieldValue, magnitudeBars, type LaneReading } from "./magnitude";
-import { validLanes, type ScenarioNode } from "./scenarios";
+import { type ScenarioNode } from "./scenarios";
 import { stepWords } from "./tooltip-words/rows-small";
 import type { TimelineProjector } from "./timeline-projector";
 import { isOverlayNode } from "./verdicts";
@@ -52,9 +52,7 @@ export const LANE_CUT_GAP_PX = 2;
 /** The colours the lane component paints with, named here so the component and the contrast
  *  test read one source. */
 export const LANE_FILL_ALPHA = 0.85;
-export const LANE_BAND_ALPHA = 0.12;
 export const LANE_EDGE_VAR = "--text-muted-rgb";
-export const LANE_LINE_VAR = "--text-rgb";
 
 /** One bucket as drawn: `height` in px, from 1 to the plot height; `cut` when over the top. */
 export interface LaneBar {
@@ -82,6 +80,8 @@ export interface LaneModel {
   /** The quantity's label; "" when the manifest declares none. */
   label: string;
   unit: string;
+  /** How a bar combines the values of its hour; left out, it adds them. */
+  aggregate?: LaneReading["aggregate"];
   /** The node's palette; "" when it has none (cssRgb then gives a grey). */
   palette: string;
   bars: readonly LaneBar[];
@@ -209,6 +209,7 @@ export function buildDeclaredLane(
     nodeLabel: decl.name || decl.id,
     label: displayText(decl.label, 24),
     unit: displayText(decl.unit, 16),
+    aggregate: decl.aggregate,
     palette: decl.palette || "",
     bars,
     step: barStep(buckets, bucketStep(decl.bucket)),
@@ -239,31 +240,8 @@ export function buildLane(
   return buildDeclaredLane(entities, declarationOfNode(node), plotPx, fixedTop);
 }
 
-/** The lanes of a pack: its nodes' own, in manifest order, then the lanes the manifest declares
- *  (`declared`, read as `validLanes` reads it, so that an invalid entry hides only itself and an
- *  id a node's lane has is left out). A declared lane reads rows of any kind and takes the palette
- *  of the first kind it lists. A lane with no usable row is left out. */
-export function buildLanes(
-  nodes: readonly ScenarioNode[],
-  entities: readonly Entity[],
-  declared?: unknown,
-): LaneModel[] {
-  const lanes: LaneModel[] = [];
-  const own = magnitudeNodes(nodes);
-  for (const node of own) {
-    const lane = buildLane(entities, node);
-    if (lane) lanes.push(lane);
-  }
-  for (const entry of validLanes(declared, nodes, own.map((n) => n.kind))) {
-    const palette = nodes.find((n) => n.kind === entry.kinds[0])?.palette ?? "";
-    const lane = buildDeclaredLane(entities, { ...entry, palette });
-    if (lane) lanes.push(lane);
-  }
-  return lanes;
-}
-
-/** The bar whose bucket holds `at` (t <= at < t + step); the rule `magnitudeAt` has. */
-export function bucketAt(lane: LaneModel, at: number): LaneBar | null {
+/** The last bar that has begun at `at`, over or not; null before the first. */
+export function lastBar(lane: LaneModel, at: number): LaneBar | null {
   const bars = lane.bars;
   let lo = 0;
   let hi = bars.length - 1;
@@ -273,7 +251,13 @@ export function bucketAt(lane: LaneModel, at: number): LaneBar | null {
     else hi = mid - 1;
   }
   const bar = bars[lo];
-  return bar !== undefined && bar.t <= at && at < bar.t + lane.step ? bar : null;
+  return bar !== undefined && bar.t <= at ? bar : null;
+}
+
+/** The bar whose bucket holds `at` (t <= at < t + step); the rule `magnitudeAt` has. */
+export function bucketAt(lane: LaneModel, at: number): LaneBar | null {
+  const bar = lastBar(lane, at);
+  return bar !== null && at < bar.t + lane.step ? bar : null;
 }
 
 /** The rectangles of one bar: a body, and for a cut bar a 3 px cap above a 2 px gap. */
@@ -299,7 +283,28 @@ const laneNumberPlain = {
   0: new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0, useGrouping: false }),
   2: new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
 };
-const scaleNumber = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 2 });
+
+const wordsIn = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/** The quantity and the unit of a lane's head, each only when it adds a word to what stands before it
+ *  ("Failed calls, Failed calls, calls" is "Failed calls"); else "". */
+export function laneHeadParts(lane: Pick<LaneModel, "nodeLabel" | "label" | "unit">): { label: string; unit: string } {
+  const held = new Set(wordsIn(lane.nodeLabel));
+  const add = (part: string): string => {
+    const words = wordsIn(part);
+    // A part with no letter or digit ("$") is a sign of its own and stays.
+    if (words.length > 0 && words.every((w) => held.has(w))) return "";
+    for (const w of words) held.add(w);
+    return part;
+  };
+  return { label: add(lane.label), unit: add(lane.unit) };
+}
+
+/** The lane's name as the words spell it: the node's label, and the quantity's where it adds a word. */
+export function laneTitle(lane: Pick<LaneModel, "nodeLabel" | "label" | "unit">): string {
+  const { label } = laneHeadParts(lane);
+  return label ? `${lane.nodeLabel}, ${label}` : lane.nodeLabel;
+}
 
 /** A grouped number with exactly `decimals` decimals ("4,133.57", "12,000"). */
 export function formatLaneNumber(value: number, decimals: 0 | 2): string {
@@ -309,32 +314,6 @@ export function formatLaneNumber(value: number, decimals: 0 | 2): string {
 /** The same number with no grouping ("4133.57"), for the readout attribute. */
 export function laneValueAttr(value: number, decimals: 0 | 2): string {
   return laneNumberPlain[decimals].format(value);
-}
-
-/** A scale number, compact to two significant digits ("500", "4.1K", "0.054"). */
-export function formatScaleNumber(value: number): string {
-  return scaleNumber.format(value);
-}
-
-const STEP_UNITS: readonly (readonly [string, number])[] = [
-  ["D", 86_400_000],
-  ["H", 3_600_000],
-  ["M", 60_000],
-  ["S", 1000],
-];
-
-/** The step as a whole number of days, hours, minutes or seconds ("1H"); "" when it is not one. */
-export function formatStep(stepMs: number): string {
-  if (!Number.isFinite(stepMs) || stepMs <= 0 || stepMs % 1000 !== 0) return "";
-  for (const [unit, ms] of STEP_UNITS) if (stepMs % ms === 0) return `${stepMs / ms}${unit}`;
-  return "";
-}
-
-/** "0 to <top>", and when bars are cut "0 to <top> · <above> over · largest <max>". */
-export function laneScaleText(lane: LaneModel): string {
-  const { top, above, max } = lane.scale;
-  const base = `0 to ${formatScaleNumber(top)}`;
-  return above > 0 ? `${base} · ${above} over · largest ${formatScaleNumber(max)}` : base;
 }
 
 /** The node's label, then the quantity's label when there is one. */

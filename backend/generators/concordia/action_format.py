@@ -24,8 +24,8 @@ _KIND_WORD_RE = re.compile(
     r"\b(purchase|login|tamsinmere|wire|profile_change|payee_add)\b", re.IGNORECASE
 )
 
-# The k=v keys each kind's format prescribes (PROMPTED kinds: sim/agents.py
-# _FORMAT; authored kinds: the scripted readback). `session` is an optional
+# The k=v keys each kind's format prescribes (PROMPTED kinds: sim/prompts.py
+# FORMAT; authored kinds: sim/scripted.py). `session` is an optional
 # extra on login and the kill-chain kinds, deliberately not load-bearing here.
 _SIGNATURE_KEYS = {
     "purchase": frozenset({"place", "mcc", "amount", "present"}),

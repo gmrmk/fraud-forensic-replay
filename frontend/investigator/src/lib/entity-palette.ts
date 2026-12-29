@@ -1,7 +1,6 @@
 /**
- * Per-entity-kind palette helper. Returns the chrome colors used by
- * every entity-anchored window surface - DetailWindow border + header,
- * Flyout border + header, Inspector title.
+ * Per-entity-kind palette helper. Returns the colors of a record's
+ * window and of the Inspector's title.
  *
  * The 4-color semantic palette IS the visual language. An investigator
  * needs to read entity type at a glance without parsing text:
@@ -9,22 +8,10 @@
  *   - fraud  → red       (severity)
  *   - login  → magenta   (identity event)
  *   - place  → muted gray (ambient context, not entity data)
- *
- * Hex tokens (#00e5ff, #ff5ce8, etc.) work fine for solid `border-X`
- * and `text-X` Tailwind utilities, but Tailwind opacity-shifted classes
- * like `bg-accent/5` and `border-accent/20` silently no-op on hex
- * tokens (they require RGB-channel colors). For those cases we hand
- * back inline rgba strings - see PivotBadge.tsx for the established
- * workaround pattern.
  */
 import type { EntityMatch } from "./matches";
 import { slotFor, type RampSlot } from "../theme/entity-mapping";
 import { useSchema } from "../store/schema";
-
-/** The four entity kinds carried by the 4-color semantic palette.
- *  Named alias for ergonomics - `parentKind: EntityKind` reads better
- *  than `parentKind: EntityMatch["kind"]` on a Zustand interface. */
-export type EntityKind = EntityMatch["kind"];
 
 export interface EntityPalette {
   /** Hex value - pass to WindowFrame's `accent` prop, use anywhere
@@ -32,36 +19,21 @@ export interface EntityPalette {
   hex: string;
   /** Tailwind text utility, e.g. `text-accent`. Safe with hex tokens. */
   textClass: string;
-  /** Tailwind border utility, e.g. `border-accent`. Safe with hex tokens. */
-  borderClass: string;
-  /** rgba(...) - header background tint (~5% opacity). Use inline. */
-  headerBgRgba: string;
-  /** rgba(...) - header divider border (~20% opacity). Use inline. */
-  headerDividerRgba: string;
 }
 
 const AUTH: EntityPalette = {
   hex: "#00e5ff",
   textClass: "text-accent",
-  borderClass: "border-accent",
-  headerBgRgba: "rgba(0, 229, 255, 0.05)",
-  headerDividerRgba: "rgba(0, 229, 255, 0.20)",
 };
 
 const FRAUD: EntityPalette = {
   hex: "#ff3d2e",
   textClass: "text-signal",
-  borderClass: "border-signal",
-  headerBgRgba: "rgba(255, 61, 46, 0.05)",
-  headerDividerRgba: "rgba(255, 61, 46, 0.20)",
 };
 
 const LOGIN: EntityPalette = {
   hex: "#ff5ce8",
   textClass: "text-identity",
-  borderClass: "border-identity",
-  headerBgRgba: "rgba(255, 92, 232, 0.05)",
-  headerDividerRgba: "rgba(255, 92, 232, 0.20)",
 };
 
 // Places intentionally read as ambient context, not entity data - match
@@ -69,9 +41,6 @@ const LOGIN: EntityPalette = {
 const PLACE: EntityPalette = {
   hex: "#808080",
   textClass: "text-muted",
-  borderClass: "border-muted",
-  headerBgRgba: "rgba(128, 128, 128, 0.05)",
-  headerDividerRgba: "rgba(128, 128, 128, 0.20)",
 };
 
 // 2026-06-10 realism program - the behavioral kill-chain lanes.
@@ -80,17 +49,11 @@ const PLACE: EntityPalette = {
 const ACCOUNT_EVENT: EntityPalette = {
   hex: "#ffb347",
   textClass: "text-[#ffb347]",
-  borderClass: "border-[#ffb347]",
-  headerBgRgba: "rgba(255, 179, 71, 0.05)",
-  headerDividerRgba: "rgba(255, 179, 71, 0.20)",
 };
 
 const TRANSFER: EntityPalette = {
   hex: "#7bdc6e",
   textClass: "text-[#7bdc6e]",
-  borderClass: "border-[#7bdc6e]",
-  headerBgRgba: "rgba(123, 220, 110, 0.05)",
-  headerDividerRgba: "rgba(123, 220, 110, 0.20)",
 };
 
 const PALETTES: Record<string, EntityPalette> = {
@@ -147,30 +110,17 @@ export function kindOnPanelVar(kind: string): string {
 }
 
 /** Palette lookup by kind alone - used where you have the kind but
- *  not a full EntityMatch (e.g., PivotWindow.parentKind on the
- *  pivot store, where the pivot aggregates rows of mixed kinds and
- *  the chrome color is set by the entity that *opened* the pivot).
- *  Unknown kinds degrade to the ambient PLACE treatment instead of
+ *  not a full EntityMatch. Unknown kinds degrade to the ambient PLACE treatment instead of
  *  throwing - the platform seam stays unsealed. */
 export function paletteForKind(kind: string): EntityPalette {
   return PALETTES[kind] ?? manifestPalette(kind) ?? PLACE;
 }
 
 /** A manifest-declared kind outside the six concrete ones carries its own colour
- *  (ScenarioNode.palette). Tints are inline rgba, like the concrete palettes:
- *  Tailwind cannot generate a class from a runtime hex. */
+ *  (ScenarioNode.palette). */
 function manifestPalette(kind: string): EntityPalette | null {
   const hex = useSchema.getState().nodeFor(kind)?.palette;
-  const m = hex && /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return null;
-  const [r, g, b] = [m[1], m[2], m[3]].map((c) => parseInt(c, 16));
-  return {
-    hex,
-    textClass: "text-muted",
-    borderClass: "border-muted",
-    headerBgRgba: `rgba(${r}, ${g}, ${b}, 0.05)`,
-    headerDividerRgba: `rgba(${r}, ${g}, ${b}, 0.20)`,
-  };
+  return hex && /^#[0-9a-f]{6}$/i.test(hex) ? { hex, textClass: "text-muted" } : null;
 }
 
 export function paletteFor(entity: EntityMatch): EntityPalette {

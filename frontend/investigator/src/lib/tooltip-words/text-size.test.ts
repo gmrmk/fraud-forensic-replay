@@ -7,7 +7,7 @@ describe("the text size sentences", () => {
   it("name each part on line 1, with no full stop", () => {
     expect(textSizeWords("smaller", 100)[0]).toBe("Smaller text");
     expect(textSizeWords("larger", 100)[0]).toBe("Larger text");
-    expect(textSizeWords("figure", 112)[0]).toBe("Text size");
+    expect(textSizeWords("figure", 112)[0]).toBe("Text Size");
   });
   it("say what a press does and the next size", () => {
     expect(textSizeWords("smaller", 100)[1]).toBe("Press to make the text smaller. The next size is 90 percent.");

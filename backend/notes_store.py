@@ -274,8 +274,14 @@ def export_file(conn: sqlite3.Connection, scenario: str) -> dict[str, Any]:
     the investigator's nodes in record key order, paths in seq order and typed Fail categories. The
     file holds the scenario once, so an entry holds none: a node is record, pinned, disposition,
     category and settled; a path is id, seq, name and stops."""
-    notes, categories, _skipped = list_notes(conn, scenario)
-    marks = list_marks(conn, scenario)
+    # One read transaction: a write that arrives between the reads must not leave half of itself
+    # in the file. Deferred, so it takes no write lock.
+    conn.execute("BEGIN")
+    try:
+        notes, categories, _skipped = list_notes(conn, scenario)
+        marks = list_marks(conn, scenario)
+    finally:
+        conn.execute("COMMIT")
     return {
         "format": "ffr-notes",
         "version": 2,  # the file format's version (not the database's user_version)

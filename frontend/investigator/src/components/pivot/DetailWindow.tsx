@@ -15,6 +15,8 @@ import { decisionOf } from "../../lib/verdicts";
 import type { DetailWindowState, PopoutView } from "../../store/pivot";
 import type { EntityMatch } from "../../lib/matches";
 import type { Entity } from "../../lib/entity";
+import { usd } from "../../lib/time-words";
+import { MoneyText } from "../MoneyText";
 
 interface Props {
   window: DetailWindowState;
@@ -35,23 +37,23 @@ function shortName(e: EntityMatch): string {
     case "login": return e.login.device_fp;
     case "place": return e.place.name;
     case "account_event": return e.event.kind.replace("_", " ");
-    case "transfer": return `${e.transfer.rail} · ${e.transfer.payee_id}`;
+    case "transfer": return `${e.transfer.rail} to ${e.transfer.payee_name ?? e.transfer.payee_id}`;
     case "entity": return e.entity.displayMetadata.primaryLabel;
   }
 }
 
 /** A popout title leads with the entity id and the view: the 9px header truncates at about 22
  *  characters, and popouts at a shared pin must stay tellable apart when collapsed. A primary
- *  label that itself leads with the id (a primary of "${id} · ${reason}") drops that lead. */
+ *  label that itself leads with the id (a primary of "${id}, ${reason}") drops that lead. */
 function popoutTitle(entity: Entity, view: PopoutView): string {
   if (view.type === "pile") return view.label; // a list of records: its anchor's id would mislead
   const { primaryLabel, secondaryLabel } = entity.displayMetadata;
-  const lead = `${entity.id} · `;
+  const lead = `${entity.id}, `;
   const tail =
     primaryLabel === entity.id ? secondaryLabel
     : primaryLabel.startsWith(lead) ? primaryLabel.slice(lead.length)
     : primaryLabel;
-  return [entity.id, view.label, tail].filter(Boolean).join(" · ");
+  return [entity.id, view.label, tail].filter(Boolean).join(", ");
 }
 
 const HINT_ROW =
@@ -66,10 +68,10 @@ function Body({ e }: { e: EntityMatch }) {
       return (
         <>
           <div className={`font-mono text-[13px] font-bold leading-tight ${e.kind === "fraud" ? "text-[color:var(--alarm)]" : "text-[color:var(--r1-on-panel)]"}`}>
-            ${e.tx.amount.toFixed(2)}
+            <MoneyText text={usd(e.tx.amount)} row={e.tx} />
           </div>
-          <div className={line}>{e.tx.merchant_name} · {e.tx.merchant_country}</div>
-          <div className={sub}>RISK {e.tx.risk_score} · {e.tx.auth_source}</div>
+          <div className={line}>{[e.tx.merchant_name, e.tx.merchant_country].filter(Boolean).join(", ")}</div>
+          <div className={sub}>{e.tx.risk_score > 0 && `RISK ${e.tx.risk_score}, `}{e.tx.auth_source}</div>
         </>
       );
     case "login":
@@ -77,7 +79,7 @@ function Body({ e }: { e: EntityMatch }) {
         <>
           <div className="font-mono text-[12px] font-bold leading-tight text-[color:var(--r2-on-panel)]">{e.login.outcome}</div>
           <div className={line}>{e.login.device_fp}</div>
-          <div className={sub}>{e.login.ip_asn} · rep {e.login.ip_reputation}</div>
+          <div className={sub}>{[e.login.ip_asn, `rep ${e.login.ip_reputation}`].filter(Boolean).join(", ")}</div>
         </>
       );
     case "place":
@@ -92,16 +94,16 @@ function Body({ e }: { e: EntityMatch }) {
       return (
         <>
           <div className="font-mono text-[12px] font-bold leading-tight text-[color:var(--r3-on-panel)]">{e.event.kind.replace("_", " ").toUpperCase()}</div>
-          <div className={line}>{e.event.field ?? e.event.payee_id ?? "account change"}</div>
+          <div className={line}>{e.event.field ?? e.event.payee_name ?? e.event.payee_id ?? "account change"}</div>
           <div className={sub}>session {e.event.session_id}</div>
         </>
       );
     case "transfer":
       return (
         <>
-          <div className="font-mono text-[13px] font-bold leading-tight text-[color:var(--r1-on-panel)]">${e.transfer.amount.toFixed(2)}</div>
-          <div className={line}>{e.transfer.rail} · {e.transfer.status}</div>
-          <div className={sub}>payee {e.transfer.payee_id}</div>
+          <div className="font-mono text-[13px] font-bold leading-tight text-[color:var(--r1-on-panel)]"><MoneyText text={usd(e.transfer.amount)} row={e.transfer} /></div>
+          <div className={line}>{e.transfer.rail}, {e.transfer.status}</div>
+          <div className={sub}>payee {e.transfer.payee_name ?? e.transfer.payee_id}</div>
         </>
       );
     case "entity":
@@ -156,7 +158,7 @@ export function DetailWindow({ window: w, screenPos, dimmed, onToggleFlag, onDra
   return (
     <WindowFrame
       id={w.id}
-      title={popout ? popoutTitle(popout.entity, popout.view) : `Detail · ${shortName(e)}`}
+      title={popout ? popoutTitle(popout.entity, popout.view) : `Detail, ${shortName(e)}`}
       anchorScreen={pos}
       z={w.z}
       accent={accent}
@@ -179,8 +181,8 @@ export function DetailWindow({ window: w, screenPos, dimmed, onToggleFlag, onDra
           at={w.anchor.type === "node" ? w.anchor.lngLat : undefined}
         />
       ) : <Body e={e} />}
-      <button type="button" className={HINT_ROW} aria-label="Open in full inspector" onClick={() => echoSelection(e)}>
-        Tap for full inspector
+      <button type="button" className={HINT_ROW} onClick={() => echoSelection(e)}>
+        Open in Inspector
       </button>
     </WindowFrame>
   );

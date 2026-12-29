@@ -66,7 +66,6 @@ const PATH = {
     { ts: 1000, frac: 0 },
     { ts: 2000, frac: 1 },
   ],
-  loft: false,
   territory: false,
 } as Path;
 
@@ -488,7 +487,7 @@ describe("useCameraMoves: what the hook tells the deciding function of the recor
     mount();
     act(() => useNavigation.getState().navigate({ kind: "auth", tx: tx("t1", LAGOS.lat, LAGOS.lng) }));
     act(() => useNavigation.getState().navigate({ kind: "auth", tx: tx("t1", LAGOS.lat, LAGOS.lng) }));
-    act(() => useNavigation.getState().panTo({ lat: HOUSTON.lat, lng: HOUSTON.lng }));
+    act(() => useNavigation.getState().panTo({ lat: HOUSTON.lat + 20, lng: HOUSTON.lng })); // far enough for a press's rule
     expect(sameRecordArgs()).toStrictEqual([false, true, false]);
   });
 });
@@ -671,6 +670,51 @@ describe("useCameraMoves: Play after a press goes back to the opening view first
     act(() => useNavigation.getState().panTo({ lat: LAGOS.lat, lng: LAGOS.lng })); // the camera stays at the record at zoom 12
     act(() => usePlayhead.setState({ isPlaying: true }));
     expect(fake.jumpTo).not.toHaveBeenCalled();
+  });
+});
+
+// A pan brings no zoom of its own: the strip's step to a decision.
+describe("useCameraMoves: a pan", () => {
+  const NEARBY = { lat: HOUSTON.lat + 0.5, lng: HOUSTON.lng };
+  const pan = (to: { lat: number; lng: number }) => act(() => useNavigation.getState().panTo(to));
+
+  it("at street level turns to a place nearby", () => {
+    const { fake } = mount();
+    placeCamera(fake, HOUSTON.lng, HOUSTON.lat, 12);
+    pan(NEARBY);
+    expect(fake.easeTo.mock.calls.map((c) => c[0])).toStrictEqual([{ center: [NEARBY.lng, NEARBY.lat], duration: 900 }]);
+    expect(fake.flyTo).not.toHaveBeenCalled();
+  });
+
+  it("at street level flies to a far place, at the zoom the person has", () => {
+    const { fake } = mount();
+    placeCamera(fake, HOUSTON.lng, HOUSTON.lat, 12);
+    pan(LAGOS);
+    expect(fake.flyTo.mock.calls.map((c) => c[0])).toStrictEqual([{ center: [LAGOS.lng, LAGOS.lat], zoom: 12, curve: 1.6, speed: 2 }]);
+    expect(fake.easeTo).not.toHaveBeenCalled();
+  });
+
+  it("in the middle of that flight ends at the zoom the flight was going to", () => {
+    const { fake } = mount();
+    placeCamera(fake, HOUSTON.lng, HOUSTON.lat, 12);
+    pan(LAGOS);
+    fake.isMoving.mockReturnValue(true);
+    placeCamera(fake, -40, 20, 4); // part way: the flight is high up
+    pan(HOUSTON);
+    expect(fake.flyTo.mock.calls[1][0]).toMatchObject({ center: [HOUSTON.lng, HOUSTON.lat], zoom: 12 });
+    expect(fake.easeTo).not.toHaveBeenCalled();
+  });
+
+  it("after a flight has ended takes the zoom the camera has then", () => {
+    const { fake } = mount();
+    placeCamera(fake, HOUSTON.lng, HOUSTON.lat, 12);
+    pan(LAGOS);
+    fire(fake, "moveend", {});
+    fake.isMoving.mockReturnValue(true); // another move, one the hook did not start
+    placeCamera(fake, LAGOS.lng, LAGOS.lat, 4);
+    pan(HOUSTON);
+    expect(fake.easeTo.mock.calls[0][0]).toMatchObject({ center: [HOUSTON.lng, HOUSTON.lat] });
+    expect(fake.flyTo).toHaveBeenCalledTimes(1);
   });
 });
 

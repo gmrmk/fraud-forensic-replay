@@ -3,7 +3,9 @@
  * Bridges Transaction | LoginEvent | Place to Entity. Future
  * adapters (Websocket-ingested schemas) follow the same shape.
  */
+import { isRefused, refusedText } from "../declined";
 import type { Entity } from "../entity";
+import { usd } from "../time-words";
 import type {
   AccountEvent,
   LoginEvent,
@@ -15,12 +17,12 @@ import type {
 
 const TX_PIVOTABLE_FIELDS = [
   "acquirer", "pos_entry_mode", "merchant_country",
-  "mcc", "merchant_name", "card_id", "auth_source",
+  "mcc", "merchant_name", "card_id", "auth_source", "category",
 ] as const;
 
 // session_id keeps the ATO session thread unbroken across all three
 // behavioral lanes (login -> account_event -> transfer).
-const LOGIN_PIVOTABLE_FIELDS = ["ip_asn", "device_fp", "session_id"] as const;
+const LOGIN_PIVOTABLE_FIELDS = ["ip_asn", "device_fp", "session_id", "ip_type"] as const;
 
 export function transactionToEntity(tx: Transaction): Entity {
   return {
@@ -29,9 +31,10 @@ export function transactionToEntity(tx: Transaction): Entity {
     timestamp: Date.parse(tx.timestamp),
     coords: { lat: tx.merchant_lat, lng: tx.merchant_lng },
     fields: tx as unknown as Record<string, unknown>,
+    ...(isRefused(tx) ? { refused: true } : {}),
     displayMetadata: {
-      primaryLabel: `$${tx.amount.toFixed(2)} · ${tx.merchant_name}`,
-      secondaryLabel: `${tx.mcc} · ${tx.merchant_country}`,
+      primaryLabel: refusedText(`${usd(tx.amount)} at ${tx.merchant_name}`, tx),
+      secondaryLabel: [tx.mcc, tx.merchant_country].filter(Boolean).join(", "),
       paletteKind: tx.is_fraud ? "fraud" : "auth",
       pivotableFields: TX_PIVOTABLE_FIELDS,
     },
@@ -47,7 +50,7 @@ export function loginToEntity(login: LoginEvent): Entity {
     fields: login as unknown as Record<string, unknown>,
     displayMetadata: {
       primaryLabel: login.device_fp,
-      secondaryLabel: `${login.outcome} · ${login.ip_type}`,
+      secondaryLabel: [login.outcome, login.ip_type].filter(Boolean).join(", "),
       paletteKind: "login",
       pivotableFields: LOGIN_PIVOTABLE_FIELDS,
     },
@@ -76,7 +79,7 @@ export function placeToEntity(place: Place): Entity {
  *  coords null - the globe deliberately shows nothing for an ATO. */
 export function accountEventToEntity(ev: AccountEvent): Entity {
   const delta =
-    ev.kind === "profile_change" ? `${ev.field}: ${ev.old_value} → ${ev.new_value}` : "new payee";
+    ev.kind === "profile_change" ? `${ev.field}: ${ev.old_value} to ${ev.new_value}` : "new payee";
   return {
     id: ev.id,
     kind: "account_event",
@@ -102,12 +105,14 @@ export function transferToEntity(tr: Transfer): Entity {
     timestamp: Date.parse(tr.timestamp),
     coords: null,
     fields: tr as unknown as Record<string, unknown>,
+    ...(isRefused(tr) ? { refused: true } : {}),
     displayMetadata: {
-      primaryLabel: `$${tr.amount.toFixed(2)} · ${tr.rail}`,
+      // No word here: the names of the Timeline's nodes are made from this, and they hold no status.
+      primaryLabel: `${tr.rail} ${usd(tr.amount)}`,
       secondaryLabel:
-        tr.status === "blocked" ? `BLOCKED · ${tr.decline_reason ?? "declined"}` : tr.status,
+        tr.status === "blocked" ? `BLOCKED, ${tr.decline_reason ?? "declined"}` : tr.status,
       paletteKind: "transfer",
-      pivotableFields: ["session_id"],
+      pivotableFields: ["session_id", "payee_id", "rail"],
     },
   };
 }

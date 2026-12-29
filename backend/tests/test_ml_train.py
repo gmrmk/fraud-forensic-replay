@@ -133,7 +133,7 @@ def test_reason_codes_are_additive(tmp_path):
     finally:
         conn.close()
     x = np.array([[0.5] * len(TX_FEATURES)])
-    contribs = train.contributions(bundle, x[0])
+    contribs = scorer.contributions(bundle, x[0])
     total = sum(c["contribution"] for c in contribs) + bundle["intercept"]
     margin = float(bundle["model"].decision_function(bundle["scaler"].transform(x))[0])
     assert abs(total - margin) < 1e-6

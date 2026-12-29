@@ -3,13 +3,13 @@
  * GlobeMap.tsx (Task 0, Fraud Manager Console Phase 1). Behaviour-preserving:
  * the sky setup, all GeoJSON sources, all circle
  * layers (in add order, which is draw order), the marker click binds, and the
- * lifted-3D welded arc custom layer move here unchanged.
+ * welded path custom layer move here unchanged.
  *
  * The caller (GlobeMap mount effect) still owns the map-ready signals that
  * gate the reactive effects - `mapLoadedRef.current = true`,
  * `onMapReadyRef.current?.(map)`, and the DEV debug handle - so they fire
  * immediately after this returns. The two React-instance values the body
- * needs (the marker click handlers and the live Paths) arrive via `deps` as
+ * needs (the marker click handlers and the live lines) arrive via `deps` as
  * refs, so the once-bound listeners + the arc draw closure always read the
  * current value.
  */
@@ -23,10 +23,12 @@ import { createArcLayer } from "../../components/arc-layer-3d";
 import { createTerritoryLayer } from "../../components/territory-layer";
 import { cascadeDrawFrac } from "../arc-cascade";
 import { usePlayhead } from "../../store/playhead";
-import { type Path } from "../../store/paths";
+import type { DataPath } from "../data-paths";
+import { recordKey } from "../marks/types";
+import type { GlobeLines } from "../paths";
+import type { Path } from "../../store/paths";
 import type { LoginEvent, Place, Transaction } from "../../types";
 import type { Entity } from "../entity";
-import { useNavigation } from "../../store/navigation";
 import {
   ML_AUTH_RING_WIDTH,
   ML_DOT_RADIUS,
@@ -44,6 +46,7 @@ import {
 import type { ThemePalette } from "../../theme/tokens";
 import { mlColors, mlAuthColorExpr, mlAuthRingColorExpr, tzColors } from "./repaint";
 import { computeTerminator } from "../terminator";
+import { alarmPlaces, dimOf } from "./generic-markers";
 import { greatCircleDensify } from "../geo";
 import { addTzBandLayers, applyTzHighlight, withTzLabels, TZ_LAYER_IDS } from "./tzBands";
 
@@ -58,9 +61,10 @@ export function styleFor(_theme: string, shape: MapMode): maplibregl.StyleSpecif
   return basemapStyle(undefined, shape);
 }
 
-/** The `land` pin-drop term of ml-auths-dot, 1 for a feature with no land state. The dot's radius
- *  and its ring's width both read it, so the ring is drawn only where the dot is. */
-const authDotLand = (): ["coalesce", ["feature-state", "land"], 1] => ["coalesce", ["feature-state", "land"], 1];
+// The two feature states a dot's radius reads, 1 for a feature without them: a stop is larger as its line
+// reaches it (`land`, useRadarPulse), and a pressed dot answers the press (`sel`, useBloomPulse).
+const land: maplibregl.ExpressionSpecification = ["coalesce", ["feature-state", "land"], 1];
+const sel: maplibregl.ExpressionSpecification = ["coalesce", ["feature-state", "sel"], 1];
 
 // ── GeoJSON source shaping ──
 // Builders that turn entity arrays into the FeatureCollections the marker
@@ -83,16 +87,53 @@ function pointFeatures<T>(
   };
 }
 
-export const txFC = (t: Transaction[]): GeoJSON.FeatureCollection =>
+/** The record keys that keep their colours (store/lit); null while nothing is open. */
+type Lit = ReadonlySet<string> | null;
+
+export const txFC = (t: Transaction[], lit: Lit = null): GeoJSON.FeatureCollection =>
   pointFeatures(
     t,
     (d) => [d.merchant_lng, d.merchant_lat],
-    (d) => ({ id: d.id, is_fraud: d.is_fraud ? 1 : 0 }),
+    (d) => ({ id: d.id, is_fraud: d.is_fraud ? 1 : 0, dim: dimOf(lit, "auth", d.id) }),
   );
-export const loginFC = (l: LoginEvent[]): GeoJSON.FeatureCollection =>
-  pointFeatures(l, (d) => [d.ip_lng, d.ip_lat], (d) => ({ id: d.id }));
-export const placeFC = (p: Place[]): GeoJSON.FeatureCollection =>
-  pointFeatures(p, (d) => [d.lng, d.lat], (d) => ({ id: d.id }));
+export const loginFC = (l: LoginEvent[], lit: Lit = null): GeoJSON.FeatureCollection =>
+  pointFeatures(l, (d) => [d.ip_lng, d.ip_lat], (d) => ({ id: d.id, dim: dimOf(lit, "login", d.id) }));
+export const placeFC = (p: Place[], lit: Lit = null): GeoJSON.FeatureCollection =>
+  pointFeatures(p, (d) => [d.lng, d.lat], (d) => ({ id: d.id, dim: dimOf(lit, "place", d.id) }));
+
+const isGrey: maplibregl.ExpressionSpecification = ["==", ["get", "dim"], 1];
+const isLit: maplibregl.ExpressionSpecification = ["!", isGrey];
+// The dots under an open fan are not seen: its buttons stand for them (CrowdFan sets the state).
+const unlessFanned = (opacity: maplibregl.ExpressionSpecification | number): maplibregl.ExpressionSpecification => [
+  "case", ["boolean", ["feature-state", "fanned"], false], 0, opacity,
+];
+// The halo of a grey dot is not seen but stays, so that a press and a hover still find the dot.
+const haloOpacity = unlessFanned(["case", isGrey, 0, ML_HALO_OPACITY]);
+
+// ── The stops of the lines ──
+/** A visible record on a line that is on: its source on the map and its own time in ms. */
+export interface LandingStop {
+  source: "ml-auths" | "ml-logins" | "ml-generic";
+  id: string;
+  ts: number;
+}
+
+/** The stops the pulse driver lands. `lines` are the paths the globe draws and `dataPaths` the same paths with
+ *  their records; the two share their ids. */
+export function landingStops(
+  lines: readonly Path[],
+  dataPaths: readonly DataPath[],
+  seen: { transactions: readonly Transaction[]; logins: readonly LoginEvent[]; genericEntities: readonly Entity[] },
+): LandingStop[] {
+  const on = new Set(lines.map((l) => l.id));
+  const stops = new Set(dataPaths.flatMap((p) => (on.has(p.id) ? p.stops.map(recordKey) : [])));
+  const isStop = (kind: string, id: string) => stops.has(recordKey({ kind, id }));
+  return [
+    ...seen.transactions.filter((t) => isStop("auth", t.id)).map((t) => ({ source: "ml-auths" as const, id: t.id, ts: Date.parse(t.timestamp) })),
+    ...seen.logins.filter((l) => isStop("login", l.id)).map((l) => ({ source: "ml-logins" as const, id: l.id, ts: Date.parse(l.timestamp) })),
+    ...seen.genericEntities.filter((e) => isStop(e.kind, e.id)).map((e) => ({ source: "ml-generic" as const, id: e.id, ts: e.timestamp })),
+  ];
+}
 
 // ── Timezone offset-band asset (lazy, runtime-fetched) ──
 /** Runtime path of the vendored UTC-offset-band FeatureCollection. Served from
@@ -156,9 +197,6 @@ export interface GlobeSourceData {
   fraudTransactions: Transaction[];
   /** The ml-generic FeatureCollection (manifest-declared kinds), already built. */
   genericData?: GeoJSON.FeatureCollection;
-  /** Carried in the snapshot but not read: these two switches act on the data, not on layer visibility. */
-  showAuths: boolean;
-  showLogins: boolean;
   showPlaces: boolean;
   /** Timezone overlay show flag - survives the swap so the rebuild re-applies it. */
   showTimezone: boolean;
@@ -172,6 +210,8 @@ export interface GlobeSourceData {
   /** Name of the band holding the selected record (null = no highlight). Read
    *  live from useTimezoneOverlay's ref by runSetup just before the rebuild. */
   tzHighlight?: string | null;
+  /** The records that keep their colours; null or absent while nothing is open. Read live by runSetup. */
+  lit?: ReadonlySet<string> | null;
 }
 
 /**
@@ -181,12 +221,13 @@ export interface GlobeSourceData {
  * swapped basemap lands in exactly the pre-swap data + visibility state.
  */
 export function repopulateGlobeSources(map: maplibregl.Map, d: GlobeSourceData): void {
-  (map.getSource("ml-auths") as maplibregl.GeoJSONSource | undefined)?.setData(txFC(d.transactions));
-  (map.getSource("ml-logins") as maplibregl.GeoJSONSource | undefined)?.setData(loginFC(d.logins));
-  (map.getSource("ml-places") as maplibregl.GeoJSONSource | undefined)?.setData(placeFC(d.places));
-  (map.getSource("ml-fraud") as maplibregl.GeoJSONSource | undefined)?.setData(txFC(d.fraudTransactions));
+  (map.getSource("ml-auths") as maplibregl.GeoJSONSource | undefined)?.setData(txFC(d.transactions, d.lit));
+  (map.getSource("ml-logins") as maplibregl.GeoJSONSource | undefined)?.setData(loginFC(d.logins, d.lit));
+  (map.getSource("ml-places") as maplibregl.GeoJSONSource | undefined)?.setData(placeFC(d.places, d.lit));
+  (map.getSource("ml-fraud") as maplibregl.GeoJSONSource | undefined)?.setData(txFC(d.fraudTransactions, d.lit));
   if (d.genericData) {
     (map.getSource("ml-generic") as maplibregl.GeoJSONSource | undefined)?.setData(d.genericData);
+    (map.getSource("ml-alarm") as maplibregl.GeoJSONSource | undefined)?.setData(alarmPlaces(d.genericData));
   }
   // Timezone overlay re-hydration: the offset bands (from the cached fetch), and
   // the night/terminator geometry recomputed from the live playhead - the swap
@@ -203,41 +244,32 @@ export function repopulateGlobeSources(map: maplibregl.Map, d: GlobeSourceData):
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", show ? "visible" : "none");
     }
   };
-  set(["ml-places-halo", "ml-places-dot"], d.showPlaces);
+  set(["ml-places-halo", "ml-places-dot", "ml-places-unlit"], d.showPlaces);
   // Timezone overlays gate on showTimezone (same gate as the overlay hook).
   set([...TZ_LAYER_IDS], d.showTimezone);
   applyTzHighlight(map, d.tzHighlight ?? null);
 }
 
 interface SetupLayersDeps {
-  markerHandlersRef: React.MutableRefObject<{
-    transactions: Transaction[];
-    logins: LoginEvent[];
-    places: Place[];
-    onTransactionClick?: (t: Transaction) => void;
-    onLoginClick?: (l: LoginEvent) => void;
-    onPlaceClick?: (p: Place) => void;
-    genericEntities?: Entity[];
-    navigate: ReturnType<typeof useNavigation.getState>["navigate"];
-  } | null>;
-  pathsRef: React.MutableRefObject<Path[]>;
+  /** The lines as they are drawn now (lib/paths linesOf), read each frame. */
+  linesRef: React.MutableRefObject<GlobeLines>;
 }
 
 /**
  * Run the globe's `map.on("load")` body: sky, sources, layers,
- * custom layers, and the marker click + cursor binds. The style carries the projection.
+ * custom layers, and the pointer binds over the dots. The style carries the projection.
  *
  * RETURNS a teardown fn that removes every map-level listener this call
  * registered. It MUST be invoked before re-running setupLayers on a destructive
- * theme swap. Why: the marker binds use
+ * theme swap. Why: the binds use
  * `map.on(type, layerId, fn)`, which - verified against the installed
  * maplibre-gl@5.24 source - registers a DELEGATED
  * listener as a MAP-LEVEL (Evented base) handler stored in
  * `map._delegatedListeners` on the Map object, NOT on the style.
  * `setStyle({diff:false})` -> `_updateStyle` rebuilds only `map.style`; it never
- * clears `_delegatedListeners`, so both the layer-scoped click binds AND the
- * mouseenter/mouseleave cursor binds SURVIVE the swap and stack a duplicate set
- * on every flip (after N flips a marker click fires N+1 times). The
+ * clears `_delegatedListeners`, so the layer-scoped mouseenter/mouseleave
+ * cursor binds SURVIVE the swap and stack a duplicate set on every flip (a
+ * click bind would fire N+1 times after N flips). The
  * sources/layers/custom-layers are correctly wiped by setStyle, so teardown
  * removes ONLY the leaking listeners. `map.on(...)` returns a `{ unsubscribe }`
  * subscription in maplibre 5; we collect them and unsubscribe on teardown.
@@ -253,7 +285,7 @@ export function hideBusinessPois(map: Pick<maplibregl.Map, "getStyle" | "setLayo
 
 export function setupLayers(
   map: maplibregl.Map,
-  { markerHandlersRef, pathsRef }: SetupLayersDeps,
+  { linesRef }: SetupLayersDeps,
   /** Initial resolved palette - drives first-paint colors so there is no
    *  flash-to-hardcoded-color before the theme effect fires. */
   initialPalette: ThemePalette,
@@ -282,14 +314,7 @@ export function setupLayers(
       "sky-horizon-blend": 0.6,
       "horizon-fog-blend": 0.7,
       "fog-ground-blend": 0.9,
-      "atmosphere-blend": [
-        "interpolate",
-        ["linear"],
-        ["zoom"],
-        0, 1,
-        5, 0.55,
-        12, 0,
-      ],
+      "atmosphere-blend": 0,
     });
   } catch {
     // Older MapLibre minor may not support setSky - gracefully degrade.
@@ -402,18 +427,22 @@ export function setupLayers(
   // clips at the limb. Playhead-true: the hull is a pure function of the walked
   // nodes, so it grows as the playhead crosses each fraud charge and retracts on
   // rewind with no animation state. Drape-flat (elevation 0) keeps it honest -
-  // it asserts only the region the path has claimed, no invented altitude (the
-  // ratified drape-over-loft encoding, INSIGHT-2026-06-03). Added BEFORE the
+  // it asserts only the region the path has claimed, no invented altitude. Added BEFORE the
   // markers so the faint territory tint reads as ground context UNDER the entity
-  // dots and the arc (maplibre draw order = add order). Reads pathsRef each frame
-  // (only enabled-kind Paths - fraud by default) + the live playhead.
+  // dots and the arc (maplibre draw order = add order). Reads linesRef each frame
+  // (only enabled-kind Paths - fraud by default) + the live playhead. A grey line claims no ground: the
+  // tint is a colour, and it would stand beside the open set as if it were part of it.
   map.addLayer(
     createTerritoryLayer(
-      () => pathsRef.current,
+      () => linesRef.current.coloured,
       () => usePlayhead.getState().playhead,
-      () => usePlayhead.getState(),
     ),
   );
+
+  // How much of a line is drawn at the playhead, the same for a coloured one and a grey one.
+  const drawn = (path: Path): number => cascadeDrawFrac(usePlayhead.getState().playhead, path.nodes);
+  // The lines outside the open Matches or the picked path, under every dot.
+  map.addLayer(createArcLayer(() => linesRef.current.grey, drawn, initialPalette.neutral.unlit));
 
   map.addSource("ml-places", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
   map.addSource("ml-auths", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
@@ -421,6 +450,26 @@ export function setupLayers(
   // Manifest-declared kinds (sign-ins / key events / usage ...): one source, colour per
   // feature from the node palette, so a new kind needs no new layer.
   map.addSource("ml-generic", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
+  // One point for each red place, for its halo and its ring. The ring's progress is a feature state, which
+  // needs the point's id.
+  map.addSource("ml-alarm", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
+
+  // The records outside the open Matches or the picked path: one small opaque grey dot for each, under every
+  // other dot, so a grey one never lies over a lit one. Opaque, because many weak dots add up to a bright one.
+  // The grey is one value for each theme, whatever the scheme, so a repaint leaves these layers alone.
+  for (const kind of ["places", "auths", "logins", "generic"]) {
+    map.addLayer({
+      id: `ml-${kind}-unlit`,
+      type: "circle",
+      source: `ml-${kind}`,
+      filter: isGrey,
+      paint: {
+        "circle-radius": ["*", ML_DOT_RADIUS, sel],
+        "circle-color": initialPalette.neutral.unlit,
+        "circle-opacity": unlessFanned(1),
+      },
+    });
+  }
 
   map.addLayer({
     id: "ml-places-halo",
@@ -429,21 +478,18 @@ export function setupLayers(
     paint: {
       "circle-radius": ML_HALO_RADIUS,
       "circle-color": mlColors(initialPalette).place,
-      "circle-opacity": ML_HALO_OPACITY,
+      "circle-opacity": haloOpacity,
     },
   });
   map.addLayer({
     id: "ml-places-dot",
     type: "circle",
     source: "ml-places",
+    filter: isLit,
     paint: {
-      "circle-radius": [
-        "*",
-        ML_DOT_RADIUS,
-        ["coalesce", ["feature-state", "sel"], 1],
-      ],
+      "circle-radius": ["*", ML_DOT_RADIUS, sel],
       "circle-color": mlColors(initialPalette).place,
-      "circle-opacity": 1,
+      "circle-opacity": unlessFanned(1),
     },
   });
   map.addLayer({
@@ -453,31 +499,23 @@ export function setupLayers(
     paint: {
       "circle-radius": ML_HALO_RADIUS,
       "circle-color": mlAuthColorExpr(initialPalette),
-      "circle-opacity": ML_HALO_OPACITY,
+      "circle-opacity": haloOpacity,
     },
   });
   map.addLayer({
     id: "ml-auths-dot",
     type: "circle",
     source: "ml-auths",
+    filter: isLit,
     paint: {
-      // Radius scales by the `land` pin-drop state (2b.3) AND the `sel`
-      // click-ack state (2b.5); both coalesce to 1 when unset.
-      "circle-radius": [
-        "*",
-        ML_DOT_RADIUS,
-        authDotLand(),
-        ["coalesce", ["feature-state", "sel"], 1],
-      ],
+      "circle-radius": ["*", ML_DOT_RADIUS, land, sel],
       "circle-color": mlAuthColorExpr(initialPalette),
-      "circle-opacity": 1,
+      "circle-opacity": unlessFanned(1),
       // The ring on every dot (C2 third part): neutral text, alarm for fraud; repaint.ts keeps its
-      // colour on a theme or colour mode switch. The ring comes with the dot: the radius's own land
-      // term (same default) gates it, so at land 0 (a fraud dot at or before its event time) there is
-      // no ring, and otherwise it is ML_AUTH_RING_WIDTH, not scaled by land or sel.
-      "circle-stroke-width": ["case", [">", authDotLand(), 0], ML_AUTH_RING_WIDTH, 0],
+      // colour on a theme or colour mode switch. Its width is not scaled by land or sel.
+      "circle-stroke-width": ML_AUTH_RING_WIDTH,
       "circle-stroke-color": mlAuthRingColorExpr(initialPalette),
-      "circle-stroke-opacity": 1,
+      "circle-stroke-opacity": unlessFanned(1),
     },
   });
   map.addLayer({
@@ -487,21 +525,18 @@ export function setupLayers(
     paint: {
       "circle-radius": ML_HALO_RADIUS,
       "circle-color": mlColors(initialPalette).login,
-      "circle-opacity": ML_HALO_OPACITY,
+      "circle-opacity": haloOpacity,
     },
   });
   map.addLayer({
     id: "ml-logins-dot",
     type: "circle",
     source: "ml-logins",
+    filter: isLit,
     paint: {
-      "circle-radius": [
-        "*",
-        ML_DOT_RADIUS,
-        ["coalesce", ["feature-state", "sel"], 1],
-      ],
+      "circle-radius": ["*", ML_DOT_RADIUS, land, sel],
       "circle-color": mlColors(initialPalette).login,
-      "circle-opacity": 1,
+      "circle-opacity": unlessFanned(1),
     },
   });
 
@@ -513,24 +548,32 @@ export function setupLayers(
     ML_DOT_RADIUS,
     ["*", ML_MAGNITUDE_MAX_RADIUS, ["coalesce", ["get", "scale"], 0]],
   ];
+  // At a red place no record draws its own disc or dot. It stays in the halo layer, unseen and 12 px round,
+  // so that a hover and a press find it over the red dot and no further out. A grey dot has the plain size
+  // whatever its amount, and its halo the plain target.
   map.addLayer({
     id: "ml-generic-halo",
     type: "circle",
     source: "ml-generic",
     paint: {
-      "circle-radius": ["+", ML_HALO_RADIUS - ML_DOT_RADIUS, genericDotRadius],
+      "circle-radius": ["case", isGrey, ML_HALO_RADIUS, ["has", "alarm"], 12, ["+", ML_HALO_RADIUS - ML_DOT_RADIUS, genericDotRadius]],
       "circle-color": ["get", "color"],
-      "circle-opacity": ML_HALO_OPACITY,
+      "circle-opacity": unlessFanned(["case", ["any", ["has", "alarm"], isGrey], 0, ML_HALO_OPACITY]),
     },
   });
   map.addLayer({
     id: "ml-generic-dot",
     type: "circle",
     source: "ml-generic",
+    // A filter and not an opacity: the tooltip asks every circle layer of the source, so an unseen dot of a
+    // sized kind would still answer a hover as far out as its full size.
+    filter: ["all", ["!", ["has", "alarm"]], isLit],
     paint: {
-      "circle-radius": ["*", genericDotRadius, ["coalesce", ["feature-state", "sel"], 1]],
+      // The size of a disc says its record's amount, so a landing adds the pixels it adds to a plain dot
+      // and does not scale the disc.
+      "circle-radius": ["*", ["+", genericDotRadius, ["*", ML_DOT_RADIUS, ["-", land, 1]]], sel],
       "circle-color": ["get", "color"],
-      "circle-opacity": 1,
+      "circle-opacity": unlessFanned(1),
     },
   });
 
@@ -595,18 +638,9 @@ export function setupLayers(
     },
   });
 
-  // Click → navigate, bound to the halo (larger hit target, mirrors the
-  // prior deck pickable halo). Handlers read markerHandlersRef so a
-  // once-bound listener always resolves against current props/callbacks.
-  const bindMarker = (
-    layerId: string,
-    onPick: (id: string) => void,
-  ): void => {
+  // The pointer over a dot, bound to the halo (the larger target). The press is lib/globe/globe-press.
+  for (const layerId of ["ml-auths-halo", "ml-logins-halo", "ml-places-halo"]) {
     subscriptions.push(
-      map.on("click", layerId, (e) => {
-        const id = e.features?.[0]?.properties?.id as string | undefined;
-        if (id) onPick(id);
-      }),
       map.on("mouseenter", layerId, () => {
         map.getCanvas().style.cursor = "pointer";
       }),
@@ -614,43 +648,49 @@ export function setupLayers(
         map.getCanvas().style.cursor = "";
       }),
     );
-  };
-  bindMarker("ml-auths-halo", (id) => {
-    const h = markerHandlersRef.current;
-    if (!h) return;
-    const t = h.transactions.find((x) => x.id === id);
-    if (!t) return;
-    if (h.onTransactionClick) h.onTransactionClick(t);
-    else h.navigate({ kind: t.is_fraud ? "fraud" : "auth", tx: t });
-  });
-  bindMarker("ml-logins-halo", (id) => {
-    const h = markerHandlersRef.current;
-    if (!h) return;
-    const l = h.logins.find((x) => x.id === id);
-    if (!l) return;
-    if (h.onLoginClick) h.onLoginClick(l);
-    else h.navigate({ kind: "login", login: l });
-  });
-  bindMarker("ml-places-halo", (id) => {
-    const h = markerHandlersRef.current;
-    if (!h) return;
-    const p = h.places.find((x) => x.id === id);
-    if (!p) return;
-    if (h.onPlaceClick) h.onPlaceClick(p);
-    else h.navigate({ kind: "place", place: p });
-  });
+  }
 
-  // Lifted-3D welded arc (Phase 2c): a maplibre custom layer that shares the
-  // globe camera, fed Paths from pathsRef. Draw fraction is computed per-Path
-  // each frame via cascadeDrawFrac against the current playhead. Added last so it
-  // composites over the markers. This is the LAST renderer on the globe -
+  // The data's paths (Phase 2c): a maplibre custom layer that shares the
+  // globe camera, fed Paths from linesRef. Draw fraction is computed per-Path
+  // each frame via cascadeDrawFrac against the current playhead. Added after the
+  // markers so it composites over them. This is the LAST renderer on the globe -
   // deck.gl is fully gone.
-  map.addLayer(
-    createArcLayer(
-      () => pathsRef.current,
-      (path) => cascadeDrawFrac(usePlayhead.getState().playhead, path.nodes),
-    ),
-  );
+  map.addLayer(createArcLayer(() => linesRef.current.coloured, drawn));
+
+  // A red place: one small dot with one soft halo, and a ring that opens once as the place turns red while
+  // the case plays (useAlarmRing). Without a progress, or at its end, the ring is not seen. Added after the
+  // paths, since a path often ends on one.
+  map.addLayer({
+    id: "ml-alarm-ring",
+    type: "circle",
+    source: "ml-alarm",
+    paint: {
+      "circle-radius": ["+", 6, ["*", 11, ["coalesce", ["feature-state", "ring"], 0]]],
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": initialPalette.alarm,
+      "circle-stroke-width": 1,
+      "circle-stroke-opacity": ["*", 0.55, ["-", 1, ["coalesce", ["feature-state", "ring"], 1]]],
+    },
+  });
+  map.addLayer({
+    id: "ml-alarm-halo",
+    type: "circle",
+    source: "ml-alarm",
+    paint: { "circle-radius": 9, "circle-color": initialPalette.alarm, "circle-opacity": 0.3 },
+  });
+  // The dot is drawn from the records themselves, which lie exactly on one another, so that the selected
+  // one's `sel` state enlarges it as it does a plain dot.
+  map.addLayer({
+    id: "ml-alarm-dot",
+    type: "circle",
+    source: "ml-generic",
+    filter: ["all", ["has", "alarm"], isLit],
+    paint: {
+      "circle-radius": ["*", 4.5, land, sel],
+      "circle-color": initialPalette.alarm,
+      "circle-opacity": unlessFanned(1),
+    },
+  });
 
   // Teardown contract: unsubscribe every delegated map-level
   // listener registered above. setStyle({diff:false}) wipes sources/layers/

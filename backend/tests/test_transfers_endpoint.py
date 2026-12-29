@@ -1,11 +1,4 @@
-"""Tests for /api/transfers focal-override (TDD - RED first).
-
-Per-request scoping precedence mirrors /api/logins and /api/account_events:
-  explicit ?account_id= wins;
-  else ?case= resolves via cases registry;
-  else manifest focal account_id;
-  else all rows (unscoped).
-"""
+"""/api/transfers: the rows of the story's account, or every row where the story names none."""
 
 from __future__ import annotations
 
@@ -88,24 +81,20 @@ def tr_db(tmp_path, monkeypatch):
     return db
 
 
-def test_transfers_scoped_by_explicit_account_id(tr_db) -> None:
-    """?account_id=X returns only X's transfers; manifest focal is irrelevant."""
-    client = TestClient(main.app)
-    rows = client.get(f"/api/transfers?account_id={_PRIYA_ACCT}").json()
-    assert all(r["account_id"] == _PRIYA_ACCT for r in rows), "leak: foreign account_id returned"
-    assert len(rows) == 1
+def test_transfers_hold_the_storys_account_alone(tr_db, monkeypatch) -> None:
+    """The active manifest's focal account decides, and a value in the address does not."""
 
+    class _Focal:
+        focal = {"account_id": _PRIYA_ACCT}
 
-def test_transfers_missing_account_id_returns_empty(tr_db) -> None:
-    """?account_id=nonexistent returns [] (not 404, not all rows)."""
+    monkeypatch.setattr(main.sr, "get_active", lambda: _Focal())
     client = TestClient(main.app)
-    rows = client.get("/api/transfers?account_id=nonexistent").json()
-    assert rows == []
+    for url in ("/api/transfers", f"/api/transfers?account_id={_OTHER_ACCT}"):
+        assert [r["account_id"] for r in client.get(url).json()] == [_PRIYA_ACCT]
 
 
 def test_transfers_unscoped_returns_all_rows(tr_db, monkeypatch) -> None:
-    """Omitting ?account_id and ?case and when manifest focal has no account_id
-    returns all rows -- the population read must not break."""
+    """A manifest whose focal has no account_id returns all rows."""
 
     class _NoFocalManifest:
         focal: dict = {}
@@ -115,28 +104,6 @@ def test_transfers_unscoped_returns_all_rows(tr_db, monkeypatch) -> None:
     client = TestClient(main.app)
     rows = client.get("/api/transfers").json()
     assert len(rows) == 2, f"expected 2 rows (both accounts), got {len(rows)}"
-
-
-def test_transfers_case_param_scopes_to_focal(tr_db, monkeypatch) -> None:
-    """?case=priya resolves via cases registry to gen-acct-priya and scopes rows."""
-    import cases as cases_module
-
-    monkeypatch.setattr(cases_module, "focal_for", lambda cid: {"account_id": _PRIYA_ACCT})
-    client = TestClient(main.app)
-    rows = client.get("/api/transfers?case=priya").json()
-    assert all(r["account_id"] == _PRIYA_ACCT for r in rows)
-    assert len(rows) == 1
-
-
-def test_transfers_explicit_account_id_wins_over_case(tr_db, monkeypatch) -> None:
-    """Explicit ?account_id= beats ?case= (same precedence as /api/logins)."""
-    import cases as cases_module
-
-    monkeypatch.setattr(cases_module, "focal_for", lambda cid: {"account_id": "should-not-be-used"})
-    client = TestClient(main.app)
-    rows = client.get(f"/api/transfers?account_id={_OTHER_ACCT}&case=priya").json()
-    assert all(r["account_id"] == _OTHER_ACCT for r in rows)
-    assert len(rows) == 1
 
 
 def test_transfers_chronological(tr_db) -> None:

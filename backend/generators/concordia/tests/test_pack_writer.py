@@ -1,7 +1,6 @@
 # backend/generators/concordia/tests/test_pack_writer.py
-import json
-
 import db  # backend flat module
+from arcs import detect_arcs
 from generators.concordia import identity
 from generators.concordia.pack_writer import write_pack
 
@@ -75,12 +74,11 @@ def test_write_pack_is_rerunnable_over_existing_pack(tmp_path):
         assert conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 2
         assert conn.execute("SELECT COUNT(*) FROM login_events").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM arcs WHERE is_hero=1").fetchone()[0] == 1
     finally:
         conn.close()
 
 
-def test_write_pack_inserts_rows_identity_and_hero_arc(tmp_path):
+def test_write_pack_inserts_rows_and_identity(tmp_path):
     pack_db = tmp_path / "pack.db"
     txs, logins = _houston_then_lagos()
     write_pack(pack_db, txs, logins, IDENT)
@@ -95,10 +93,7 @@ def test_write_pack_inserts_rows_identity_and_hero_arc(tmp_path):
             ).fetchone()[0]
             == 1
         )
-        arc = conn.execute("SELECT id, is_hero, points_json FROM arcs WHERE is_hero=1").fetchone()
-        assert arc is not None
-        assert arc["id"] == "gen-tx-0003->gen-tx-0004"
-        pts = json.loads(arc["points_json"])
-        assert isinstance(pts, list) and len(pts) >= 2 and len(pts[0]) == 2  # [lng,lat] pairs
+        rows = [dict(r) for r in conn.execute("SELECT * FROM transactions")]
+        assert [a["id"] for a in detect_arcs(rows)] == ["gen-tx-0003->gen-tx-0004"]
     finally:
         conn.close()

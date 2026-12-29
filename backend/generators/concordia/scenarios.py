@@ -50,7 +50,7 @@ _PRIYA_NODES: list[dict] = [
         "coords": {"lat": "merchant_lat", "lng": "merchant_lng"},
         "timestamp": "timestamp",
         "primary": "${merchant_name}",
-        "secondary": "${mcc} · ${category}",
+        "secondary": "${mcc}, ${category}",
         "pivotable": ["mcc", "category", "merchant_name", "pos_entry_mode"],
     },
     {
@@ -99,8 +99,8 @@ _PRIYA_NODES: list[dict] = [
         "file": "data/priya-ato/decision.json",
         "coords": {"lat": "lat", "lng": "lng"},
         "timestamp": "decided_at",
-        "primary": "${outcome} · ${target_label}",
-        "secondary": "${decided_by} · ${status}",
+        "primary": "${outcome}, ${target_label}",
+        "secondary": "${decided_by}, ${status}",
         "pivotable": ["account_id"],
         "decision": {
             "status": "status",
@@ -126,9 +126,7 @@ _PRIYA_ANNOTATIONS: list[dict] = [
             "Post-incident interview: customer reports an SMS referencing her real "
             "$47 Tamsinmere to Jamie K. (sent Fri 21:14) with a link to a near-perfect "
             "fake banking page; credentials and the OTP seed were harvested. "
-            "Roughly 48 hours of silence follow before the takeover login - "
-            "mid-band dwell (half of phished accounts are accessed within 12h, "
-            "91% within a week; Agari 2021)."
+            "Roughly 48 hours of silence follow before the takeover login."
         ),
     },
 ]
@@ -137,7 +135,7 @@ _PRIYA_ANNOTATIONS: list[dict] = [
 SCENARIOS: dict[str, ScenarioConfig] = {
     "card-fraud": ScenarioConfig(
         id="card-fraud-concordia",
-        label="Card · Concordia-generated",
+        label="Card, Concordia-generated",
         home={"lat": 20.0, "lng": -40.0, "zoom": 2},
         premise=prompts.PREMISE,
         victim_goal=prompts.VICTIM_GOAL,
@@ -151,9 +149,8 @@ SCENARIOS: dict[str, ScenarioConfig] = {
                 "verdict": "IMPOSSIBLE TRAVEL",
                 "decision": "DECLINE",
                 "sop": {
-                    "what": "One card used in person in two places too far apart "
-                    "to travel between in time.",
-                    "why": "",
+                    "what": "The card was used in person in two places too far apart "
+                    "to travel between in that time.",
                 },
             }
         ],
@@ -169,7 +166,7 @@ SCENARIOS: dict[str, ScenarioConfig] = {
     ),
     "priya-ato": ScenarioConfig(
         id="priya-ato",
-        label="Account · Houston ATO",
+        label="Account, Houston ATO",
         home={"lat": 31.0, "lng": -95.0, "zoom": 4},
         # Authored scenario: the sim is never run for priya-ato (cli.py branches to
         # sim/scripted.py), so it carries no agent prompts. The placeholders make a
@@ -187,9 +184,8 @@ SCENARIOS: dict[str, ScenarioConfig] = {
                 "verdict": "ACCOUNT TAKEOVER",
                 "decision": "STEP-UP",
                 "sop": {
-                    "what": "A successful authentication from a device never seen on "
-                    "the account.",
-                    "why": "",
+                    "what": "Someone logged in from a device that was new to this account. "
+                    "A thief can do that with a stolen password and a stolen 2FA code.",
                 },
             },
             {
@@ -199,14 +195,8 @@ SCENARIOS: dict[str, ScenarioConfig] = {
                 "verdict": "COMPROMISE VELOCITY",
                 "decision": "STEP-UP",
                 "sop": {
-                    "what": "A rapid burst of account-profile changes (email, "
-                    "phone, password, payee) in one session.",
-                    "why": "Two rapid changes is elevated; three or more is high.",
-                    "brief": "Several account-recovery changes within minutes, "
-                    "one session. The velocity is the signal, not any single "
-                    "edit. Confirm with the customer out-of-band before honoring "
-                    "a new email or phone, and hold payee additions made in the "
-                    "same burst.",
+                    "what": "Account details were changed more than once in a short time. "
+                    "After a takeover, contact details are often changed first.",
                 },
             },
         ],

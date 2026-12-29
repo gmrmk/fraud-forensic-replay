@@ -67,7 +67,7 @@ const row = (over: Partial<Transaction> = {}): Transaction => ({
 
 it("the word DECLINED reaches 4.5 to 1 on the badge's own fill", () => {
   const { getByText } = render(<TxnRow tx={row()} />);
-  const badge = getByText("DECLINED");
+  const badge = getByText("Declined");
   const r = ratio(colourOf(badge, "text-"), colourOf(badge, "bg-"));
   expect(r).toBeGreaterThanOrEqual(FLOOR);
 });

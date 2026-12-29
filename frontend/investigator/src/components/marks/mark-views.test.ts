@@ -5,7 +5,7 @@
  * notes, so the one function sees the marks as the app would.
  */
 import { describe, it, expect } from "vitest";
-import { kindLabelOf, markViews, type MarkView } from "./mark-views";
+import { kindLabelOf, markViews, withoutCircled, type MarkView } from "./mark-views";
 import { factsIndex, type YourMark } from "../../lib/marks/select";
 import { canonicalKind, type Disposition, type RecordRef } from "../../lib/marks/types";
 import type { DrawInputs } from "../../lib/marks/draw";
@@ -220,5 +220,24 @@ describe("kindLabelOf", () => {
   it("feeds the mark's name: a schema node prints its label, no node prints the canonical kind (B12)", () => {
     expect(markName(kindLabelOf("stop", nodes), "Corner Store")).toBe("Open your mark: Stop: Corner Store");
     expect(markName(kindLabelOf("fraud", []), "Corner Store")).toBe("Open your mark: auth: Corner Store");
+  });
+});
+
+describe("withoutCircled: a stop of a path has the circle as its one mark", () => {
+  const view = (key: string): MarkView => ({ ...only([markOf({ id: key, time: PAST, pinned: true })]) });
+  const set = (...keys: string[]): Set<string> => new Set(keys);
+
+  it("takes the mark off the surface where a circle stands and keeps it on the other", () => {
+    const got = withoutCircled([view("a"), view("b")], { globe: set("stop:a"), timeline: set() });
+    expect(got.map((v) => [v.key, v.globe, v.timeline])).toEqual([
+      ["stop:a", "none", "lit"],
+      ["stop:b", "lit", "lit"],
+    ]);
+  });
+
+  it("drops a record that has a circle on both, and leaves the views it was given as they were", () => {
+    const views = [view("a"), view("b")];
+    expect(withoutCircled(views, { globe: set("stop:a"), timeline: set("stop:a") }).map((v) => v.key)).toEqual(["stop:b"]);
+    expect(views.map((v) => v.globe)).toEqual(["lit", "lit"]);
   });
 });

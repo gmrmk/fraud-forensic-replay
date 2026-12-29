@@ -244,7 +244,7 @@ export function buildTracks(input: TrackInput): TrackSet | null {
   if (barNode) {
     for (const ent of entities) {
       // No timestamp guard: the lane's bars (magnitudeBars) keep an instant of 0, so the rows keep it too.
-      if (ent.kind !== barNode.kind) continue;
+      if (ent.kind !== barNode.kind || ent.refused) continue;
       const value = magnitudeOf(ent, barNode);
       if (value === null) continue;
       const row = rowFor(ent);
@@ -316,7 +316,7 @@ export function buildTracks(input: TrackInput): TrackSet | null {
     scale,
     step: barStep(instants),
     barPalette: barNode?.palette ?? "",
-    barName: barNode ? [barNode.label || barNode.kind, barNode.magnitudeLabel].filter(Boolean).join(" · ") : "",
+    barName: barNode ? [barNode.label || barNode.kind, barNode.magnitudeLabel].filter(Boolean).join(", ") : "",
     barUnit: barNode?.magnitudeUnit ?? "",
     memberLabel,
   };

@@ -1,11 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
 
 /** Surface treatment - maps 1:1 to the index.css material classes. */
-type Material = "instrument" | "glass" | "scrim";
+type Material = "instrument" | "glass";
 /** Shadow depth tier. "ambient" emits no class (the material's base shadow). */
 type Elevation = "ambient" | "raised" | "focal";
 /** Corner size. OPTIONAL: when omitted, the material's own border-radius
- *  default applies (instrument/glass = lg/24px, scrim = md/14px) and we emit
+ *  default applies (instrument and glass = lg, 24px) and we emit
  *  NO border-radius so we never silently shrink a surface. */
 type Radius = "sm" | "md" | "lg";
 
@@ -16,12 +16,6 @@ export interface PanelProps {
   /** Entity hex/rgb -> inline --panel-accent var the element can read. The
    *  ONLY channel for entity color; the primitive never branches on kind. */
   accent?: string;
-  /** Accent border on an edge, reading --panel-accent - a per-entity/decision
-   *  accent edge without a hand-rolled inline border. */
-  accentBorder?: "top" | "left" | "all";
-  /** Tinted accent fill: bg + border via color-mix from --panel-accent (an
-   *  accent-tinted box, e.g. a decision outcome box). Overrides the material bg. */
-  accentFill?: boolean;
   as?: "div" | "section" | "aside";
   role?: string;
   "aria-label"?: string;
@@ -53,28 +47,16 @@ const RADIUS_VAR: Record<Radius, string> = {
   lg: "var(--radius-lg)",
 };
 
-/** Which materials carry the noise overlay (only instrument has a .grain
- *  contract in index.css; glass is flat matte, scrim has none). */
-const HAS_GRAIN: Record<Material, boolean> = {
-  instrument: true,
-  glass: false,
-  scrim: false,
-};
-
 /**
- * Panel - the one surface wrapper for the investigator app. Replaces the
- * ~12 hand-rolled "border border-panel-border bg-panel-bg" divs with the lit
- * instrument/glass/scrim material system. It encodes ONLY material + geometry
- * + a11y; entity color arrives solely via `accent` (-> --panel-accent). The
- * Instrument-B reskin then recolors every surface from one place.
+ * Panel - the one surface wrapper for the investigator app. It encodes ONLY
+ * material + geometry + a11y; entity color arrives solely via `accent`
+ * (-> --panel-accent).
  */
 export function Panel({
   material = "instrument",
   elevation = "ambient",
   radius,
   accent,
-  accentBorder,
-  accentFill,
   as: Tag = "div",
   role,
   "aria-label": ariaLabel,
@@ -88,22 +70,10 @@ export function Panel({
   if (radius) style.borderRadius = RADIUS_VAR[radius];
   if (accent) (style as Record<string, string>)["--panel-accent"] = accent;
 
-  // accentFill / accentBorder emit classes whose recipes (color-mix tint + the
-  // var(--panel-accent) borders) live in index.css beside the material classes -
-  // the primitive only toggles the class; the visual recipe stays in CSS.
-  const classes = [
-    material,
-    ELEVATION_CLASS[elevation],
-    accentFill ? "accent-fill" : "",
-    accentBorder ? `accent-border-${accentBorder}` : "",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const classes = [material, ELEVATION_CLASS[elevation], className].filter(Boolean).join(" ");
 
   return (
     <Tag className={classes} style={style} role={role} aria-label={ariaLabel} tabIndex={tabIndex} data-testid={testId} data-eyes={eyesId}>
-      {HAS_GRAIN[material] && <span className="grain" aria-hidden="true" />}
       {children}
     </Tag>
   );

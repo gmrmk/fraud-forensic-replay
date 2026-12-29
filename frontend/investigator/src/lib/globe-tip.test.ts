@@ -90,7 +90,7 @@ describe("globeTip: several marks", () => {
 
   it("counts the marks, then each kind, in the order the kinds first appear", () => {
     const shown = globeTip(pick("s1", "u1", "s2", "s3", "u2"), "12h", accentFor);
-    expect(shown?.lines).toEqual(["5 marks at this place", "Console sign-in 3", "Token usage 2 · 12.25 USD in all"]);
+    expect(shown?.lines).toEqual(["5 marks at this place", "Console sign-in 3", "Token usage 2, 12.25 USD in all"]);
   });
 
   it("gives a sum only for a kind that has an amount", () => {
@@ -102,13 +102,22 @@ describe("globeTip: several marks", () => {
     const zero = buildGlobeTipIndex([entity("z1", "usage", { usd: 0 }), entity("z2", "usage", { usd: 0 })], NODES);
     expect(globeTip([zero.get("z1")!, zero.get("z2")!], "12h", accentFor)?.lines).toEqual([
       "2 marks at this place",
-      "Token usage 2 · 0 USD in all",
+      "Token usage 2, 0 USD in all",
     ]);
+  });
+
+  it("adds nothing for a refused record, and a group of refused records still has a sum", () => {
+    const some = buildGlobeTipIndex(
+      [entity("r1", "usage", { usd: 4 }), { ...entity("r2", "usage", { usd: 9 }), refused: true }],
+      NODES,
+    );
+    expect(globeTip([some.get("r1")!, some.get("r2")!], "12h", accentFor)?.lines[1]).toBe("Token usage 2, 4 USD in all");
+    expect(globeTip([some.get("r2")!, some.get("r2")!], "12h", accentFor)?.lines[1]).toBe("Token usage 2, 0 USD in all");
   });
 
   it("adds only the records of a kind that hold a number", () => {
     const mixed = buildGlobeTipIndex([entity("m1", "usage", { usd: 4 }), entity("m2", "usage", {})], NODES);
-    expect(globeTip([mixed.get("m1")!, mixed.get("m2")!], "12h", accentFor)?.lines[1]).toBe("Token usage 2 · 4 USD in all");
+    expect(globeTip([mixed.get("m1")!, mixed.get("m2")!], "12h", accentFor)?.lines[1]).toBe("Token usage 2, 4 USD in all");
   });
 
   it("takes the colour of the kind when all the marks are one kind, and none when they are several", () => {

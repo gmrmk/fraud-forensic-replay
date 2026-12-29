@@ -23,12 +23,13 @@ import rowsSmallSource from "../components/timeline/rows/RowsSmall.tsx?raw";
 import laneLinesSource from "../components/timeline/LaneLines.tsx?raw";
 import kindLinesSource from "../components/timeline/KindLines.tsx?raw";
 import shellSource from "../components/timeline/TimelineShell.tsx?raw";
-import caseStripSource from "../components/timeline/CaseStrip.tsx?raw";
+import dayChartSource from "../components/timeline/DayChart.tsx?raw";
 import magnitudeSource from "../components/timeline/MagnitudeLane.tsx?raw";
 import barFoldSource from "../components/timeline/head/BarFold.tsx?raw";
 import { codeOf, holdsToken } from "./code-text";
 import { OPEN_BAR_SHARE } from "./bar-metrics";
 import { SMALL_LABEL_GAP_PX } from "./bar-metrics-small";
+import { isRefused } from "./declined";
 import {
   BAR_SIZES,
   LABEL_GAP_PX,
@@ -37,7 +38,6 @@ import {
   SHARE,
   WAITING_LEGS,
   barHeights,
-  bucketsOf,
   declaredLanes,
   expectedBar,
   expectedLanes,
@@ -105,7 +105,7 @@ const goodFacts = (): LaneFacts => ({
   tabIndex: 0,
   focused: true,
   // A pack with no name column folds as today: the open plot is hidden and no small version is drawn.
-  fold: { expanded: false, plotHidden: true, small: false, laneDrop: 25, stackDrop: 25 },
+  fold: { expanded: false, plotHidden: true, small: false, laneDrop: 25, stackDrop: 25, listGain: 0 },
   small: { drawn: false, plot: null, gap: null, readout: null },
   afterReload: { expanded: false },
   unfold: { expanded: true, plotHidden: false },
@@ -113,7 +113,7 @@ const goodFacts = (): LaneFacts => ({
 
 /** The folded lane of a pack with a name column: the open plot is gone and the small version stands. */
 const withSmall = (f: LaneFacts): void => {
-  f.fold = { expanded: false, plotHidden: true, small: true, laneDrop: 24, stackDrop: 24 };
+  f.fold = { expanded: false, plotHidden: true, small: true, laneDrop: 24, stackDrop: 24, listGain: 0 };
   f.small = { drawn: true, plot: { left: 172, width: 1244 }, gap: 20, readout: { at: endAt, empty: true, value: null } };
 };
 
@@ -219,7 +219,7 @@ const sectionCases: SectionCase[] = [
   { name: "the Timeline's strip not read", rule: "line-for-each-section", change: (p) => (p.sections!.stack = { ...stackOf(p), strip: null }) },
   { name: "the stack still drawn after one more fold", rule: "line-for-each-section", change: (p) => (p.sections!.stack = { ...stackOf(p), oneLine: { ...stackOf(p).oneLine!, stackGone: false } }) },
   { name: "a small version still drawn after one more fold", rule: "line-for-each-section", change: (p) => (p.sections!.stack = { ...stackOf(p), oneLine: { ...stackOf(p).oneLine!, smalls: 1 } }) },
-  { name: "one line of 60 px", rule: "line-for-each-section", change: (p) => (p.sections!.stack = { ...stackOf(p), oneLine: { ...stackOf(p).oneLine!, panel: 60 } }) },
+  { name: "one line of 44 px", rule: "line-for-each-section", change: (p) => (p.sections!.stack = { ...stackOf(p), oneLine: { ...stackOf(p).oneLine!, panel: 44 } }) },
   { name: "one line no lower than the stack", rule: "line-for-each-section", change: (p) => (p.sections!.stack = { ...stackOf(p), oneLine: { ...stackOf(p).oneLine!, stackPanel: ONE_LINE_PX } }) },
   { name: "the stack not read", rule: "line-for-each-section", change: (p) => (p.sections!.stack = null) },
   { name: "the lane's depth that does not open", rule: "lane-depth", change: (p) => (depthOf(p, "lane:k1", "1440x900").opened = false) },
@@ -240,9 +240,9 @@ const sectionCases: SectionCase[] = [
   { name: "the lane's depth never read at one size", rule: "bar-heights", change: (p) => (p.depths = p.depths!.filter((d) => !(d.option === "lane:k1" && d.size === "1280x720"))) },
   { name: "no depth facts read", rule: "bar-heights", change: (p) => (p.depths = null) },
   { name: "a lane's small label 5 px from its plot", rule: "small-label-gap", change: (p) => (p.lanes[0].small = { ...p.lanes[0].small!, gap: 5 }) },
-  { name: "the rows' small label 11.9 px from its plot", rule: "small-label-gap", change: (p) => (p.sections!.rows = { ...rowsSmallOf(p), gap: LABEL_GAP_PX - 0.1 }) },
+  { name: "a stack line's label 11.9 px from its plot", rule: "small-label-gap", change: (p) => (p.sections!.stack = { ...stackOf(p), gaps: [LABEL_GAP_PX - 0.1, 20] }) },
   { name: "a stack line's label 3 px from its plot", rule: "small-label-gap", change: (p) => (p.sections!.stack = { ...stackOf(p), gaps: [20, 3] }) },
-  { name: "the rows' label gap not measured", rule: "small-label-gap", change: (p) => (p.sections!.rows = { ...rowsSmallOf(p), gap: null }) },
+  { name: "a stack line's label gap not measured", rule: "small-label-gap", change: (p) => (p.sections!.stack = { ...stackOf(p), gaps: [null, 20] }) },
 ];
 
 describe("laneProblems", () => {
@@ -367,7 +367,11 @@ describe("laneProblems", () => {
     { name: "an unreadable focus", rule: "button-reachable", change: (f) => (f.focused = null) },
     { name: "an unreadable expanded state after folding", rule: "fold-hides-plot", change: (f) => (f.fold = { ...f.fold!, expanded: null }) },
     { name: "an unreadable lane drop", rule: "fold-lowers-stack", change: (f) => (f.fold = { ...f.fold!, laneDrop: null }) },
+    { name: "an unreadable rows' list", rule: "fold-lowers-stack", change: (f) => (f.fold = { ...f.fold!, listGain: null }) },
+    { name: "the open rows taking more than the lane gave", rule: "fold-lowers-stack", change: (f) => (f.fold = { ...f.fold!, stackDrop: 0, listGain: 48 }) },
     { name: "neither the lane nor the stack lower when folding", rule: "fold-lowers-stack", change: (f) => (f.fold = { ...f.fold!, laneDrop: 0, stackDrop: 0 }) },
+    { name: "the bar higher after folding, by what the open rows took too much", rule: "fold-lowers-stack", change: (f) => (f.fold = { ...f.fold!, stackDrop: -25, listGain: 50 }) },
+    { name: "the open rows lower after folding, by what the bar lost too much", rule: "fold-lowers-stack", change: (f) => (f.fold = { ...f.fold!, stackDrop: 50, listGain: -25 }) },
     { name: "an unreadable state after the reload", rule: "fold-survives-reload", change: (f) => (f.afterReload = null) },
     { name: "an unreadable state after the second Enter", rule: "unfold-restores", change: (f) => (f.unfold = null) },
     // The open bar, at both window sizes: it covers neither the Inspector, the log, the selected
@@ -631,6 +635,14 @@ describe("the small versions, the depth and the heights (GATE-2)", () => {
     expect(laneProblems(page, expectedOf(node, true), undefined, barOf())).toEqual([]);
   });
 
+  it("holds fold-lowers-stack when the open rows take the room of the folded lane, whole or in part", () => {
+    for (const [stackDrop, listGain] of [[0, 24], [12, 12]]) {
+      const f = namedLane();
+      f.fold = { ...f.fold!, stackDrop, listGain };
+      expect(laneProblems(goodPage([f]), expectedOf(node, true)), `${stackDrop} ${listGain}`).toEqual([]);
+    }
+  });
+
   it("holds fold-lowers-stack with the small version (24 and 24) and without it (25 and 25)", () => {
     const withIt = namedLane();
     const without = goodFacts();
@@ -856,6 +868,20 @@ describe("expectedLanes", () => {
       expect([d1.nodeLabel, d1.label, d1.unit]).toEqual(["Decl", "Qty", "U"]);
     });
 
+    it("leaves refused rows out of a sum, and only of a sum over the kinds the app has code for", () => {
+      const seed: LaneNode[] = ["auth", "transfer", "k9"].map((kind) => ({ kind, source: "sql", label: kind, timestamp: "ts" }));
+      const at = iso(T0);
+      const auth = [{ ts: at, amt: 1 }, { ts: at, amt: 50, auth_response_code: "05" }, { ts: at, amt: 2, auth_response_code: "00" }, { ts: at, amt: 4, auth_response_code: "" }];
+      const transfer = [{ ts: at, amt: 8, status: "sent" }, { ts: at, amt: 90, status: "blocked" }];
+      const k9 = [{ ts: at, amt: 16, status: "blocked" }];
+      const peak = (over: Record<string, unknown>) => expectedLanes(seed, { auth, transfer, k9 }, [lane(over)])[0].peak.sum;
+      expect(peak({ kinds: ["auth", "transfer"] })).toBe(15);
+      expect(peak({ kinds: ["auth", "transfer"], aggregate: "max" })).toBe(90);
+      expect(peak({ kinds: ["k9"] })).toBe(16);
+      // The crawl states the app's rule a second time, so the two are held against each other here.
+      expect(peak({ kinds: ["auth", "transfer"] })).toBe([...auth, ...transfer].filter((r) => !isRefused(r)).reduce((s, r) => s + r.amt, 0));
+    });
+
     it("takes the largest value of a bucket for a max lane", () => {
       const [d1] = expectedLanes(nodes, byKind, [lane({ aggregate: "max" })]).slice(1);
       expect(d1.buckets).toEqual([
@@ -904,8 +930,9 @@ describe("kindsToFetch", () => {
   });
 });
 
-describe("bucketsOf, stepOf and expectedReadout", () => {
-  const buckets = bucketsOf(rows, node);
+describe("a lane's buckets, stepOf and expectedReadout", () => {
+  const bucketsOf = (from: LaneRow[]) => expectedLanes([node], { k1: from })[0].buckets;
+  const buckets = bucketsOf(rows);
 
   it("sums a bucket of three rows, skips an unparsable time and a zero, keeps time order", () => {
     expect(buckets).toEqual([
@@ -913,7 +940,7 @@ describe("bucketsOf, stepOf and expectedReadout", () => {
       { t: T0 + HOUR, sum: 10 },
       { t: T0 + 3 * HOUR, sum: 4 },
     ]);
-    expect(bucketsOf([...rows].reverse(), node)).toEqual(buckets);
+    expect(bucketsOf([...rows].reverse())).toEqual(buckets);
   });
 
   it("takes the smallest gap as the step, and 0 below two buckets", () => {
@@ -1123,7 +1150,8 @@ describe("the crawl and its two files", () => {
   });
 
   it("restates the lane check's numbers as the app holds them", () => {
-    expect(ONE_LINE_PX).toBe(44);
+    expect(ONE_LINE_PX).toBe(60);
+    expect(LANE_RULES["line-for-each-section"]).toContain("one line of 60 px");
     expect(LABEL_GAP_PX).toBe(SMALL_LABEL_GAP_PX);
     expect(SHARE).toBe(OPEN_BAR_SHARE);
   });
@@ -1134,11 +1162,9 @@ describe("the crawl and its two files", () => {
   it.each([
     ["data-lane-small-plot", laneSmallSource],
     ["data-lane-small-name", laneSmallSource],
-    ["data-lane-small-range", laneSmallSource],
     ["data-lane-small-words", laneSmallSource],
     ["data-lane-small", laneSmallSource],
     ["data-rows-small", rowsSmallSource],
-    ["data-small-label", rowsSmallSource],
     ["data-small-plot", rowsSmallSource],
     ["data-small-open", rowsSmallSource],
     ["data-small-count-figure", rowsSmallSource],
@@ -1151,10 +1177,22 @@ describe("the crawl and its two files", () => {
     ["data-kind-plot", kindLinesSource],
     ["data-stack-lines", shellSource],
     ["data-bar-fold", barFoldSource],
-    ["data-case-strip", caseStripSource],
+    ["data-day-chart", dayChartSource],
     ["data-magnitude-lane", magnitudeSource],
   ])("reads %s, which the app draws", (name, source) => {
     expect(holdsToken(codeOf(source), name)).toBe(true);
     expect(holdsToken(codeOf(readSource), name)).toBe(true);
+  });
+});
+
+describe("the words of a lane's head", () => {
+  it("expects the quantity and the unit only where each adds a word, and a sign always", () => {
+    const head = (label: string, magnitudeLabel: string, magnitudeUnit: string) => {
+      const [lane] = expectedLanes([{ ...node, label, magnitudeLabel, magnitudeUnit }], { k1: rows });
+      return [lane.label, lane.unit];
+    };
+    expect(head("Failed calls", "Failed calls", "calls")).toEqual([null, null]);
+    expect(head("Sign-ins", "Sessions", "sessions")).toEqual(["Sessions", null]);
+    expect(head("Spend", "Amount", "$")).toEqual(["Amount", "$"]);
   });
 });

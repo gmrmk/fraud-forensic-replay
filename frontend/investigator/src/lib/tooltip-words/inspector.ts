@@ -16,7 +16,7 @@
 // R1 (the approved dictionary) is not checked: the dictionary is not at hand. A title line, the id
 // line and the time line are labels, not sentences, and keep their words. The full stop ends the
 // sentence, as it does in the Timeline's tooltips.
-import { when, when24, type TimeForm } from "../time-words";
+import { moment, type TimeForm } from "../time-words";
 
 /** The control's accessible name. It holds the visible text, the record's name (WCAG 2.5.3), after
  *  what a press does and the kind's label. A label, not a sentence: no full stop. */
@@ -30,7 +30,7 @@ export function recordRefWords(kindLabel: string, id: string, timeMs: number | n
   return [
     kindLabel,
     `Record ${id}`,
-    timeMs === null ? "" : `Time ${form === "24h" ? when24(timeMs) : when(timeMs)}`,
+    timeMs === null ? "" : `Time ${moment(timeMs, form)}`,
     // R2 R3 R4 R6 R7 R8 R9 R11: one imperative, 6 words.
     "Press to open this record.",
   ].filter((line) => line !== "");
@@ -42,7 +42,7 @@ export function recordRefWords(kindLabel: string, id: string, timeMs: number | n
 // manifest and the field's key give them, so no word of one pack is written here.
 
 /** The section's title. */
-export const SHARED_VALUES = "Shared values";
+export const SHARED_VALUES = "Shared Values";
 
 /** A row's accessible name: the kind's label, the field's label and the count as "r of n". The row
  *  prints "r / n", so the name holds the visible text (WCAG 2.5.3). A label, not a sentence: no full stop. */
@@ -97,6 +97,19 @@ export function sectionFoldWords(title: string, open: boolean): string[] {
 // The words of an attribute row's label, so that hovering anything explains it: the
 // attribute's name, as the row's label prints it. The label comes in as an argument, so no word of one
 // pack is written here. A label, not a sentence: no full stop.
+
+/** The tooltip of a value that lists its matches: the attribute's name and the value, then what a press
+ *  does. */
+export function matchWords(label: string, value: string): string[] {
+  // R2 R3 R4 R6 R7 R8 R9 R11: one imperative, 5 words.
+  return [`${label} ${value}`, "Press to find the matches."];
+}
+
+/** The tooltip of a model's rank: the score as the model gave it, and the model's version when the
+ *  record holds one. */
+export function modelWords(score: string, version: string | null | undefined): string[] {
+  return ["Model", `Raw score ${score}`, ...(version ? [`Version ${version}`] : [])];
+}
 
 /** An attribute row's tooltip: the attribute's name, as the label prints it. */
 export function fieldRowWords(label: string): string[] {

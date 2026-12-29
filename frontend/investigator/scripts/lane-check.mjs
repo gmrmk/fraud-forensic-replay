@@ -26,11 +26,27 @@ export const SHARE = 0.42;
 /** The least gap in px between a small version's label and its plot (bar-metrics-small.ts). */
 export const LABEL_GAP_PX = 12;
 /** The Timeline folded to one line, in px (the design, The folded Timeline). */
-export const ONE_LINE_PX = 44;
+export const ONE_LINE_PX = 60;
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 const isText = (v, max) => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= max;
 const trimmed = (v, max) => (isText(v, max) ? v.trim() : null);
+
+const wordsIn = (text) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/** A lane's head shows its quantity and its unit only when each adds a word to what stands before
+ *  it; a sign with no letter or digit ("$") stays. */
+function headParts(nodeLabel, label, unit) {
+  const held = new Set(wordsIn(nodeLabel));
+  const add = (part) => {
+    if (part === null) return null;
+    const words = wordsIn(part);
+    if (words.length > 0 && words.every((w) => held.has(w))) return null;
+    for (const w of words) held.add(w);
+    return part;
+  };
+  return { label: add(label), unit: add(unit) };
+}
 
 /** The manifest nodes that get a lane of their own. */
 export function laneNodes(nodes) {
@@ -91,6 +107,19 @@ function itemsOf(rows, timestamp, field) {
 
 const keyOf = (t, step) => (step ? Math.floor(t / step) * step : t);
 
+/**
+ * A row by which no money moved: a response code that is neither empty nor "00", or a status of
+ * "blocked". The app's rule (lib/declined.ts) written a second time, because this file shares no
+ * code with the app: a crawl that used the app's rule would agree with a fault in it.
+ */
+const refused = (row) =>
+  (typeof row.auth_response_code === 'string' && row.auth_response_code !== '' && row.auth_response_code !== '00') ||
+  row.status === 'blocked';
+
+/**
+ * The value per bucket, in time order. With no `step` a bucket is an instant (a node's own lane);
+ * with a step it is the start of the step's window.
+ */
 function bucketsFrom(items, step, aggregate) {
   const acc = new Map();
   for (const { t, v } of items) {
@@ -99,14 +128,6 @@ function bucketsFrom(items, step, aggregate) {
     acc.set(k, seen === undefined ? v : aggregate === 'max' ? Math.max(seen, v) : seen + v);
   }
   return [...acc.entries()].sort((a, b) => a[0] - b[0]).map(([t, sum]) => ({ t, sum }));
-}
-
-/**
- * The value of the node's magnitude field per bucket, in time order. With no `step` a bucket is an
- * instant (a node's own lane); with a step it is the start of the step's window.
- */
-export function bucketsOf(rows, node, step, aggregate = 'sum') {
-  return bucketsFrom(itemsOf(rows, node.timestamp, node.magnitude), step, aggregate);
 }
 
 /** The smallest gap between two buckets; 0 for fewer than two. */
@@ -150,8 +171,7 @@ export function expectedLanes(nodes, rowsByKind, declared = [], rowsDeclared = f
       id: spec.id,
       kind: spec.kind,
       nodeLabel: spec.nodeLabel,
-      label: spec.label,
-      unit: spec.unit,
+      ...headParts(spec.nodeLabel, spec.label, spec.unit),
       buckets,
       step: spec.step ?? stepOf(buckets),
       peak,
@@ -173,13 +193,19 @@ export function expectedLanes(nodes, rowsByKind, declared = [], rowsDeclared = f
     });
   }
   for (const entry of declaredLanes(declared, nodes, own.map((n) => n.kind))) {
+    // A sum leaves refused rows out, and only for the six kinds: another story may use the word
+    // "blocked" for something else.
+    const rowsOf = (k) => {
+      const rows = rowsByKind[k] ?? [];
+      return entry.aggregate !== 'max' && APP_KINDS.includes(k) ? rows.filter((r) => !refused(r)) : rows;
+    };
     add({
       id: entry.id,
       kind: entry.kinds[0],
       nodeLabel: entry.name,
       label: entry.label,
       unit: entry.unit,
-      items: entry.kinds.flatMap((k) => itemsOf(rowsByKind[k] ?? [], nodes.find((n) => n.kind === k)?.timestamp, entry.field)),
+      items: entry.kinds.flatMap((k) => itemsOf(rowsOf(k), nodes.find((n) => n.kind === k)?.timestamp, entry.field)),
       step: HOUR_MS,
       aggregate: entry.aggregate,
     });
@@ -191,8 +217,8 @@ export function expectedLanes(nodes, rowsByKind, declared = [], rowsDeclared = f
 export const LANE_RULES = {
   'lanes-on-page': 'the lanes on the page are exactly the expected ones, by id, in order',
   'node-label': "the lane shows the lane's name",
-  'quantity-label': "the lane shows the manifest's quantity label, or none when none is declared",
-  unit: "the lane shows the manifest's unit, or none when none is declared",
+  'quantity-label': "the lane shows the manifest's quantity label, or none when none is declared or it adds no word",
+  unit: "the lane's words name the manifest's unit, or none when none is declared or it adds no word",
   'readout-at-peak': "the number at the line at the opening instant equals the bucket's value; the first lane opens in its largest bucket",
   'readout-at-end': 'the number at the line at the end of the window is absent exactly when no bucket holds the instant',
   'aligned-with-track': "the plot's left edge and width are within 1 px of the track's, and of the rows' plot when the pack declares rows",
@@ -200,12 +226,12 @@ export const LANE_RULES = {
   order: 'the document order is track, rows (when the pack declares rows), lane, date labels',
   'button-reachable': 'the fold button is in the tab order and takes focus',
   'fold-hides-plot': 'Enter folds the lane: aria-expanded is false and the open plot is not drawn; a pack with a name column draws the small version in its place, and a pack with none draws no small version',
-  'fold-lowers-stack': 'folding lowers the bottom stack by what the lane lost in height',
+  'fold-lowers-stack': "what the lane loses in height by folding, the bottom stack loses too, less what the open rows' list takes of it",
   'fold-survives-reload': 'after a reload the lane is still folded',
   'unfold-restores': 'Enter again opens the lane and shows the plot',
   'lane-small': "the folded lane's small version has a plot in line with the track and the number at the line that the bucket holds; a pack with no name column draws none",
   'rows-small': "the folded rows have a small version after the rows, with a plot in line with the track, a number at the line, and a button that reads as not expanded; a pack with no rows draws none",
-  'line-for-each-section': 'the Timeline folded once draws a line for each section, in order, and each plot starts and ends where the Timeline strip does; one more fold draws one line of 44 px with no section',
+  'line-for-each-section': 'the Timeline folded once draws a line for each section, in order, and each plot starts and ends where the Timeline strip does; one more fold draws one line of 60 px with no section',
   'lane-depth': "the lane's depth opens at both window sizes into lines whose plots stand in line with the track and whose bar pieces stand inside their plots",
   'kinds-depth': 'the Timeline depth opens at both window sizes into a line for each kind of event, with plots in line with the track',
   'small-label-gap': "the label of every small version ends at least 12 px before the small version's plot",
@@ -254,8 +280,9 @@ const RULE_TESTS = {
     return s.drawn === true && sameBox(s.plot, f.track) && readoutAgrees(s.readout, (at) => expectedReadout(e.buckets, e.step, at));
   },
   'fold-lowers-stack': (f) =>
-    !!f.fold && num(f.fold.stackDrop) && num(f.fold.laneDrop) && f.fold.stackDrop >= 1 &&
-    Math.abs(f.fold.stackDrop - f.fold.laneDrop) <= 1,
+    !!f.fold && num(f.fold.stackDrop) && num(f.fold.laneDrop) && num(f.fold.listGain) && f.fold.laneDrop >= 1 &&
+    f.fold.stackDrop >= -1 && f.fold.listGain >= -1 &&
+    Math.abs(f.fold.stackDrop + f.fold.listGain - f.fold.laneDrop) <= 1,
   'fold-survives-reload': (f) => !!f.afterReload && f.afterReload.expanded === false,
   'unfold-restores': (f) => !!f.unfold && f.unfold.expanded === true && f.unfold.plotHidden === false,
 };
@@ -425,7 +452,6 @@ function sectionProblems(facts, bar) {
   for (const [rule, list] of Object.entries(failed)) if (list.length > 0) add(rule, list.join(', '));
 
   const gaps = [];
-  if (bar.rows && rowsFact?.drawn === true) gaps.push(['the rows', rowsFact.gap]);
   if (bar.rows) for (const l of facts.lanes ?? []) if (l?.small?.drawn === true) gaps.push([`lane ${l.id}`, l.small.gap]);
   if (bar.stack && st?.drawn === true) (st.gaps ?? [null]).forEach((g, i) => gaps.push([`line ${i + 1} of the stack`, g]));
   const tight = gaps.filter(([, g]) => !gapOk(g)).map(([name]) => name);

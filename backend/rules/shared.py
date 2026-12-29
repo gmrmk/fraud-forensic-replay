@@ -1,9 +1,7 @@
-"""Server-side forensic decision authority.
+"""The `Decision` shape every detector returns, and the helpers the detectors share.
 
-Turns the active scenario's rule-defs (manifest `rules` block) into a list of
-schema-agnostic `Decision` objects. The Decision shape + the detector registry
-are the generic seam; each detector (e.g. `geo-velocity`) is a concrete adapter
-that reuses the existing detection (`arcs.py`) and reads its scenario's fields.
+`rules/__init__.py` turns a manifest's `rules` block into decisions. The shape and the
+detector registry are the generic seam; each detector reads its scenario's fields.
 """
 
 from __future__ import annotations
@@ -11,6 +9,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from statistics import median
 
 
@@ -27,29 +26,22 @@ class Decision:
     thresholds: list[dict]
     verdict: str
     decision: str
-    evidence: list[dict]
     severity: float
 
 
-# Card-testing burst shape, one definition shared by the card-testing detector and
-# the impossible-travel "Precursor" line: a run of micro card-not-present charges.
+# Card-testing burst shape: a run of micro card-not-present charges.
 _CT_MAX_AMOUNT = 10.0  # a "micro" probe; subscriptions and real buys sit above it
 _CT_WINDOW_MIN = 30.0  # max gap between consecutive probes inside one burst
 _CT_MIN_COUNT = 2  # a single small CNP charge is never a finding
 
-# Label-free incident windows around an impossible-travel landing. Constraints,
-# measured on data/replay.db: the three confirmed-fraud landings (Marcus + 2 ring
-# cash-outs) each open a 2-4 row cluster spanning 3-8 min from the landing (largest
-# gap 4 min), and Marcus's probe burst sits 142 h before his landing.
-#   cluster: 60 min after the landing (the skimmer run's own inter-swipe bound);
-#            wide enough for the 8-min clusters, narrow enough that a later
-#            independent visit to the same country is another episode.
-#   precursor lookback: 7 days clears the 142 h burst; older probes are not
-#            attributed to this landing.
-# ponytail: fixed windows tuned to the seeded packs; upgrade path is episode
+# The label-free cluster after an impossible-travel landing: 60 min, the skimmer run's own
+# inter-swipe bound. Measured on data/replay.db: the three confirmed-fraud landings (Marcus + 2
+# ring cash-outs) each open a 2-4 row cluster spanning 3-8 min from the landing (largest gap 4
+# min). Wide enough for them, narrow enough that a later independent visit to the same country is
+# another episode.
+# ponytail: a fixed window tuned to the seeded packs; upgrade path is episode
 # segmentation from the card's own activity gaps.
 _CLUSTER_WINDOW_MIN = 60.0
-_PRECURSOR_LOOKBACK_H = 168.0
 
 
 def _parse_ts(ts: str) -> datetime:
@@ -63,6 +55,12 @@ def _elapsed_human(t1: str, t2: str) -> str:
 
 def _minutes_between(a: str, b: str) -> float:
     return abs((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds()) / 60.0
+
+
+def _longest_gap(run: list[dict]) -> str:
+    """The longest wait between two rows of a chronological run, as the rule window prints it."""
+    gaps = (_minutes_between(a["timestamp"], b["timestamp"]) for a, b in pairwise(run))
+    return f"{max(gaps):.0f} min"
 
 
 def _gap_runs(rows: list[dict], window_min: float) -> list[list[dict]]:
@@ -91,24 +89,6 @@ def _probe_bursts(rows: list[dict]) -> list[list[dict]]:
     return [x for x in _gap_runs(micro, _CT_WINDOW_MIN) if len(x) >= _CT_MIN_COUNT]
 
 
-def _change_phrase(r: dict) -> str:
-    """One account-change as 'field: old -> new', or the payee-add. Full values,
-    unmasked: on seeded demo data the new recovery address IS the evidence."""
-    if r.get("kind") == "payee_add":
-        return f"payee added ({r.get('payee_id') or 'new beneficiary'})"
-    field = r.get("field") or "field"
-    return f"{field}: {r.get('old_value') or '-'} -> {r.get('new_value') or '-'}"
-
-
-def _card_rows(conn: sqlite3.Connection, card_id: str) -> list[dict]:
-    return [
-        dict(r)
-        for r in conn.execute(
-            "SELECT * FROM transactions WHERE card_id = ? ORDER BY timestamp, id", (card_id,)
-        ).fetchall()
-    ]
-
-
 def _landing_cluster(card_rows: list[dict], curr: dict) -> list[dict]:
     """The landing card's own rows (`card_rows`, loaded once per card by the caller)
     in the landing country, from the landing through `_CLUSTER_WINDOW_MIN` after it
@@ -123,161 +103,64 @@ def _landing_cluster(card_rows: list[dict], curr: dict) -> list[dict]:
     ]
 
 
-def _landing_precursor(card_rows: list[dict], curr: dict) -> dict | None:
-    """The smallest probe of a card-testing burst (the card-testing detector's own
-    shape) on the landing card (`card_rows`) within `_PRECURSOR_LOOKBACK_H` before
-    the landing, else None."""
-    land = _parse_ts(curr["timestamp"])
-    window = [
-        r
-        for r in card_rows
-        if 0 < (land - _parse_ts(r["timestamp"])).total_seconds() <= _PRECURSOR_LOOKBACK_H * 3600
+def _session_wires(conn: sqlite3.Connection, session_id: str) -> list[dict]:
+    """The wires of one session, in time order."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT account_id, timestamp, amount, payee_id FROM transfers "
+            "WHERE session_id = ? AND rail = 'wire' ORDER BY timestamp",
+            (session_id,),
+        ).fetchall()
     ]
-    probes = [r for burst in _probe_bursts(window) for r in burst]
-    return min(probes, key=lambda r: (r["amount"], r["timestamp"]), default=None)
 
 
-def _gather_evidence(card_rows: list[dict], curr: dict) -> list[dict]:
-    """Pull the impossible-travel evidence chain for the landing transaction.
-    Concrete to the card-fraud schema (first adapter).
-
-    Label-free: the cluster and the precursor are defined by signals (same card,
-    landing country, time window after; a card-testing burst before), never
-    by the ground-truth `is_fraud` column. Both read the landing's OWN card
-    (`card_rows` = `_card_rows` of `curr["card_id"]`), which is the focal card when
-    one is given and the arc's card on a portfolio read, so a foreign cardholder's
-    rows never leak into the decision (the one-bank leak class)."""
-    cluster = _landing_cluster(card_rows, curr)
-    ev: list[dict] = []
-
-    fallback = [r for r in cluster if r.get("pos_entry_mode") == "chip_fallback_swipe"]
-    if fallback:
-        names = " / ".join(r["merchant_name"] for r in fallback)
-        ev.append(
-            {
-                "label": "Skimmer signature",
-                "value": f"{len(fallback)}x chip-fallback-swipe - {names}",
-            }
-        )
-
-    if curr.get("auth_source") == "stip":
-        # An arc can land on a declined attempt, so the row's own code words the outcome.
-        outcome = "approved" if (curr.get("auth_response_code") or "00") == "00" else "declined"
-        ev.append(
-            {
-                "label": "Auth routing",
-                "value": f"STIP - issuer offline, stand-in {outcome}",
-                "entity_ref": curr["id"],
-            }
-        )
-
-    risks = [str(r["risk_score"]) for r in cluster if r.get("risk_score") is not None]
-    if risks:
-        ev.append({"label": "Risk scores", "value": " / ".join(risks) + " (of 1000)"})
-
-    if curr.get("currency"):
-        ev.append({"label": "Currency", "value": str(curr["currency"])})
-
-    p = _landing_precursor(card_rows, curr)
-    if p is not None:
-        ev.append(
-            {
-                "label": "Precursor",
-                "value": f'${p["amount"]:.0f} CNP micro-test - {p["merchant_name"]} '
-                f'(risk {p.get("risk_score", "?")})',
-                "entity_ref": p["id"],
-            }
-        )
-    return ev
+def _usual_payment(conn: sqlite3.Connection, wire: dict, session_id: str) -> float:
+    """The median of the account's tamsinmere (P2P) transfers outside the flagged session, 0.0
+    when it has none. Signal-defined: no fraud label is read. Scoped to the wire's own account: on
+    a population DB the unscoped median crosses account boundaries (foreign cheap P2P transfers
+    drag it down, inflating the multiple)."""
+    base = "FROM transfers WHERE rail = 'tamsinmere' AND session_id != ?"
+    args: tuple = (session_id,)
+    if wire.get("account_id"):
+        base += " AND account_id = ?"
+        args += (wire["account_id"],)
+    amounts = [float(r[0]) for r in conn.execute(f"SELECT amount {base}", args)]
+    return median(amounts) if amounts else 0.0
 
 
-def _kill_chain_evidence(conn: sqlite3.Connection, session_id: str) -> list[dict]:
-    """Quantified evidence computed from the account's OWN data at read time
-    (the Ladleton-Radar pattern: '84x the account median' is earned from history,
-    never asserted): the wire-vs-P2P-median multiple, the payee's age at first
-    wire, and the profile-change velocity inside the takeover session. Degrades
-    to [] on scenarios whose DB has no behavioral tables (card-fraud)."""
+def _payee_age_min(conn: sqlite3.Connection, wire: dict) -> int | None:
+    """Minutes from the payee's first sight to the wire; None when unknown or over a day."""
+    payee = conn.execute(
+        "SELECT first_seen_at FROM payees WHERE id = ?", (wire["payee_id"],)
+    ).fetchone()
+    if payee is None or not payee[0]:
+        return None
+    mins = int((_parse_ts(wire["timestamp"]) - _parse_ts(payee[0])).total_seconds() // 60)
+    return mins if 0 <= mins <= 24 * 60 else None
+
+
+def _first_wire_rows(conn: sqlite3.Connection, session_id: str) -> list[dict]:
+    """The first wire of a login's session, as the rule window prints it: its size against the
+    account's own history, and the age of its payee. [] for a session without a wire, and for a
+    scenario DB without behavioral tables."""
     if not session_id:
         return []
-    ev: list[dict] = []
     try:
-        wires = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT id, account_id, timestamp, amount, payee_id, status, decline_reason "
-                "FROM transfers "
-                "WHERE session_id = ? AND rail = 'wire' ORDER BY timestamp",
-                (session_id,),
-            ).fetchall()
-        ]
-        if wires:
-            # Scope the median to the focal account derived from the session's
-            # own wire rows - on a population DB the unscoped median crosses account
-            # boundaries (foreign cheap P2P transfers drag it down, inflating the
-            # multiple). The account_id comes from the wire row we already fetched.
-            # Baseline = the account's tamsinmere (P2P) transfers OUTSIDE the flagged session:
-            # signal-defined, no fraud label read.
-            base = "FROM transfers WHERE rail = 'tamsinmere' AND session_id != ?"
-            args: tuple = (session_id,)
-            if wires[0].get("account_id"):
-                base += " AND account_id = ?"
-                args += (wires[0]["account_id"],)
-            amounts = [float(r[0]) for r in conn.execute(f"SELECT amount {base}", args)]
-            mid = median(amounts) if amounts else 0.0
-            if mid:
-                mult = wires[0]["amount"] / mid
-                ev.append(
-                    {
-                        "label": "Amount vs baseline",
-                        "value": f'${wires[0]["amount"]:,.0f} wire ~ {mult:,.0f}x the '
-                        f"account's median P2P (${mid:,.2f})",
-                        "entity_ref": wires[0]["id"],
-                    }
-                )
-            payee = conn.execute(
-                "SELECT first_seen_at FROM payees WHERE id = ?", (wires[0]["payee_id"],)
-            ).fetchone()
-            if payee is not None and payee[0]:
-                mins = int(
-                    (_parse_ts(wires[0]["timestamp"]) - _parse_ts(payee[0])).total_seconds() // 60
-                )
-                if 0 <= mins <= 24 * 60:
-                    ev.append(
-                        {
-                            "label": "Beneficiary age",
-                            "value": f"payee first seen {mins} min before the wire - "
-                            "zero prior payment history",
-                            "entity_ref": wires[0]["id"],
-                        }
-                    )
-            blocked = next((w for w in wires if w["status"] == "blocked"), None)
-            if blocked is not None:
-                ev.append(
-                    {
-                        "label": "System response",
-                        "value": f'second wire ${blocked["amount"]:,.0f} BLOCKED - '
-                        f'{str(blocked.get("decline_reason") or "declined").replace("_", " ")}',
-                        "entity_ref": blocked["id"],
-                    }
-                )
-        velocity = conn.execute(
-            "SELECT COUNT(*) , MIN(timestamp), MAX(timestamp) FROM ("
-            "  SELECT timestamp FROM account_events WHERE session_id = ?"
-            "  UNION ALL SELECT timestamp FROM transfers WHERE session_id = ?)",
-            (session_id, session_id),
-        ).fetchone()
-        if velocity is not None and velocity[0] and velocity[0] >= 2:
-            span_min = int((_parse_ts(velocity[2]) - _parse_ts(velocity[1])).total_seconds() // 60)
-            ev.append(
-                {
-                    "label": "Profile-change velocity",
-                    "value": f"{velocity[0]} account-touching events in {span_min} min, "
-                    "one session",
-                }
-            )
+        wires = _session_wires(conn, session_id)
+        if not wires:
+            return []
+        rows: list[dict] = []
+        usual = _usual_payment(conn, wires[0], session_id)
+        if usual:
+            times = f"{wires[0]['amount'] / usual:,.0f} times the usual payment"
+            rows.append({"label": "First wire", "value": times})
+        age = _payee_age_min(conn, wires[0])
+        if age is not None:
+            rows.append({"label": "Payee", "value": f"Added {age} min before the wire"})
+        return rows
     except sqlite3.OperationalError:
-        return []  # scenario DB without behavioral tables - schema-agnostic degrade
-    return ev
+        return []
 
 
 def _subject_card_rows(conn: sqlite3.Connection, focal: dict | None) -> list[dict]:

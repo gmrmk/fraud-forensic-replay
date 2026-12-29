@@ -3,7 +3,6 @@ import type maplibregl from "maplibre-gl";
 import { usePivotStore, type WorkspaceWindow } from "../../store/pivot";
 import { usePlayhead } from "../../store/playhead";
 import { DetailWindow } from "./DetailWindow";
-import { RuleTraceWindow } from "./RuleTraceWindow";
 import { NoteWindow } from "../notes/NoteWindow";
 import { lookupFromContext } from "../notes/record-lookup";
 import { RecordWindow } from "../record-window/RecordWindow";
@@ -16,14 +15,11 @@ import { mapIsFlat } from "../../lib/globe/projection";
 import { COLLAPSED_BAR_HEIGHT } from "../../lib/window-dims";
 import { takeInitialFocus } from "../../lib/window-focus";
 import { paletteFor } from "../../lib/entity-palette";
-import { resolveEntityRef } from "../../lib/decision-entities";
-import type { Decision } from "../../lib/decisions";
 import type { PivotContext } from "../../lib/matches";
 import type { Entity } from "../../lib/entity";
 
 interface Props {
   map: maplibregl.Map | null;
-  decisions: Decision[];
   context: PivotContext;
 }
 
@@ -31,13 +27,8 @@ interface Props {
  *  map.project(lngLat) + tether offset, re-projected on every camera move
  *  (event-driven; no rAF loop, no clock). Also draws the flag stems.
  *
- *  Z-AUTHORITY NOTE: this layer and the docked MatchesTable breakout are
- *  both z-30; within the layer, windows stack by the store's z (nextZ>=20).
- *  Mounted AFTER MatchesTable in App's case block, so floating evidence
- *  paints over the docked breakout at equal z - the "floating = evidence
- *  being assembled" reading. The rule-mode breakout closes itself before
- *  summoning a trace (MatchesTable), so the common path never stacks them. */
-export function PivotWindowsLayer({ map, decisions, context }: Props) {
+ *  The layer is z-30, over the docked panels; within it, windows stack by the store's z (nextZ>=20). */
+export function PivotWindowsLayer({ map, context }: Props) {
   const windows = usePivotStore((s) => s.windows);
   const flagToNode = usePivotStore((s) => s.flagToNode);
   const unflag = usePivotStore((s) => s.unflag);
@@ -79,6 +70,9 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
     if (!map || !anyFlagged) return;
     map.on("move", forceRender);
     map.on("projectiontransition", forceRender);
+    // Under reduced motion a turn is one jump, and the one that brings a new window's dot into sight comes before
+    // this listener stands.
+    forceRender();
     return () => {
       map.off("move", forceRender);
       map.off("projectiontransition", forceRender);
@@ -92,15 +86,15 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
   useEffect(() => {
     if (!map) return;
     setPinRoom((ll) => {
-      const p = map.project([ll.lng, ll.lat]);
       const inspector = document.querySelector('aside[aria-label="Inspector"]');
       const stack = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bottom-stack-h"));
-      return {
-        pinX: p.x,
-        pinY: p.y,
-        right: inspector ? inspector.getBoundingClientRect().left : window.innerWidth,
-        bottom: window.innerHeight - (Number.isFinite(stack) ? stack : 0),
-      };
+      const right = inspector ? inspector.getBoundingClientRect().left : window.innerWidth;
+      const bottom = window.innerHeight - (Number.isFinite(stack) ? stack : 0);
+      const { lng, lat } = map.getCenter();
+      const p = map.project([ll.lng, ll.lat]);
+      const seen = (mapIsFlat(map) || !isOccludedByGlobe({ lng, lat }, ll)) && p.x >= 0 && p.x <= right && p.y >= 0 && p.y <= bottom;
+      const pin = seen ? p : map.project([lng, lat]);
+      return { pinX: pin.x, pinY: pin.y, right, bottom, seen };
     });
     return () => setPinRoom(null);
   }, [map, setPinRoom]);
@@ -116,15 +110,7 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
   function windowLngLat(w: WorkspaceWindow): { lng: number; lat: number } | null {
     if (w.kind === "detail") return entityLngLat(w.entity);
     if (w.kind === "note") return null; // a note window is never flagged to a node
-    if (w.kind === "record") return lookup(w.record)?.lngLat ?? null; // no flag control: read by nothing but the tether's own anchor
-    const d = decisions.find((x) => x.id === w.decisionId);
-    if (!d) return null;
-    for (const id of d.triggerEntityIds) {
-      const m = resolveEntityRef(id, context);
-      const ll = m && entityLngLat(m);
-      if (ll) return ll;
-    }
-    return null;
+    return lookup(w.record)?.lngLat ?? null; // a record window has no flag control: read by nothing but the tether's own anchor
   }
 
   function projected(w: WorkspaceWindow): { x: number; y: number; occluded: boolean } | null {
@@ -180,10 +166,34 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
     flagToNode(w.id, ll, { dx: cur.x - node.x, dy: cur.y - node.y });
   }
 
+  // A press on the map's canvas takes the focus from the card's note only once it has ended as a press.
+  // A drag of the globe never takes it: a card that is left goes with its dot to the far side, and an
+  // empty field closes, so neither may count as left while the globe is turned.
+  useEffect(() => {
+    const canvas = map?.getCanvas?.();
+    if (!canvas) return;
+    const down = (e: MouseEvent) => {
+      if (!document.activeElement?.closest("[data-card-note]")) return;
+      e.preventDefault(); // the browser moves the focus on this event, not on the pointer's own
+      window.addEventListener(
+        "mouseup",
+        (end) => {
+          if (Math.hypot(end.clientX - e.clientX, end.clientY - e.clientY) <= 4) canvas.focus({ preventScroll: true });
+        },
+        { once: true, capture: true },
+      );
+    };
+    canvas.addEventListener("mousedown", down, true);
+    return () => canvas.removeEventListener("mousedown", down, true);
+  }, [map]);
+
+  // The cards that are drawn wherever their dot is: their note has changes or is being edited.
+  const written = new Set(windows.flatMap((w) => (w.kind === "note" && w.inside && (w.dirty || w.editing) ? [w.inside] : [])));
+
   // A window whose node is behind the globe hides with it. A focus request it cannot take now is
   // dropped after the commit (render stays pure), so it never steals focus when the pin rotates
   // into view.
-  const hiddenIds = windows.filter((w) => projected(w)?.occluded).map((w) => w.id).join(" ");
+  const hiddenIds = windows.filter((w) => projected(w)?.occluded && !written.has(w.id)).map((w) => w.id).join(" ");
   useEffect(() => {
     for (const id of hiddenIds.split(" ")) if (id) takeInitialFocus(id);
   }, [hiddenIds]);
@@ -195,7 +205,7 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
       {anyFlagged && map && (
         <svg aria-hidden className="absolute inset-0 w-full h-full">
           {windows.map((w) => {
-            if (w.anchor.type !== "node") return null;
+            if (w.kind === "note" || w.anchor.type !== "node") return null;
             const p = projected(w);
             if (!p || p.occluded) return null;
             const node = map.project([w.anchor.lngLat.lng, w.anchor.lngLat.lat]);
@@ -204,9 +214,7 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
             const stroke =
               w.kind === "record"
                 ? (ink.get(recordColourKind(lookup(w.record), w.record))?.mark ?? recordAccent(lookup(w.record), w.record))
-                : w.kind === "detail"
-                  ? (ink.get(w.entity.kind === "entity" ? w.entity.entity.kind : w.entity.kind)?.mark ?? paletteFor(w.entity).hex)
-                  : "rgb(var(--alarm-rgb))";
+                : (ink.get(w.entity.kind === "entity" ? w.entity.entity.kind : w.entity.kind)?.mark ?? paletteFor(w.entity).hex);
             // Stem attaches near the window's top-left: half the header-bar
             // height vertically, a small fixed inset horizontally.
             return (
@@ -220,12 +228,16 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
         </svg>
       )}
       {windows.map((w) => {
+        // A note written in a card is drawn by the card.
+        if (w.kind === "note" && w.inside) return null;
         // A node-anchored window has no screen position while there is no map (it stopped for
         // good), and the frame would fall back to the top left corner. Draw nothing; the store
         // keeps the window, so it returns when a map does. A screen-anchored window needs no map.
-        if (w.anchor.type === "node" && !map) return null;
+        // A card that is being written in is drawn all the same, at the place it had.
+        const kept = written.has(w.id);
+        if (w.anchor.type === "node" && !map && !kept) return null;
         const p = projected(w);
-        if (p?.occluded) return null;
+        if (p?.occluded && !kept) return null;
         const ts = entityTs(w);
         // Dim rides the WindowFrame's positioned outer div, never a wrapper:
         // opacity<1 on an unpositioned wrapper creates a stacking context
@@ -233,7 +245,7 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
         const dimmed = ts !== null && ts > playhead; // flag outlives the scrub, dimmed
         const anchor = w.anchor; // narrow once; closures capture the narrowed binding
         const common = {
-          screenPos: p ? { x: p.x, y: p.y } : undefined,
+          screenPos: p && !p.occluded ? { x: p.x, y: p.y } : undefined,
           dimmed,
           onToggleFlag: () => toggleFlag(w),
           onDragTo:
@@ -247,11 +259,7 @@ export function PivotWindowsLayer({ map, decisions, context }: Props) {
         };
         if (w.kind === "note") return <NoteWindow key={w.id} window={w} context={context} {...common} />;
         if (w.kind === "record") return <RecordWindow key={w.id} window={w} lookup={lookup} {...common} />;
-        return w.kind === "detail" ? (
-          <DetailWindow key={w.id} window={w} byKind={byKind} {...common} />
-        ) : (
-          <RuleTraceWindow key={w.id} window={w} decisions={decisions} context={context} {...common} />
-        );
+        return <DetailWindow key={w.id} window={w} byKind={byKind} {...common} />;
       })}
     </div>
   );

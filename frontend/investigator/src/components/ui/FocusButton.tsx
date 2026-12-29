@@ -19,7 +19,7 @@ const VARIANT_CLASS: Record<FocusButtonVariant, string> = {
 
 /**
  * FocusButton - the base interactive element of the ui/ layer. Bare <button>s
- * across the app migrate to this; Pill/Badge-as-button compose it. It only
+ * across the app migrate to this; Pill composes it. It only
  * normalizes type="button" and tags a variant; it forwards every native button
  * attribute so callers keep full control of behavior and a11y. The visible
  * focus indicator comes from the live universal :focus-visible base rule in

@@ -1,12 +1,7 @@
 /**
- * useCaseDayCells - the case-mode day-density band cells (one per Houston day,
- * brightness by event count, red where a severe event landed). Lifted out of the
- * old Timeline.tsx `story.cells` memo (TimelineShell split, item P) so the band
- * feeds the shell's mode-agnostic `dayDensity` slot. Kept in lib (not the layer
- * component) so the layer file exports a component only (react-refresh clean).
- *
- * The severity rule (new-device login / blocked transfer / fraud kind) and the
- * window-relative bucketing match the old storyTicks exactly - a pure move.
+ * useCaseDayCells - the days of the case's chart (one per Houston day: its count of
+ * events, and how many of them are severe). In lib, not in the component, so the
+ * component's file exports a component only (react-refresh clean).
  */
 import { useMemo } from "react";
 import { usePlayhead } from "../store/playhead";
@@ -29,9 +24,11 @@ export function useCaseDayCells(
   accountEvents: AccountEvent[] | undefined,
   transfers: Transfer[] | undefined,
   genericEntities: Entity[] | undefined,
+  /** True for the whole case, false for the part the zoom shows. */
+  whole = false,
 ): DayDensityCell[] {
-  const windowMin = usePlayhead((s) => s.windowMin);
-  const windowMax = usePlayhead((s) => s.windowMax);
+  const windowMin = usePlayhead((s) => (whole ? s.minTime : s.windowMin));
+  const windowMax = usePlayhead((s) => (whole ? s.maxTime : s.windowMax));
   const nodes = useSchema((s) => s.nodes);
   const span = windowMax - windowMin;
   return useMemo(() => {

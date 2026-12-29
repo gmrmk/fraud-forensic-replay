@@ -1,8 +1,8 @@
 """The ml-anomaly detector slots the trained scorecard into the existing
 RULE_EVALUATORS registry: it emits a Decision through the same seam geo-velocity
-and login-anomaly use, so the rule-badge + evidence console render it with zero
-new UI code. It must DEGRADE to [] (never raise) when the model layer is absent -
-the hand-written rules remain primary, the model is an additive layer."""
+and login-anomaly use, so the app draws it with no new code. It must DEGRADE to []
+(never raise) when the model layer is absent - the hand-written rules remain
+primary, the model is an additive layer."""
 
 from test_ml_train import _seed_corpus  # sibling test module (pytest prepend path)
 
@@ -16,7 +16,7 @@ _ML_RULE = {
     "detector": "ml-anomaly",
     "verdict": "MODEL ANOMALY",
     "decision": "REVIEW",
-    "sop": {"what": "The scorecard ranked this transaction high.", "why": "Behavioral model."},
+    "sop": {"what": "The scorecard ranked this transaction high."},
 }
 
 
@@ -67,19 +67,32 @@ def test_ml_detector_fires_with_additive_positive_reasons(tmp_path, monkeypatch)
     assert d.verdict == "MODEL ANOMALY"
     assert d.decision == "REVIEW"
     assert 0.0 < d.severity <= 1.0
-    assert d.thresholds[0]["breached"] is True
-    # Reason codes present, positive, and naming a real feature.
-    factors = [e for e in d.evidence if e["label"].startswith(("Top model factor", "Factor"))]
-    assert len(factors) >= 1
-    assert "log-odds" in factors[0]["value"]
-    assert any(
-        f["feature"] in factors[0]["value"] for f in [{"feature": n} for n in train.FEATURE_NAMES]
-    )
-    # Population context computed from ml_scores.
-    assert any(e["label"] == "Population context" for e in d.evidence)
-    # The model is named, and risk_score exclusion is stated in the inputs.
-    inputs = {i["label"]: i["value"] for i in d.inputs}
-    assert "risk_score excluded" in inputs["Features"]
+    assert d.thresholds == []  # a model score has no limit a reader can check
+    assert [i["label"] for i in d.inputs] == ["Scored higher than", "What raised the score"]
+    # The reasons are the words of real features.
+    raised = d.inputs[1]["value"]
+    words = (raised[:1].lower() + raised[1:]).split(", ")
+    assert set(words) <= {scorer.phrase_for(n) for n in train.FEATURE_NAMES}
+
+
+def test_ml_detector_rounds_the_rank_down(tmp_path, monkeypatch):
+    """99.98 is "99.9%", never "100%"."""
+    p, bundle = _trained_db(tmp_path, monkeypatch)
+    conn = db.connect(p)
+    try:
+        focal = {"card_id": _top_card(conn, bundle)}
+        scored = rules.evaluate(conn, [_ML_RULE], focal)[0].trigger_entity_ids[0]
+        conn.execute("UPDATE ml_scores SET score_percentile = 99.98 WHERE entity_id = ?", (scored,))
+        (total,) = conn.execute(
+            "SELECT COUNT(*) FROM ml_scores WHERE model_version = ?", (bundle["model_version"],)
+        ).fetchone()
+        (d,) = rules.evaluate(conn, [_ML_RULE], focal)
+    finally:
+        conn.close()
+    assert d.inputs[0] == {
+        "label": "Scored higher than",
+        "value": f"99.9% of {total:,} transactions",
+    }
 
 
 def test_ml_detector_surfaces_the_earliest_alerting_transaction(tmp_path, monkeypatch):
@@ -141,9 +154,8 @@ def test_ml_detector_survives_missing_ml_scores_table(tmp_path, monkeypatch):
     d = decisions[0]
     assert d.verdict == "MODEL ANOMALY"
     assert 0.0 < d.severity <= 1.0  # score-based fallback, not the percentile band
-    # Reason codes survive; only the population-context evidence degrades out.
-    assert any(e["label"].startswith(("Top model factor", "Factor")) for e in d.evidence)
-    assert not any(e["label"] == "Population context" for e in d.evidence)
+    # The reasons survive; only the rank among the scored transactions degrades out.
+    assert [i["label"] for i in d.inputs] == ["What raised the score"]
 
 
 def test_ml_detector_degrades_to_empty_without_artifact(tmp_path, monkeypatch):

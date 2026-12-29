@@ -1,11 +1,12 @@
 /**
- * The buttons at the foot of the Paths menu: Join pinned (G5, T25) and New path (G6, T33). Pins are made
+ * Join pinned, at the foot of the side Paths, and New path, in the head of the left list. Pins are made
  * through the real marks store and the memory backing, records are entities
  * the real case lookup finds through the pivot data, and a slow or counted press is made by wrapping the
  * store's own createPath, never by mocking the store.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { NewPathButton } from "./NewPathButton";
 import { PathButtons } from "./PathButtons";
 import { usePathSession } from "./path-session";
 import { NOTE_TIME, SCENARIO } from "../notes/test-support";
@@ -62,7 +63,7 @@ afterEach(() => {
 
 const join = () => screen.getByRole("button", { name: /^Join pinned/ });
 
-describe("PathButtons: Join pinned (T25)", () => {
+describe("Join pinned", () => {
   it("is a button named Join pinned with the number of stops a press makes at its right", async () => {
     await pin(3, 1, 2);
     render(<PathButtons />);
@@ -72,30 +73,23 @@ describe("PathButtons: Join pinned (T25)", () => {
     expect(join().getAttribute("data-tip")).toBe(PATH_WORDS.tips.joinPinned);
   });
 
-  it("counts only pinned records that are in the data and have a time, and shows the count under two too", async () => {
-    await pin(1);
+  it("counts only pinned records that are in the data and have a time", async () => {
+    await pin(1, 2);
     await act(async () => void (await useMarksStore.getState().togglePin({ kind: "stop", id: "rec-gone" })));
     render(<PathButtons />);
-    expect(join().textContent).toContain("1");
-    expect(join().textContent).not.toContain("2");
+    expect(join().textContent).toBe("Join pinned2");
   });
 
-  it("shows 0 with nothing pinned", () => {
-    render(<PathButtons />);
-    expect(join().textContent).toContain("0");
-  });
-
-  it("is disabled under two pinned records, says why, and a press makes no path", async () => {
+  it("is not there until two records that can be joined are pinned", async () => {
+    const { container } = render(<PathButtons />);
+    expect(container.firstChild).toBeNull();
     await pin(1);
-    const spy = vi.fn(useMarksStore.getState().createPath);
-    useMarksStore.setState({ createPath: spy });
-    render(<PathButtons />);
-    expect(join().getAttribute("aria-disabled")).toBe("true");
-    expect(join().getAttribute("data-tip")).toBe(PATH_WORDS.tips.joinUnderTwo);
-    await act(async () => {
-      fireEvent.click(join());
-    });
-    expect(spy).not.toHaveBeenCalled();
+    await act(async () => void (await useMarksStore.getState().togglePin({ kind: "stop", id: "rec-gone" })));
+    expect(container.firstChild).toBeNull();
+    await pin(2);
+    expect(join().getAttribute("aria-disabled")).toBe("false");
+    await pin(2);
+    expect(container.firstChild).toBeNull();
   });
 
   it("is disabled while a draft is open, with the drawing sentence", async () => {
@@ -159,6 +153,8 @@ describe("PathButtons: Join pinned (T25)", () => {
   });
 
   it("colours the disabled state faint and never fades any element by opacity", async () => {
+    await pin(1, 2);
+    usePathSession.getState().start("Path 1");
     const { container } = render(<PathButtons />);
     expect(join().style.color).toBe("var(--text-faint)");
     const faded = [...container.querySelectorAll<HTMLElement>("*")].filter(
@@ -177,18 +173,19 @@ describe("PathButtons: Join pinned (T25)", () => {
 
 const newPath = () => screen.getByRole("button", { name: "New path" });
 
-describe("PathButtons: New path (T33)", () => {
-  it("is a button named New path with the lens before the words, above Join pinned, and a tooltip", () => {
-    render(<PathButtons />);
-    expect(newPath().querySelector('svg[data-glyph="lens"]')).not.toBeNull();
+describe("New path", () => {
+  it("is a button of words alone with a tooltip, and stands in the list's head only", () => {
+    render(<NewPathButton />);
     expect(newPath().textContent).toBe("New path");
+    expect(newPath().querySelector("svg")).toBeNull();
     expect(newPath().getAttribute("aria-pressed")).toBeNull();
     expect(newPath().getAttribute("data-tip")).toBe(PATH_WORDS.tips.newPath);
-    expect(newPath().compareDocumentPosition(join()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    render(<PathButtons />);
+    expect(screen.getAllByRole("button", { name: "New path" })).toHaveLength(1);
   });
 
   it("a press starts a draft under the default name, Path 1 with no saved path", () => {
-    render(<PathButtons />);
+    render(<NewPathButton />);
     expect(newPath().getAttribute("aria-disabled")).toBe("false");
     fireEvent.click(newPath());
     expect(usePathSession.getState().draft).toEqual({ name: "Path 1", stops: [], asking: false, saving: false, refused: null });
@@ -196,17 +193,16 @@ describe("PathButtons: New path (T33)", () => {
 
   it("the default name follows the saved paths", async () => {
     await act(async () => void (await useMarksStore.getState().createPath([ref(1), ref(2)], "Path 4")));
-    render(<PathButtons />);
+    render(<NewPathButton />);
     fireEvent.click(newPath());
     expect(usePathSession.getState().draft?.name).toBe("Path 5");
   });
 
   it("is disabled while a draft is open, with the drawing sentence, and a press changes nothing", () => {
     usePathSession.getState().start("Path 1");
-    render(<PathButtons />);
+    render(<NewPathButton />);
     expect(newPath().getAttribute("aria-disabled")).toBe("true");
     expect(newPath().getAttribute("data-tip")).toBe(PATH_WORDS.tips.drawingBusy);
-    expect(newPath().style.color).toBe("var(--text-faint)");
     fireEvent.click(newPath());
     expect(usePathSession.getState().draft?.name).toBe("Path 1");
   });
@@ -215,20 +211,10 @@ describe("PathButtons: New path (T33)", () => {
     for (let i = 0; i < 20; i++) {
       await act(async () => void (await useMarksStore.getState().createPath([ref(1), ref(2)], `Made ${i + 1}`)));
     }
-    render(<PathButtons />);
+    render(<NewPathButton />);
     expect(newPath().getAttribute("aria-disabled")).toBe("true");
     expect(newPath().getAttribute("data-tip")).toBe(PATH_WORDS.tips.limit);
     fireEvent.click(newPath());
     expect(usePathSession.getState().draft).toBeNull();
-  });
-
-  it("the enabled button is in the text tone, and neither button is faded", () => {
-    const { container } = render(<PathButtons />);
-    expect(newPath().style.color).toBe("var(--text)");
-    const faded = [...container.querySelectorAll<HTMLElement>("*")].filter(
-      (el) => [...el.classList].some((c) => /(^|:)opacity-/.test(c)) || el.style.opacity !== "",
-    );
-    expect(faded).toEqual([]);
-    expect(container.querySelector("[disabled]")).toBeNull();
   });
 });

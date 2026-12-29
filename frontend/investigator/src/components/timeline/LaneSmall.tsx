@@ -1,9 +1,8 @@
 /**
  * LaneSmall: the folded lane's small version: the lane keeps its bars and its number at the line, on one line of 25 px. The
- * name stands in the name column, with the unit, the step and the plot's range under it, and the
- * plot stands beside it, so a folded lane reads as one more row.
+ * name stands in the name column and the plot beside it, so a folded lane reads as one more row.
  *
- * It is a whole piece and not a part of `MagnitudeLane`, which is not edited: it draws its own
+ * It is a whole piece and not a part of `MagnitudeLane`: it draws its own
  * bars (the lane model gives the pieces, as the open lane takes them), the head's line and veil
  * (`HeadSled`) and the number at the line (`LaneFigure`).
  * What changes at a playhead tick is in those two alone; the bars and the name are memoised on the
@@ -11,16 +10,12 @@
  *
  * The small version is not the open plot: it carries `data-lane-small-plot` and never
  * `data-magnitude-plot`, which is the lane check's selector for an open plot. The name button
- * reads as not expanded, since the open plot stays hidden, and it names no element with
- * `aria-controls` unless its owner passes the id of the open plot. Its tooltip is its description,
+ * reads as not expanded, since the open plot stays hidden. Its tooltip is its description,
  * so the words that say how many bars the plot cuts are reached by keyboard focus and not by
  * hover alone. The name button carries the one closed fold mark (`FoldMark`), the same drawing the
  * open lane's button turns a quarter turn.
- *
- * Not yet mounted: `MagnitudeLane` takes a small version through its `foldedView` slot, and the
- * mount (INT-5) decides what becomes of the header's own fold button above it.
  */
-import { memo, type ReactElement } from "react";
+import { Fragment, memo, type ReactElement } from "react";
 import { tip } from "../ui/Tip";
 import { BAR_FOCUS_RING, GUTTER } from "../../lib/bar-metrics";
 import { SMALL_LABEL_GAP_PX } from "../../lib/bar-metrics-small";
@@ -30,8 +25,7 @@ import { FoldMark } from "./FoldMark";
 import type { BucketGrid } from "../../lib/head-edge";
 import { amount, span } from "../../lib/time-words";
 import { foldTail } from "../../lib/tooltip-words/head";
-import { laneBarWords } from "../../lib/tooltip-words/lane";
-import { LANE_PART, laneSmallWords } from "../../lib/tooltip-words/lane-small";
+import { LANE_PART, laneBarWords, laneFoldWords } from "../../lib/tooltip-words/lane";
 import {
   LANE_EDGE_VAR,
   LANE_FILL_ALPHA,
@@ -39,15 +33,14 @@ import {
   barPieces,
   barWidthPct,
   cssRgb,
-  formatScaleNumber,
-  formatStep,
   lanePlotLabel,
+  laneTitle,
   type LaneBar,
   type LaneModel,
   type LanesSlot,
 } from "../../lib/timeline-lanes";
 import type { TimelineProjector } from "../../lib/timeline-projector";
-import { useClockForm } from "../../store/clock-form";
+import { useTimeForm } from "../../hooks/useMoment";
 
 interface LaneSmallProps {
   lane: LaneModel;
@@ -61,16 +54,10 @@ interface LaneSmallProps {
   inset?: number;
   /** The name of the one row the lane shows alone; left out, the lane adds all rows. */
   whose?: string;
-  /** The id of the open plot, when its owner has one in the document. Left out, no `aria-controls`
-   *  is written, since a control may not name an element that is not there. */
-  controls?: string;
   /** The plot's width in px, when its owner knows it. Left out, the number reads the width from
    *  the page. */
   plotPx?: number;
 }
-
-/** The lane's name as the words spell it: the node's label, a dot and the quantity's label. */
-const nameOf = (lane: LaneModel): string => (lane.label ? `${lane.nodeLabel} · ${lane.label}` : lane.nodeLabel);
 
 interface BarProps {
   bar: LaneBar;
@@ -116,25 +103,23 @@ function Bar({ bar, lane, left, width, words }: BarProps) {
 const SmallBars = memo(function SmallBars({ lane, project, whose }: { lane: LaneModel; project: TimelineProjector; whose: string | undefined }) {
   const width = barWidthPct(lane, project);
   // The hour in a bar's words follows the clock's switch. It is a setting, not a tick.
-  const h24 = useClockForm((s) => s.h24);
-  const name = nameOf(lane);
+  const form = useTimeForm();
+  const name = laneTitle(lane);
   const top = amount(lane.scale.top, lane.unit);
   const bars: ReactElement[] = [];
   for (const bar of lane.bars) {
     const left = project.pct(bar.t);
     // Reaches into the window: its own left edge under 100 and its own right edge above 0.
     if (left < 100 && left + width > 0) {
-      const words = laneBarWords(name, whose, span(bar.t, lane.step, h24 ? "24h" : "12h"), amount(bar.value, lane.unit), bar.cut ? top : null);
+      const words = laneBarWords(name, whose, span(bar.t, lane.step, form), amount(bar.value, lane.unit), bar.cut ? top : null);
       bars.push(<Bar key={bar.t} bar={bar} lane={lane} left={left} width={width} words={words} />);
     }
   }
   return <>{bars}</>;
 });
 
-export const LaneSmall = memo(function LaneSmall({ lane, slot, onToggle, head, formatTime, inset = GUTTER, whose, controls, plotPx }: LaneSmallProps) {
-  const step = formatStep(lane.step);
-  const name = nameOf(lane);
-  const words = laneSmallWords(name, lane.unit, step, whose, amount(lane.scale.top, lane.unit), lane.scale.above, amount(lane.scale.max, lane.unit));
+export const LaneSmall = memo(function LaneSmall({ lane, slot, onToggle, head, formatTime, inset = GUTTER, whose, plotPx }: LaneSmallProps) {
+  const name = laneTitle(lane);
   return (
     <div data-lane-small={lane.id} {...(whose ? { "data-lane-small-whose": whose } : {})} className="flex">
       <div className="shrink-0 font-mono text-[8px] uppercase tracking-[0.18em]" style={{ width: inset, height: LANE_PLOT_PX + 1 }}>
@@ -142,30 +127,26 @@ export const LaneSmall = memo(function LaneSmall({ lane, slot, onToggle, head, f
           type="button"
           data-lane-small-name
           aria-expanded={false}
-          {...(controls ? { "aria-controls": controls } : {})}
-          {...tip(words)}
+          {...tip(laneFoldWords(lane, whose, false))}
           onClick={() => onToggle(lane.kind)}
           // `uppercase` again here: the app's reset sets a button's text-transform to none.
-          className={`flex h-3 w-full min-w-0 items-center whitespace-nowrap uppercase leading-3 text-text ${BAR_FOCUS_RING}`}
+          className={`flex h-full w-full min-w-0 items-center text-left uppercase leading-3 text-text ${BAR_FOCUS_RING}`}
         >
           <FoldMark open={false} />
-          {/* While one row is alone the first line is that row's name: it says whose bars these are.
-              One line, cut with an ellipsis, held SMALL_LABEL_GAP_PX short of the plot. The gap is the
-              span's own padding (the button has none) because the lane check takes a label's end as
-              its box's right edge less its own padding. The whole name stays in the tooltip. */}
-          <span className="min-w-0 truncate" style={{ paddingRight: SMALL_LABEL_GAP_PX }}>
-            {whose ?? name}
+          {/* While one row is alone the name is that row's: it says whose bars these are.
+              Two lines at most, because two lanes of one kind differ at the end of the name, held
+              SMALL_LABEL_GAP_PX short of the plot. The gap is the span's own padding (the button has
+              none) because the lane check takes a label's end as its box's right edge less its own
+              padding. The whole name stays in the tooltip. */}
+          <span className="line-clamp-2 min-w-0 py-0.5" style={{ paddingRight: SMALL_LABEL_GAP_PX }}>
+            {/* A line may also end after a slash ("Authorizations/transfers"). */}
+            {(whose ?? name).split("/").map((part, i) => (i === 0 ? part : <Fragment key={i}>/<wbr />{part}</Fragment>))}
           </span>
           <span data-lane-small-words className="sr-only">
             {" "}
             {foldTail("small", LANE_PART)}
           </span>
         </button>
-        {/* The unit, the step and the plot's range, so the scale stays on screen. How many bars the
-            plot cuts, and the largest, are in the button's words. */}
-        <div data-lane-small-range className="h-3 truncate whitespace-nowrap pl-[11px] leading-3 text-[color:var(--caption-on-glass)]" style={{ paddingRight: SMALL_LABEL_GAP_PX }}>
-          {`${lane.unit}${step ? `${lane.unit ? " / " : ""}${step}` : ""} · 0 to ${formatScaleNumber(lane.scale.top)}`}
-        </div>
       </div>
       <div
         role="img"
@@ -178,7 +159,7 @@ export const LaneSmall = memo(function LaneSmall({ lane, slot, onToggle, head, f
       >
         <SmallBars lane={lane} project={slot.project} whose={whose} />
         <HeadSled project={slot.project} grids={head.grids} />
-        <LaneFigure laneId={lane.id} lane={lane} project={slot.project} name={name} {...(plotPx !== undefined ? { plotPx } : {})} />
+        <LaneFigure laneId={lane.id} lane={lane} project={slot.project} name={name} keep {...(plotPx !== undefined ? { plotPx } : {})} />
       </div>
     </div>
   );

@@ -11,7 +11,7 @@
 //   R8 at most 20 words in an instruction, 25 in a description (the time left counts as 8 words)
 //   R9 a subject, a verb and its articles           R11 one instruction in a sentence
 // R1 (the approved dictionary) is not checked: the dictionary is not at hand. R2 is a judgment.
-// A title line (a name) and the `hour · value` line are labels, not sentences, and keep their words.
+// A title line (a name) and the `hour, value` line are labels, not sentences, and keep their words.
 // Words follow B5's lane.ts and the rows' file: "playhead" for the moving time, "fold" and "open"
 // for a control. "The Timeline" names the whole bar, because "bar" is a lane's bar in those files.
 
@@ -99,8 +99,9 @@ export function foldTail(state: FoldState, part: string): string {
   return `It is folded. It shows its name alone. Press to open ${part}.`;
 }
 
-/** The lane's number at the line: its name, then the hour and the value. Both lines are labels
- *  (no full stop), so they keep their words. */
-export function laneFigureWords(name: string, hour: string, value: string): string[] {
-  return [`${name} at the playhead`, `${hour} · ${value}`];
+/** The lane's number at the line: its name, then the hour and the value. `over` is for the number of an
+ *  hour that has ended, which stays until the next bar begins. Both lines are labels (no full stop), so
+ *  they keep their words. */
+export function laneFigureWords(name: string, hour: string, value: string, over = false): string[] {
+  return [over ? `${name}, the last value before the playhead` : `${name} at the playhead`, `${hour}, ${value}`];
 }

@@ -123,8 +123,10 @@ def _print_freeze_gate(readback: list[dict], summary: dict) -> None:
     print(f"  pack DB           : {summary['db_path']}")
     print(f"  manifest          : {summary['manifest_path']}")
     print("\nInspect the pack, then to promote: copy the DB to data/ (repo root - the")
-    print("registry resolves manifest db paths against PROJECT_ROOT) and the manifest")
-    print("to backend/scenarios/. Full SOP: backend/generators/concordia/README.md")
+    print("registry resolves manifest db paths against PROJECT_ROOT). Copy the manifest")
+    print("to backend/scenarios/ only for a new scenario: one already there holds changes")
+    print("made by hand, which a copy would undo.")
+    print("Full SOP: backend/generators/concordia/README.md")
 
 
 if __name__ == "__main__":

@@ -6,26 +6,21 @@
 // its fixed hex everywhere. This resolver gives each one a MARK colour (a dot, a swatch, a line: 3 to 1 on
 // the surfaces a mark sits on) and a TEXT ink (4.5 to 1 on the panel and the window header).
 //
-// What it does: neon carries the manifest colour (dark: as declared; light: stepped to 3 to 1, and on
-// again until it stands apart from a kind listed before it); a colour-vision mode gives each kind the
+// What it does: the default and neon carry the manifest colour (dark: as declared; light: stepped to 3 to 1,
+// and on again until it stands apart from a kind listed before it); a colour-vision mode gives each kind the
 // colour of that mode's own ramp that is nearest to its manifest colour as that viewer sees it, with the
 // two themes decided together; monochrome gives each kind a step of an equal-ratio grey ladder.
 //
 // What it does not do: a kind that has a palette slot (entity-mapping.ts KIND_SLOT) never enters it, and
 // it holds no store, no DOM and no time. The hook that reads the stores is store/kind-ink.ts.
 //
-// Port of the designer's engine (the engine's constants are kept to the digit). Two departures:
-// dark neon returns the manifest hex without the engine's step-on (the default look does
-// not change), and in the light theme the floors are measured on the active mode's own glass (rainbow's
-// glass is lighter-filled than the other five, so its marks are held to its own, darker, surface).
-// The exported `atContrast` and `INK_BINDING_HEX` keep the firmed modes' surface; inside `storyInk` each
-// mode's own surface is used.
+// Port of the designer's engine (the engine's constants are kept to the digit). One departure: in dark the
+// manifest hex is returned without the engine's step-on.
 
 import type { ScenarioNode } from "../lib/scenarios";
-import { COLOR_MODES, THEMES, type ColorMode, type Theme } from "./axes";
+import { THEMES, type ColorMode, type Theme } from "./axes";
 import { KIND_SLOT } from "./entity-mapping";
 import {
-  compositeOver,
   contrastRatio,
   hslToRgb,
   legibleOnPanel,
@@ -55,50 +50,25 @@ const SAMPLES = ["r0", "r0|r1", "r1", "r1|r2", "r2", "r2|r3", "r3", "r3|r4", "r4
  *  lightness, so five policies; neon spends hue and never builds candidates. */
 const POLICIES = ["mark", 4, 5.5, 7.5, 10] as const;
 
-// --- the surfaces (the engine's constants; the light glass is each mode's own, see the header) ---
-
-const parseTriplet01 = (triplet: string): Rgb01 => {
-  const [r, g, b] = triplet.split(/\s+/).map((n) => parseInt(n, 10) / 255);
-  return [r, g, b];
-};
-const quantize8 = ([r, g, b]: Rgb01): Rgb01 => [
-  Math.round(r * 255) / 255,
-  Math.round(g * 255) / 255,
-  Math.round(b * 255) / 255,
-];
-
-/** The surface a mark must clear 3 to 1 on, in one theme and mode: the lightest of the theme's four
- *  surfaces in dark (panelTop), the darkest in light (the glass tint at its fill over black, in 8 bits:
- *  the Timeline's glass, the readout's reference, tokens.ts `readoutSurface`). The glass is the mode's own. */
-function bindingOf(theme: Theme, color: ColorMode): Rgb01 {
-  const m = PALETTES[theme][color].material;
-  return theme === "dark"
-    ? parseTriplet01(m.panelTop)
-    : quantize8(compositeOver(parseTriplet01(m.glassTint), m.glassFill, [0, 0, 0]));
-}
-const BINDING: Record<Theme, Record<ColorMode, Rgb01>> = {
-  dark: Object.fromEntries(COLOR_MODES.map((c) => [c, bindingOf("dark", c)])) as Record<ColorMode, Rgb01>,
-  light: Object.fromEntries(COLOR_MODES.map((c) => [c, bindingOf("light", c)])) as Record<ColorMode, Rgb01>,
-};
-
-/** The binding surface of the firmed modes (neon and the four others with the same glass fill), as hex. */
-export const INK_BINDING_HEX: Readonly<Record<Theme, string>> = {
-  dark: rgb01ToHex(BINDING.dark.neon),
-  light: rgb01ToHex(BINDING.light.neon),
-};
+// The engine's surface and text are constants, so a kind keeps the colour it has in a mode.
+/** The surface a mark must clear 3 to 1 on: lighter than the dark panel, darker than the light one, so a mark
+ *  holds on the panels with room to spare. */
+const BINDING: Record<Theme, Rgb01> = { dark: hexToRgb01("#222a36"), light: hexToRgb01("#d0d3d8") };
+/** The text a mark must stand apart from. */
+const TEXT: Record<Theme, string> = { dark: "#e6eaf0", light: "#10151c" };
 
 // --- colour arithmetic ported from the engine ---
 
-const markOf = (hex: string, theme: Theme, color: ColorMode): string =>
-  legibleOnPanel(hex, BINDING[theme][color], 3);
+const markOf = (hex: string, theme: Theme): string => legibleOnPanel(hex, BINDING[theme], 3);
 
 const textOf = (markHex: string, theme: Theme, color: ColorMode): string =>
   legibleOnPanel(markHex, inspectorSurfaceOf(PALETTES[theme][color]), INSPECTOR_TEXT_TARGET);
 
 /** The colour with hue and saturation held at the least lightness step (0.01) from the end of the
- *  lightness range that reaches contrast `c` on `bg`: lighter than `bg` in dark, darker in light. The
- *  float accumulation of the loop is the engine's, kept as it is. A different stepper from `markOf`'s. */
-function atContrastOn(hex: string, theme: Theme, c: number, bg: Rgb01): string {
+ *  lightness range that reaches contrast `c` on the binding surface: lighter than it in dark, darker in light.
+ *  The float accumulation of the loop is the engine's, kept as it is. A different stepper from `markOf`'s. */
+function atContrast(hex: string, theme: Theme, c: number): string {
+  const bg = BINDING[theme];
   const [h, s] = rgbToHsl(hexToRgb01(hex));
   const at = (l: number) => rgb01ToHex(hslToRgb(h, s, l));
   const bgLum = relativeLuminance(bg);
@@ -116,11 +86,6 @@ function atContrastOn(hex: string, theme: Theme, c: number, bg: Rgb01): string {
     if (relativeLuminance(rgb) < bgLum && contrastRatio(rgb, bg) >= c) return x;
   }
   return at(0);
-}
-
-/** `hex` stepped to contrast `c` on the binding surface of the firmed modes (INK_BINDING_HEX). */
-export function atContrast(hex: string, theme: Theme, c: number): string {
-  return atContrastOn(hex, theme, c, BINDING[theme].neon);
 }
 
 const mixHex = (a: string, b: string): string => {
@@ -195,14 +160,14 @@ export function inkDistance(a: string, b: string, color: ColorMode): number {
 
 const verdictMarks = (color: ColorMode, theme: Theme): string[] => {
   const v = PALETTES[theme][color].verdict;
-  return [v.pass, v.wait, v.queue].map((h) => markOf(h, theme, color));
+  return [v.pass, v.wait, v.queue].map((h) => markOf(h, theme));
 };
 
 /** `n` greys, equal in contrast ratio from the extreme (white in dark, black in light) down to the floor
  *  grey: the engine's ladder. */
-function ladder(n: number, theme: Theme, color: ColorMode): string[] {
+function ladder(n: number, theme: Theme): string[] {
   const ext = theme === "dark" ? "#ffffff" : "#000000";
-  const floorGrey = markOf(theme === "dark" ? "#1a1a1a" : "#f2f2f2", theme, color);
+  const floorGrey = markOf(theme === "dark" ? "#1a1a1a" : "#f2f2f2", theme);
   const le = relativeLuminance(hexToRgb01(ext)) + 0.05;
   const lf = relativeLuminance(hexToRgb01(floorGrey)) + 0.05;
   const out: string[] = [];
@@ -243,7 +208,7 @@ const newMarks = (): Marks => ({ dark: new Map(), light: new Map() });
 function monochromeMarks(K: InkKind[]): Marks {
   const out = newMarks();
   for (const theme of THEMES) {
-    const st = ladder(K.length, theme, "monochrome");
+    const st = ladder(K.length, theme);
     const rest = K.filter((k) => !k.decision).sort(
       (a, b) => relativeLuminance(hexToRgb01(b.hex)) - relativeLuminance(hexToRgb01(a.hex)),
     );
@@ -255,7 +220,7 @@ function monochromeMarks(K: InkKind[]): Marks {
   return out;
 }
 
-/** Neon: dark carries the manifest colour as declared. Light steps it to 3 to 1, and on to
+/** The default and neon: dark carries the manifest colour as declared. Light steps it to 3 to 1, and on to
  *  higher contrast, half a step at a time up to 13, until it stands SEPARATION from every kind listed
  *  before it. */
 function neonMarks(K: InkKind[]): Marks {
@@ -264,12 +229,12 @@ function neonMarks(K: InkKind[]): Marks {
   const given: string[] = [];
   const near = (hex: string): number => (given.length ? Math.min(...given.map((g) => dE(hex, g))) : 99);
   for (const k of K) {
-    let m = markOf(k.hex, "light", "neon");
+    let m = markOf(k.hex, "light");
     if (near(m) < SEPARATION) {
       let c = 3;
       while (near(m) < SEPARATION && c < 13) {
         c += 0.5;
-        m = atContrastOn(k.hex, "light", c, BINDING.light.neon);
+        m = atContrast(k.hex, "light", c);
       }
     }
     given.push(m);
@@ -294,15 +259,11 @@ function nearestMarks(K: InkKind[], color: ColorMode): Marks {
   const reserved: Record<Theme, string[]> = { dark: [], light: [] };
   for (const k of K.filter((x) => x.decision)) {
     for (const t of THEMES) {
-      const m = markOf(PALETTES[t][color].alarm, t, color);
+      const m = markOf(PALETTES[t][color].alarm, t);
       reserved[t].push(m);
       out[t].set(k.kind, m);
     }
   }
-  const text: Record<Theme, string[]> = {
-    dark: [PALETTES.dark[color].neutral.text],
-    light: [PALETTES.light[color].neutral.text],
-  };
   const verdict: Record<Theme, string[]> = { dark: verdictMarks(color, "dark"), light: verdictMarks(color, "light") };
 
   const C: Candidate[] = [];
@@ -310,7 +271,7 @@ function nearestMarks(K: InkKind[], color: ColorMode): Marks {
     for (const pol of POLICIES) {
       const at = (t: Theme) => {
         const raw = sampleRaw(color, t, name);
-        return pol === "mark" ? markOf(raw, t, color) : atContrastOn(raw, t, pol, BINDING[t][color]);
+        return pol === "mark" ? markOf(raw, t) : atContrast(raw, t, pol);
       };
       const hex = { dark: at("dark"), light: at("light") };
       if (THEMES.some((t) => minTo(hex[t], verdict[t]) < VERDICT_GUARD)) continue;
@@ -320,7 +281,7 @@ function nearestMarks(K: InkKind[], color: ColorMode): Marks {
 
   const left = K.filter((k) => !k.decision);
   while (left.length) {
-    const clear = (c: Candidate) => THEMES.every((t) => minTo(c.hex[t], [...reserved[t], ...text[t]]) >= SEPARATION);
+    const clear = (c: Candidate) => THEMES.every((t) => minTo(c.hex[t], [...reserved[t], TEXT[t]]) >= SEPARATION);
     const ok = C.filter(clear);
     let bestKind: InkKind | null = null;
     let bestCand: Candidate | null = null;
@@ -340,7 +301,7 @@ function nearestMarks(K: InkKind[], color: ColorMode): Marks {
       bestKind = left[0];
       let best = -1;
       for (const c of C) {
-        const dd = Math.min(...THEMES.map((t) => minTo(c.hex[t], [...reserved[t], ...text[t]])));
+        const dd = Math.min(...THEMES.map((t) => minTo(c.hex[t], [...reserved[t], TEXT[t]])));
         if (dd > best) {
           best = dd;
           bestCand = c;
@@ -351,7 +312,7 @@ function nearestMarks(K: InkKind[], color: ColorMode): Marks {
     // kind keeps its own mark colour. No shipped mode drops them all.
     const hex: Record<Theme, string> = bestCand
       ? bestCand.hex
-      : { dark: markOf(bestKind.hex, "dark", color), light: markOf(bestKind.hex, "light", color) };
+      : { dark: markOf(bestKind.hex, "dark"), light: markOf(bestKind.hex, "light") };
     for (const t of THEMES) {
       out[t].set(bestKind.kind, hex[t]);
       reserved[t].push(hex[t]);
@@ -364,7 +325,7 @@ function nearestMarks(K: InkKind[], color: ColorMode): Marks {
 type Both = Record<Theme, ReadonlyMap<string, KindInk>>;
 
 function computeBoth(K: InkKind[], color: ColorMode): Both {
-  const marks = color === "monochrome" ? monochromeMarks(K) : color === "neon" ? neonMarks(K) : nearestMarks(K, color);
+  const marks = color === "monochrome" ? monochromeMarks(K) : color === "neon" || color === "quiet" ? neonMarks(K) : nearestMarks(K, color);
   const own = (theme: Theme): ReadonlyMap<string, KindInk> => {
     // Built in manifest order, whatever order the marks were decided in.
     const m = new Map<string, KindInk>();

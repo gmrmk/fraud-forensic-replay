@@ -12,10 +12,10 @@ export function odometerDigits(n: number): number[] {
 }
 
 /** Odometer roll duration (ms), scaled to the playback rate so the wheels track
- *  the playhead: 1x = `base`, faster = quicker, slowmo = longer, reverse uses the
+ *  the playhead: 1x = 500, faster = quicker, slowmo = longer, reverse uses the
  *  same |rate| (direction is carried by the value changing, not the duration).
- *  Paused (rate 0) -> 1x. Clamped to [min, max]. */
-export function rollDurationMs(rate: number, base = 500, min = 70, max = 1600): number {
+ *  Paused (rate 0) -> 1x. Clamped to 70 to 1600. */
+export function rollDurationMs(rate: number): number {
   const speed = Math.abs(rate) || 1;
-  return Math.min(max, Math.max(min, Math.round(base / speed)));
+  return Math.min(1600, Math.max(70, Math.round(500 / speed)));
 }

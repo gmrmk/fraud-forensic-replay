@@ -33,6 +33,7 @@ const BASE: Props = {
   dim: false,
   open: false,
   onOpen: () => {},
+  onContext: () => {},
 };
 
 const button = () => screen.getByRole("button", { name: NAME }) as HTMLElement;
@@ -133,6 +134,34 @@ describe("TimelineMark", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith("stop:rec-1", 321);
     expect(reached).toBe(0);
+  });
+
+  it("a right-click hands the record's key and the event to onContext, opens nothing, and the press is the caller's to prevent", () => {
+    const onOpen = vi.fn();
+    // React clears an event's currentTarget once the handler returns: what it was is read inside the call.
+    const seen: { key: string; x: number; target: EventTarget | null }[] = [];
+    const onContext = vi.fn((key: string, e: { clientX: number; currentTarget: EventTarget | null }) => {
+      seen.push({ key, x: e.clientX, target: e.currentTarget });
+    });
+    render(<TimelineMark {...BASE} onOpen={onOpen} onContext={onContext} />);
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 77, clientY: 12 });
+    button().dispatchEvent(ev);
+    expect(onContext).toHaveBeenCalledTimes(1);
+    // The second argument is React's event for the same press: its position and target are the press's.
+    expect(seen).toEqual([{ key: "stop:rec-1", x: 77, target: button() }]);
+    expect(onOpen).not.toHaveBeenCalled();
+    // The mark itself decides nothing about the browser's own menu: the handler it calls does.
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("re-renders its plate on a new onContext identity, and not on the same one", () => {
+    const onContext = vi.fn();
+    const { rerender } = render(<TimelineMark {...BASE} onContext={onContext} />);
+    const first = counts.plate;
+    rerender(<TimelineMark {...BASE} onContext={onContext} lines={[...LINES]} />);
+    expect(counts.plate).toBe(first);
+    rerender(<TimelineMark {...BASE} onContext={vi.fn()} />);
+    expect(counts.plate).toBeGreaterThan(first);
   });
 
   it("rowPx 30 hangs the button at calc(100% + 30px); no rowPx and rowPx 0 keep top 100%", () => {

@@ -48,7 +48,7 @@ function draw(onFocusRow?: (key: string | null) => void) {
   return render(
     <TrackRows
       set={set} ticks={rowTicks(events)} slot={{ project, onPlotMouseDown: () => {} }} grids={[{ step: HOUR, firstBucketStart: T0 }]}
-      mirror prominence={0.5} paint={(k) => `rgb(var(--${k}-rgb))`} onPanel={(k) => `var(--${k}-on-panel)`}
+      mirror prominence={0.5} onPanel={(k) => `var(--${k}-on-panel)`}
       kindFor={(k) => k} kindLabel={(k) => k} open onToggle={() => {}} onActivate={() => {}} listId="rows-list"
       soloKey={null} onSolo={() => {}} plotPx={1000} onFocusRow={onFocusRow}
     />,

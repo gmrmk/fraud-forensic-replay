@@ -239,7 +239,7 @@ def test_transactions_and_logins_scope_to_focal(tmp_path):
     """The legacy /api/transactions + /api/logins default to the active
     scenario's focal card/account, so a population-seeded DB still tells ONE
     customer's story (the canonical case), not all of its cardholders. An
-    explicit param overrides the focal default."""
+    explicit card_id overrides the focal default."""
     dbfile = tmp_path / "data" / "focal.db"
     init_db(dbfile)
     conn = connect(dbfile)
@@ -278,6 +278,5 @@ def test_transactions_and_logins_scope_to_focal(tmp_path):
     # card-fraud declares focal {card_id: card-marcus-visa-001, account_id: acct-marcus-cc-001}.
     assert sorted(r["id"] for r in main.transactions()) == ["m1", "m2"]
     assert [r["id"] for r in main.logins()] == ["lm"]
-    # An explicit param overrides the focal default (drill into another card).
+    # An explicit card_id overrides the focal default (drill into another card).
     assert [r["id"] for r in main.transactions(card_id="card-9999")] == ["x1"]
-    assert [r["id"] for r in main.logins(account_id="acct-9999")] == ["lx"]

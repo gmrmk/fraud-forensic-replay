@@ -53,6 +53,8 @@ function props(over: Partial<TimelinePileProps> = {}): TimelinePileProps {
     onToggle: () => {},
     onFold: () => {},
     onMemberOpen: () => null,
+    onMemberContext: () => {},
+    onPileContext: () => {},
     ...over,
   };
 }
@@ -276,9 +278,69 @@ describe("TimelinePile, unfolded", () => {
   });
 });
 
+describe("TimelinePile, a right-click", () => {
+  const press = (el: HTMLElement) => {
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 55, clientY: 9 });
+    el.dispatchEvent(ev);
+    return ev;
+  };
+
+  it("on the pile's plate hands all the pile's records to onPileContext, folded or not, and nothing else happens", () => {
+    const fns = { onToggle: vi.fn(), onFold: vi.fn(), onMemberOpen: vi.fn(() => null), onMemberContext: vi.fn(), onPileContext: vi.fn() };
+    const { rerender } = render(<TimelinePile {...props(fns)} />);
+    press(pileButton());
+    expect(fns.onPileContext).toHaveBeenLastCalledWith(
+      MEMBERS.map((m) => m.recordKey),
+      expect.anything(),
+    );
+    expect(fns.onMemberContext).not.toHaveBeenCalled();
+    expect(fns.onToggle).not.toHaveBeenCalled();
+    expect(fns.onFold).not.toHaveBeenCalled();
+    expect(fns.onMemberOpen).not.toHaveBeenCalled();
+    expect(pileButton().getAttribute("aria-expanded")).toBe("false");
+    rerender(<TimelinePile {...props({ ...fns, unfolded: true })} />);
+    press(pileButton());
+    expect(fns.onPileContext).toHaveBeenCalledTimes(2);
+    expect(pileButton().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("on a member's plate hands that member's key and the event to onMemberContext, and neither opens, folds nor moves focus", () => {
+    // React clears an event's currentTarget once the handler returns: what it was is read inside the call.
+    const seen: { key: string; x: number; target: EventTarget | null }[] = [];
+    const fns = {
+      onToggle: vi.fn(),
+      onFold: vi.fn(),
+      onMemberOpen: vi.fn(() => null),
+      onMemberContext: vi.fn((key: string, e: { clientX: number; currentTarget: EventTarget | null }) => {
+        seen.push({ key, x: e.clientX, target: e.currentTarget });
+      }),
+    };
+    render(<TimelinePile {...props({ ...fns, unfolded: true })} />);
+    const before = document.activeElement;
+    press(memberButtons()[1]);
+    expect(fns.onMemberContext).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([{ key: "stop:rec-2", x: 55, target: memberButtons()[1] }]);
+    expect(fns.onMemberOpen).not.toHaveBeenCalled();
+    expect(fns.onFold).not.toHaveBeenCalled();
+    expect(fns.onToggle).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(before);
+  });
+});
+
 describe("TimelinePile, what a tick re-renders", () => {
   beforeEach(() => {
     counts.plate = 0;
+  });
+
+  it("a new onMemberContext identity re-renders the members, the same one does not", () => {
+    const fns = { onToggle: vi.fn(), onFold: vi.fn(), onMemberOpen: vi.fn(() => null), onMemberContext: vi.fn() };
+    const base = props({ unfolded: true, ...fns });
+    const { rerender } = render(<TimelinePile {...base} />);
+    const first = counts.plate;
+    rerender(<TimelinePile {...base} lines={[...base.lines]} />);
+    expect(counts.plate).toBe(first);
+    rerender(<TimelinePile {...base} onMemberContext={vi.fn()} />);
+    expect(counts.plate).toBeGreaterThan(first);
   });
 
   it("the same values in new objects re-render no plate", () => {

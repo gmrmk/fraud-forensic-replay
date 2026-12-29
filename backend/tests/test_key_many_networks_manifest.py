@@ -67,7 +67,7 @@ SECTIONS = {
         ("load", "Load", ["input_tokens_m", "error_responses", "peak_hour_utc"]),
     ],
     "signin": [
-        ("sign-in", "Sign-in", ["seat_id", "org_id", "outcome", "method", "client", "timestamp",
+        ("sign-in", "Login", ["seat_id", "org_id", "outcome", "method", "client", "timestamp",
             "seconds_since_previous", "km_from_previous"]),
         ("address", "Address", ["network_id", "network_type", "ip", "city", "country"]),
     ],
@@ -93,16 +93,14 @@ PIVOTABLE = {
     "request_sample": ["principal_id", "network_id"],
     "decision": ["org_id"],
 }
-# What the three new nodes show as a headline: label, palette, primary, secondary. The middle dot
-# of a template is built from its code point so this file holds no such character.
-DOT = chr(0xB7)
+# What the three new nodes show as a headline: label, palette, primary, secondary.
 NEW_NODES = {
-    "signin": ("Sign-in", "#ff9bd2", f"${{outcome}} {DOT} ${{seat_id}}",
-        f"${{network_id}} {DOT} ${{city}}"),
-    "key_event": ("Key event", "#a5d6ff", f"${{event}} {DOT} ${{principal_id}}",
-        f"${{seat_id}} {DOT} ${{city}}"),
-    "request_sample": ("Request", "#56d4dd", f"${{response_code}} {DOT} ${{endpoint}}",
-        f"${{network_id}} {DOT} ${{city}}"),
+    "signin": ("Login", "#ff9bd2", "${outcome}, ${seat_id}",
+        "${network_id}, ${city}"),
+    "key_event": ("Key event", "#a5d6ff", "${event}, ${principal_id}",
+        "${seat_id}, ${city}"),
+    "request_sample": ("Request", "#56d4dd", "${response_code}, ${endpoint}",
+        "${network_id}, ${city}"),
 }  # fmt: skip
 
 
@@ -132,7 +130,7 @@ def client():
 
 def test_the_manifest_declares_nine_file_backed_kinds_and_no_rule(manifest, raw):
     assert manifest.id == "key-many-networks"
-    assert manifest.label == "Platform · one key, many networks"
+    assert manifest.label == "Platform, one key on many networks"
     assert manifest.kinds == list(km.KINDS)
     assert all(n["source"] == "json" for n in manifest.nodes)
     assert manifest.db_path.exists() and manifest.db_path.name == "key-many-networks.db"
@@ -389,7 +387,7 @@ def test_no_node_words_a_conclusion(raw):
 def test_the_pack_serves_its_rows_through_the_api(client, pack):
     assert client.post("/api/scenario/select", json={"id": "key-many-networks"}).status_code == 200
     served = client.get("/api/scenario").json()
-    assert served["label"] == "Platform · one key, many networks" and served["home"]["zoom"] == 1.4
+    assert served["label"] == "Platform, one key on many networks" and served["home"]["zoom"] == 1.4
     for kind in km.KINDS:
         assert client.get("/api/entities", params={"kind": kind}).json() == pack[kind]
     assert client.get("/api/entities", params={"kind": "auth"}).json() == []

@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { InspectorField } from "./InspectorField";
 import { FieldIcon, KindIcon } from "./LibraryIcon";
 import { codeOf } from "../../lib/code-text";
 import { VOCABULARY } from "../../lib/icons";
 import type { ScenarioFieldWords, ScenarioNode } from "../../lib/scenarios";
 import { useSchema } from "../../store/schema";
+import { useMatches } from "../../store/matches";
 
 /**
  * Instrument-B: the inspector field label adopts the shared Eyebrow
@@ -78,7 +79,7 @@ describe("InspectorField", () => {
     expect(container.querySelector("span.float-left")?.getAttribute("data-tip")).toBe("Payee ID");
   });
 
-  it("without a field, draws no icon and no tooltip (a rule trace, a decision's notes)", () => {
+  it("without a field, draws no icon and no tooltip (a rule's values, a decision's notes)", () => {
     const { container } = render(<InspectorField label="Acquirer" value="Zellmere" />);
     expect(container.querySelector("svg")).toBeNull();
     expect(container.querySelector("span.float-left")?.hasAttribute("data-tip")).toBe(false);
@@ -139,7 +140,6 @@ describe("InspectorField", () => {
     // The section primitive draws no icon and takes no field.
     expect(readFileSync(resolve(here, "InspectorSection.tsx"), "utf8")).not.toMatch(/FieldIcon|LibraryIcon|\bfield\b/);
     const OUT = [
-      "../pivot/RuleTraceWindow.tsx",
       "../verdict/NotesBody.tsx",
     ];
     for (const file of OUT) {
@@ -196,5 +196,38 @@ describe("the library icon", () => {
     expect(svg.classList.contains("inline-block")).toBe(true);
     for (const c of Array.from(svg.classList)) expect(c).not.toMatch(/^(text-\[|w-|h-)/);
     expect(svg.style.color).not.toBe("");
+  });
+});
+
+describe("InspectorField words", () => {
+  it("the hover names the row as the row prints it", () => {
+    render(<InspectorField label="To Country" field="derived_travel_to_country" value="NG" />);
+    expect(screen.getByText("To country").parentElement).toHaveAttribute("data-tip", "To country");
+  });
+
+  it("writes a coded value out in words", () => {
+    render(<InspectorField label="Auth Method" field="auth_method" value="password+otp" />);
+    expect(screen.getByText("Password and one-time code")).toBeInTheDocument();
+  });
+});
+
+describe("InspectorField icon as a button", () => {
+  beforeEach(() => useMatches.setState({ active: null }));
+
+  it("opens the value's Matches and closes them, saying which it is", () => {
+    render(<InspectorField label="Country" field="merchant_country" value="NG" match={{ field: "merchant_country", value: "NG" }} />);
+    const icon = screen.getByRole("button", { name: "Matches for Country" });
+    expect(icon.querySelector("svg.lucide")).not.toBeNull();
+    expect(icon.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(icon);
+    expect(useMatches.getState().active).toMatchObject({ mode: "field", field: "merchant_country", value: "NG" });
+    expect(icon.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(icon);
+    expect(useMatches.getState().active).toBeNull();
+  });
+
+  it("is no button without a value to match", () => {
+    render(<InspectorField label="Terminal" field="terminal_id" value="" match={{ field: "terminal_id", value: "" }} />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

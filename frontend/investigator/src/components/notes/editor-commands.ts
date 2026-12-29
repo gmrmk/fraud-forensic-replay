@@ -8,13 +8,30 @@ import { redo, undo } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { Fragment, type MarkType, type Node as PMNode, type NodeType } from "prosemirror-model";
 import { splitListItem } from "prosemirror-schema-list";
-import { TextSelection, type Command, type EditorState, type Plugin } from "prosemirror-state";
+import { TextSelection, type Command, type EditorState, type Plugin, type Transaction } from "prosemirror-state";
 import { noteSchema } from "./editor";
 
 const { bold, italic, underline, strike } = noteSchema.marks;
 const { bullet_list, ordered_list, list_item, quote, paragraph, hard_break } = noteSchema.nodes;
 
 export type FormatKind = "bold" | "italic" | "underline" | "strike" | "bullet_list" | "ordered_list" | "quote";
+
+/**
+ * The old selection on the same letters after paragraphs between `from` and `to` became list items
+ * (`sign` 1) or the items became paragraphs (`sign` -1). The transaction's mapping would collapse a
+ * position inside the replaced range to its edge, and selecting the new text would let the next key
+ * replace it. The list adds one step and each item two, so a position in the i-th block, counted at
+ * `depth` from the block `first`, moves by 2 + 2 * i.
+ */
+function carried(state: EditorState, tr: Transaction, from: number, to: number, depth: number, first: number, sign: 1 | -1) {
+  const move = (pos: number) => {
+    const $pos = state.doc.resolve(pos);
+    if (pos <= from || pos >= to || $pos.depth <= depth) return tr.mapping.map(pos);
+    return pos + sign * (2 + 2 * ($pos.index(depth) - first));
+  };
+  const { anchor, head } = state.selection;
+  return TextSelection.between(tr.doc.resolve(move(anchor)), tr.doc.resolve(move(head)));
+}
 
 function toggleList(listType: NodeType): Command {
   return (state, dispatch) => {
@@ -29,8 +46,7 @@ function toggleList(listType: NodeType): Command {
             const at = $from.before(d);
             const paragraphs = Fragment.from(Array.from({ length: n.childCount }, (_, i) => n.child(i).child(0)));
             const tr = state.tr.replaceWith(at, at + n.nodeSize, paragraphs);
-            const sel = TextSelection.between(tr.doc.resolve(at + 1), tr.doc.resolve(at + paragraphs.size - 1));
-            dispatch(tr.setSelection(sel).scrollIntoView());
+            dispatch(tr.setSelection(carried(state, tr, at, at + n.nodeSize, d, 0, -1)).scrollIntoView());
           }
           return true;
         }
@@ -47,9 +63,7 @@ function toggleList(listType: NodeType): Command {
     if (dispatch) {
       const list = listType.create(null, blocks.map((b) => list_item.create(null, b)));
       const tr = state.tr.replaceWith(range.start, range.end, list);
-      // The old selection collapses to the edge of what was replaced: select the new items' text.
-      const sel = TextSelection.between(tr.doc.resolve(range.start + 1), tr.doc.resolve(range.start + list.nodeSize - 1));
-      dispatch(tr.setSelection(sel).scrollIntoView());
+      dispatch(tr.setSelection(carried(state, tr, range.start, range.end, 0, range.startIndex, 1)).scrollIntoView());
     }
     return true;
   };

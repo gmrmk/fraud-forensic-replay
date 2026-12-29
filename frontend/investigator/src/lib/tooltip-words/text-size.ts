@@ -21,7 +21,7 @@ const last = TEXT_SIZES[TEXT_SIZES.length - 1];
 export function textSizeWords(part: TextSizePart, size: TextSize): string[] {
   if (part === "figure") {
     // R3 R4 R6 R7 R8 R9: simple present, active, 10 words.
-    return ["Text size", `The text is at ${size} percent of the default size.`];
+    return ["Text Size", `The text is at ${size} percent of the default size.`];
   }
   if (part === "smaller") {
     return [

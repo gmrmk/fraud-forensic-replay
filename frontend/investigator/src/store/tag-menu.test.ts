@@ -48,6 +48,14 @@ describe("useTagMenu", () => {
   });
 });
 
+describe("a request with pick", () => {
+  it("keeps the function a list press is to call", () => {
+    const pick = vi.fn();
+    useTagMenu.getState().open({ records: [REC], door: "globe", at: { x: 1, y: 2 }, rect: null, opener: null, pick });
+    expect(useTagMenu.getState().req?.pick).toBe(pick);
+  });
+});
+
 describe("openTagMenuFrom", () => {
   it("prevents the page's own menu once, never stops the event, and opens the request from the event's point", () => {
     const button = focusable();

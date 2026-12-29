@@ -1,6 +1,6 @@
 {
   "id": "seat-failed-signins",
-  "label": "Platform · failed sign-ins, then a grant",
+  "label": "Platform, failed logins before a grant",
   "db": "data/seat-failed-signins.db",
   "home": { "lat": 42, "lng": -100, "zoom": 2.6 },
   "nodes": [
@@ -23,15 +23,16 @@
       "omit": ["timestamp"]
     },
     {
-      "kind": "signin", "label": "Sign-in", "palette": "#7ee787", "source": "json",
+      "kind": "signin", "label": "Login", "palette": "#7ee787", "source": "json",
       "file": "data/seat-failed-signins/signin.json",
       "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
       "path": true, "pathBy": "seat_id", "territory": false,
-      "primary": "${outcome} · ${network_id}", "secondary": "${seat_id} · ${attempts} in ${window_min} min",
+      "country": "country", "city": "city",
+      "primary": "${outcome}, ${network_id}", "secondary": "${seat_id}, ${attempts} in ${window_min} min",
       "pivotable": ["seat_id", "network_id"],
       "sections": [
-        { "id": "sign-in", "label": "Sign-in", "fields": ["seat_id", "outcome", "attempts", "window_min", "method", "client", "timestamp", "seconds_since_previous", "km_from_previous"] },
+        { "id": "sign-in", "label": "Login", "fields": ["seat_id", "outcome", "attempts", "window_min", "method", "client", "timestamp", "seconds_since_previous", "km_from_previous"] },
         { "id": "address", "label": "Address", "fields": ["network_id", "ip", "city", "country"] }
       ]
     },
@@ -40,7 +41,7 @@
       "file": "data/seat-failed-signins/request_sample.json",
       "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "Request · ${network_id}", "secondary": "${seat_id}",
+      "primary": "Request, ${network_id}", "secondary": "${seat_id}",
       "pivotable": ["seat_id", "network_id"],
       "sections": [
         { "id": "request", "label": "Request", "fields": ["seat_id", "endpoint", "response_code", "timestamp"] },
@@ -52,7 +53,7 @@
       "file": "data/seat-failed-signins/credential_event.json",
       "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${event} · ${lifetime_h} h", "secondary": "${seat_id}",
+      "primary": "${event}, ${lifetime_h} h", "secondary": "${seat_id}",
       "pivotable": ["seat_id"],
       "sections": [
         { "id": "credential", "label": "Credential", "fields": ["seat_id", "event", "lifetime_h", "scope", "created_in", "timestamp"] },
@@ -87,7 +88,7 @@
       "file": "data/seat-failed-signins/decision.json",
       "timestamp": "decided_at",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${outcome} · ${target_label}", "secondary": "${decided_by} · ${status}",
+      "primary": "${outcome}, ${target_label}", "secondary": "${decided_by}, ${status}",
       "pivotable": ["seat_id"],
       "decision": { "status": "status", "outcome": "outcome", "note": "note", "actor": "decided_by", "target": "target_label", "key": "seat_id", "event": "event_ids" }
     }
@@ -96,6 +97,10 @@
   "fields": {
     "seat_id": { "label": "Seat" },
     "network_id": { "label": "Network" }
+  },
+  "matches": {
+    "holders": [{ "field": "seat_id", "one": "seat", "many": "seats" }],
+    "own": ["seat_id", "org_id"]
   },
   "arrows": [],
   "rules": []

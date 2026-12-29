@@ -21,7 +21,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 
-from ml.features import TX_FEATURES, compute_tx_features, vectorize
+from ml.features import compute_tx_features, vectorize
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent / "artifacts"
 ARTIFACT_PATH = ARTIFACTS_DIR / "card_fraud_scorecard.joblib"
@@ -133,36 +133,28 @@ def score_card(bundle: dict, card_rows: list[dict]) -> list[dict]:
     ]
 
 
-# Human-readable phrasing for the top reason codes (investigator register).
+# What each feature is, in the words the rule window prints after "What raised the score".
 _REASON_PHRASE: dict[str, str] = {
-    "amount_z_own": "amount far above this card's own history",
-    "geo_displacement_km": "large geographic jump from the prior swipe",
-    "implied_speed_kmh": "implied travel speed between swipes",
-    "country_novelty": "first-ever transaction in this country for the card",
-    "merchant_novelty": "never-seen merchant for this card",
-    "mcc_novelty": "never-seen merchant category for this card",
-    "cnp_flip": "card-not-present against a card-present history",
-    "night_flag": "overnight transaction (after midnight)",
-    "chip_fallback_flag": "chip-fallback magstripe swipe (skimmer tell)",
-    "card_tx_count_24h": "transaction velocity in the last 24h",
-    "is_card_present": "card-present flag",
-    "log_amount": "transaction amount",
+    "log_amount": "amount",
+    "amount_z_own": "amount",
+    "card_tx_count_24h": "many charges in a day",
+    "card_tx_count_7d": "many charges in a week",
+    "card_amount_sum_24h": "spend in a day",
+    "has_history": "card history",
+    "log_seconds_since_prev_tx": "time since the last charge",
+    "geo_displacement_km": "distance",
+    "implied_speed_kmh": "speed",
+    "merchant_novelty": "new merchant",
+    "mcc_novelty": "new kind of merchant",
+    "country_novelty": "new country",
+    "is_card_present": "used in person",
+    "cnp_flip": "online charge",
+    "night_flag": "time of night",
+    "weekend_flag": "weekend",
+    "is_3ds": "3-D Secure",
+    "chip_fallback_flag": "stripe swipe",
 }
 
 
 def phrase_for(feature: str) -> str:
     return _REASON_PHRASE.get(feature, feature.replace("_", " "))
-
-
-__all__ = [
-    "ARTIFACTS_DIR",
-    "ARTIFACT_PATH",
-    "ArtifactUnavailable",
-    "TX_FEATURES",
-    "artifact_path_for_db",
-    "contributions",
-    "load_bundle",
-    "load_bundle_for_active",
-    "phrase_for",
-    "score_card",
-]

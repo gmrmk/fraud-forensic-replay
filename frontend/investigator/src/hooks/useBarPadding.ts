@@ -5,7 +5,7 @@
  * bar is open the map's bottom padding follows the measured `--bottom-stack-h` (App keeps the one
  * writer; this file only reads it). When the caller turns the fit on, the camera also zooms out
  * until the whole disk stands between the top of the screen and the top of the bottom stack,
- * centred (the padding centres it), with no margin. The rules:
+ * centred (the padding centres it), with no margin, down to a smallest globe. The rules:
  *  - the zoom acts only while the camera is at the zoom it opened on or the zoom this code set, so
  *    a person's own zoom or a flight to a record is never undone;
  *  - it never zooms in: the target is the lower of the opening zoom and the fitted zoom, so a
@@ -17,8 +17,14 @@
  *    An ordinary move fits nothing: the fitted zoom depends on the latitude, so a fit at every `moveend` would change the
  *    zoom after each pan and each follow move of the playback. At each opening the hook also reads
  *    again whether the disk fits the canvas, so a story that opens zoomed in is never zoomed out.
+ * On the flat map the caller also gives the story: where its places are and what the panels cover at the
+ * two sides. While the camera rests where it opened, the middle of those places stands in the middle
+ * between the panels. A story too wide for that room keeps whichever shows more of it: that middle,
+ * the centre it opened on between the panels, or the view as it opened. A map that a person has
+ * moved comes back from the globe as it was. The globe stays in the middle of the screen.
+ *
  * The fit is the caller's to turn on: the zoom acts only
- * for a story that opens on the whole globe, and the hook cannot know the story. No floor is built.
+ * for a story that opens on the whole globe, and the hook cannot know the story.
  *
  * The map is handled when it is handed in (the host
  * sets it after `style.load`) and again on `load`, both idempotent; a change of `--bottom-stack-h`
@@ -34,15 +40,21 @@ export type BarPaddingOptions = {
   open: boolean;
   /** True to zoom out so that the disk fits above the stack, while the bar is open. */
   fit: boolean;
+  /** The flat map's story; none given leaves the camera's centre in the middle of the screen. */
+  story?: () => StoryPlaces;
 };
+
+/** The places a story shows now, and how far the panels reach in at the map's two sides, in px. */
+export type StoryPlaces = { places: readonly [number, number][]; left: number; right: number };
 
 /** The calls the hook makes on the map (a MapLibre `Map` satisfies it; a test passes a fake). */
 export type BarPaddingMap = {
   getZoom(): number;
-  getCenter(): { lat: number };
+  getCenter(): { lng: number; lat: number };
+  project(at: [number, number]): { x: number; y: number };
   setZoom(zoom: number): unknown;
   setPadding(padding: { top: number; left: number; right: number; bottom: number }): unknown;
-  getCanvas(): { clientHeight: number };
+  getCanvas(): { clientHeight: number; clientWidth: number };
   /** MapLibre's transform: `worldSize` is the world's width in px at the camera's zoom and
    *  `cameraToCenterDistance` the camera's distance to the centre, in px. */
   transform: { readonly worldSize: number; readonly cameraToCenterDistance: number };
@@ -139,8 +151,14 @@ export function resetView(map: ResetViewMap, home: HomeView): void {
   map.jumpTo({ center: [home.lng, home.lat], zoom: home.zoom, bearing: 0, pitch: 0 }, { [HOME_MOVE]: true });
 }
 
+/** The smallest disk the fit makes, in px: below it the marks of one country run into one another.
+ *  Where the free height is less, the bar and the top of the screen crop the disk instead. */
+const SMALLEST_GLOBE_PX = 300;
+
 /** Two zooms are the same camera when they differ by less than this. */
 const SAME_ZOOM = 0.005;
+/** Two centres are the same place when they differ by less than this, in degrees. */
+const SAME_PLACE = 0.01;
 /** A target this close to the zoom now is not worth a call. */
 const NO_MOVE = 0.002;
 
@@ -179,21 +197,49 @@ export function installBarPadding(
   root: HTMLElement = document.documentElement,
 ): BarPaddingInstall {
   let options = initial;
-  let lastPadding = 0; // what the map holds: a map starts with none
+  let held = { top: 0, left: 0, right: 0, bottom: 0 }; // the padding the map holds: a map starts with none
+  let sides = [0, 0]; // the flat map's left and right, kept while the globe holds none
   let openZoom = map.getZoom(); // the zoom the camera opened on
+  let openAt = map.getCenter(); // and its centre
+  let rests = true; // the camera is still there
   let setZoom: number | null = null; // the zoom this code last set
   // Whether the story opened on the whole globe: read at each opening, ANDed with the caller's `fit`.
   let wholeGlobe = opensOnWholeGlobe(map, openZoom);
 
+  /** The zoom is the one the camera opened on or the one this code set, so nobody has zoomed since. */
+  const isMine = (z: number): boolean =>
+    Math.abs(z - openZoom) < SAME_ZOOM || (setZoom !== null && Math.abs(z - setZoom) < SAME_ZOOM);
+
+  const pad = (bottom: number): void => {
+    const [left, right] = options.story ? sides : [0, 0];
+    if (left === held.left && right === held.right && bottom === held.bottom) return;
+    held = { top: 0, left, right, bottom };
+    map.setPadding(held);
+  };
+
+  /** Puts the story between the panels, by padding one side: its middle, unless the centre the camera
+   *  opened on, there or in the middle of the screen, shows more of its places. */
+  const centreStory = ({ places, left, right }: StoryPlaces): void => {
+    if (places.length === 0) return;
+    const { clientWidth, clientHeight } = map.getCanvas();
+    const end = clientWidth - right;
+    const now = held.left - held.right;
+    const at = places.map((place) => map.project(place));
+    const xs = at.map((p) => p.x);
+    const aboveBar = at.filter((p) => p.y > 0 && p.y < clientHeight - held.bottom).map((p) => p.x);
+    const shown = (off: number): number => aboveBar.filter((x) => x + (off - now) / 2 > left && x + (off - now) / 2 < end).length;
+    const middle = left + end - Math.min(...xs) - Math.max(...xs) + now;
+    const off = Math.round([middle, left - right, 0].reduce((best, next) => (shown(next) > shown(best) ? next : best)));
+    sides = [Math.max(0, off), Math.max(0, -off)];
+    pad(held.bottom);
+  };
+
   const apply = (): void => {
     const h = options.open ? stackHeight(root) : 0;
-    if (h !== lastPadding) {
-      lastPadding = h;
-      map.setPadding({ top: 0, left: 0, right: 0, bottom: h });
-    }
+    const rested = rests; // this code's own moves end too
+    pad(h);
     const z = map.getZoom();
-    const mine = Math.abs(z - openZoom) < SAME_ZOOM || (setZoom !== null && Math.abs(z - setZoom) < SAME_ZOOM);
-    if (!mine) return;
+    if (!isMine(z)) return;
     let target = openZoom;
     if (options.open && options.fit && wholeGlobe) {
       const canvasHeight = map.getCanvas().clientHeight;
@@ -205,12 +251,16 @@ export function installBarPadding(
         cameraDistance: map.transform.cameraToCenterDistance,
         latitude: map.getCenter().lat,
       };
-      target = Math.min(openZoom, fitZoom(view, free));
+      target = Math.min(openZoom, fitZoom(view, Math.max(free, SMALLEST_GLOBE_PX)));
     }
     if (Math.abs(target - z) > NO_MOVE) {
       map.setZoom(target);
       setZoom = map.getZoom();
     }
+    if (!rested) return;
+    if (options.story) centreStory(options.story()); // after the zoom, which moves every place but the centre
+    openAt = map.getCenter(); // the library moves it at a zoom that would show the flat world's edge
+    rests = true;
   };
 
   // The app's jump to the scenario home is an opening of the camera: the zoom it leaves is the zoom
@@ -220,8 +270,14 @@ export function installBarPadding(
   // each pan and load tiles. The jump's `moveend` fires after the transform changed, and the zoom is
   // read back from the map, since a jump can snap it.
   const onMoveEnd = (event: object | undefined): void => {
-    if ((event as Record<string, unknown> | undefined)?.[HOME_MOVE] !== true) return;
+    const at = map.getCenter();
+    if ((event as Record<string, unknown> | undefined)?.[HOME_MOVE] !== true) {
+      rests = isMine(map.getZoom()) && Math.abs(at.lng - openAt.lng) < SAME_PLACE && Math.abs(at.lat - openAt.lat) < SAME_PLACE;
+      return;
+    }
     openZoom = map.getZoom();
+    openAt = at;
+    rests = true;
     setZoom = null;
     wholeGlobe = opensOnWholeGlobe(map, openZoom);
     apply();
@@ -238,7 +294,11 @@ export function installBarPadding(
   return {
     apply,
     update(next) {
+      const turned = !next.story !== !options.story;
       options = next;
+      if (turned && !rests) return pad(held.bottom); // a turn fits nothing on a map that a person has moved
+      // The turn to the other shape shifts the centre and lifts the zoom, and it ends no move.
+      if (turned) setZoom = map.getZoom();
       apply();
     },
     dispose() {
@@ -255,11 +315,11 @@ export function installBarPadding(
 export function useBarPadding(map: BarPaddingMap | null, options: BarPaddingOptions): void {
   const latest = useRef(options);
   const install = useRef<BarPaddingInstall | null>(null);
-  const { open, fit } = options;
+  const { open, fit, story } = options;
   useEffect(() => {
-    latest.current = { open, fit };
-    install.current?.update({ open, fit });
-  }, [open, fit]);
+    latest.current = { open, fit, story };
+    install.current?.update({ open, fit, story });
+  }, [open, fit, story]);
   useEffect(() => {
     if (!map) return;
     const bar = installBarPadding(map, latest.current);

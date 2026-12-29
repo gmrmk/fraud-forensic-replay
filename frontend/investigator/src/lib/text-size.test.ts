@@ -4,7 +4,6 @@ import {
   TEXT_SIZES,
   TEXT_SIZE_KEY,
   chromeToWindow,
-  clampTextSize,
   nextTextSize,
   parseTextSize,
   prevTextSize,
@@ -27,19 +26,6 @@ describe("parse", () => {
     for (const bad of [null, undefined, "", "abc", "95", "100.0", " 112", "0", "-90", "constructor", "__proto__", "NaN"]) {
       expect(parseTextSize(bad)).toBe(100);
     }
-  });
-});
-
-describe("clamp", () => {
-  it("gives the nearest step, and 100 for a number that is not finite", () => {
-    expect(clampTextSize(50)).toBe(90);
-    expect(clampTextSize(200)).toBe(125);
-    expect(clampTextSize(95)).toBe(90);
-    expect(clampTextSize(107)).toBe(112);
-    expect(clampTextSize(105)).toBe(100);
-    expect(clampTextSize(112)).toBe(112);
-    expect(clampTextSize(Number.NaN)).toBe(100);
-    expect(clampTextSize(Number.POSITIVE_INFINITY)).toBe(100);
   });
 });
 

@@ -70,7 +70,6 @@ def changes_after_new_device(
 
 
 def _decision(rule: dict, s: dict, c: dict, gap: float) -> Decision:
-    dev, ipf, sess = rule["device_field"], rule["ip_type_field"], rule["session_field"]
     return Decision(
         id=f"decision:{rule['id']}:{c['id']}",
         rule={
@@ -81,46 +80,16 @@ def _decision(rule: dict, s: dict, c: dict, gap: float) -> Decision:
         },
         subject_path_kind=rule["change_kind"],
         trigger_entity_ids=[s["id"], c["id"]],
-        inputs=[
-            {"label": "Device", "value": str(s.get(dev))},
-            {"label": "Network type", "value": str(s.get(ipf))},
-            {"label": "Session", "value": str(s.get(sess))},
-            {"label": "Sign-in to change", "value": f"{gap:.0f} min"},
-        ],
+        inputs=[],
         thresholds=[
             {
-                "label": "Minutes from sign-in to change",
-                "actual": f"{gap:.0f}",
-                "bound": f"<= {float(rule['window_min']):.0f}",
-                "breached": True,
-            },
-            {
-                "label": "Device seen before on this subject",
-                "actual": "no",
-                "bound": "no",
-                "breached": True,
-            },
-            {
-                "label": "Network type",
-                "actual": str(s.get(ipf)),
-                "bound": " or ".join(rule["ip_types"]),
-                "breached": True,
+                "label": "Time since the login",
+                "actual": f"{gap:.0f} min",
+                "bound": f"{float(rule['window_min']):.0f} min or less",
             },
         ],
         verdict=rule.get("verdict", "CHANGE AFTER NEW DEVICE"),
         decision=rule.get("decision", "FLAG"),
-        evidence=[
-            {
-                "label": "Sign-in",
-                "value": f"{s.get(dev)} ({s['timestamp']})",
-                "entity_ref": s["id"],
-            },
-            {
-                "label": rule.get("change_label", "Change"),
-                "value": c["timestamp"],
-                "entity_ref": c["id"],
-            },
-        ],
         severity=float(rule.get("severity", 0.9)),
     )
 

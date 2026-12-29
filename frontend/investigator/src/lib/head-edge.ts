@@ -30,35 +30,28 @@ export function headEdge(playhead: number, grids: readonly BucketGrid[]): number
 /** The advance of one character of the face the bar's figures use, in em, as measured. */
 export const FIGURE_ADVANCE_EM = 0.632;
 
-/** The width of a number's box in px: its characters at the face's advance, its padding (both
- *  sides together) and its gap from the line. */
-export function figureWidthPx(chars: number, fontPx: number, padPx: number, gapPx: number): number {
-  return chars * FIGURE_ADVANCE_EM * fontPx + padPx + gapPx;
+/** A number's box beside the line, in px: its padding on each side and its gap from the line. */
+export const FIGURE_PAD_PX = 3;
+export const FIGURE_GAP_PX = 3;
+/** The letters of a number at the line, in px. */
+const FIGURE_LARGEST_PX = 12.5;
+/** The characters of the widest number the stories hold ("4,133.57", "22 of 30"). */
+export const FIGURE_CHARS = 8;
+
+/** The most room a number of so many characters takes beside the line, in px. */
+export function figureWidthPx(chars: number): number {
+  return chars * FIGURE_ADVANCE_EM * FIGURE_LARGEST_PX + 2 * FIGURE_PAD_PX + FIGURE_GAP_PX;
 }
 
 export type FigureSide = "left" | "right";
 
-export interface FigureSideInput {
-  playhead: number;
-  /** The start of the bar the number is the value of, and its step. */
-  barStart: number;
-  step: number;
-  /** The line's place along the plot and the plot's width, in px; 0 for a width not yet known. */
-  linePx: number;
-  plotPx: number;
-  /** The number's box, as `figureWidthPx` gives it. */
-  figurePx: number;
-}
-
 /**
- * Which side of the line a number stands on. Left in the second half of its own bar's
- * step, which begins at exactly half the step; right in the first half; and left wherever its
- * width would pass the plot's right end. While the plot's width is unknown the right-end rule
- * waits, so a number is never moved by a width nobody has read.
+ * Which side of the line a number stands on: right, over what has not happened yet, and left where the
+ * plot's right end leaves no room. It is a rule of the line's place alone, and every number keeps the
+ * room of the widest one, so all of them turn at one place and together, once on the way to the end. A
+ * number wider than that turns as soon as its own width asks for it, so its end is never cut. While the
+ * plot's width is unknown (0) the end waits, so a number is never moved by a width nobody has read.
  */
-export function figureSide(input: FigureSideInput): FigureSide {
-  const { playhead, barStart, step, linePx, plotPx, figurePx } = input;
-  if (step > 0 && (playhead - barStart) / step >= 0.5) return "left";
-  if (plotPx > 0 && linePx + figurePx > plotPx) return "left";
-  return "right";
+export function figureSide(linePx: number, plotPx: number, chars: number): FigureSide {
+  return plotPx > 0 && linePx + figureWidthPx(Math.max(chars, FIGURE_CHARS)) > plotPx ? "left" : "right";
 }

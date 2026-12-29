@@ -47,5 +47,5 @@ it("a viewer in London sees the 10 PM Houston grocery row at 10:00 PM under Tue,
   const text = container.textContent ?? "";
   expect(text).toContain("Tue, May 26");
   expect(text).not.toContain("Wed, May 27");
-  expect(text).toMatch(/US · Groceries · 10:00\sPM/);
+  expect(text).toMatch(/Groceries.*10:00\sPM/);
 });

@@ -12,11 +12,14 @@ import { useTheme } from "../../store/theme";
 import { PIN_CONTRAST, TITLE_CONTRAST, windowInk } from "../../lib/window-ink";
 import { windowToChrome } from "../../lib/text-size";
 import { COLLAPSED_BAR_HEIGHT } from "../../lib/window-dims";
+import { tip } from "../ui/Tip";
 import { focusAfterHidden, returnFocus, takeInitialFocus } from "../../lib/window-focus";
 
 /** Body height floor and the gap left under a window's bottom edge (px). */
 const BODY_MIN_HEIGHT = 96;
 const BODY_BOTTOM_MARGIN = 12;
+/** shortcut: a long name's header is taken to be two lines tall; measure it when names take three. */
+const HEADING_EXTRA = 20;
 
 interface Props {
   id: string;
@@ -25,8 +28,7 @@ interface Props {
    *  position + tether offset computed by PivotWindowsLayer). */
   anchorScreen: { x: number; y: number };
   z: number;
-  /** Kind accent hex (entity-palette). Drives spine, title, underline,
-   *  dog-ear. */
+  /** Kind accent hex (entity-palette). Drives title, underline, dog-ear. */
   accent: string;
   pinned: boolean;
   collapsed: boolean;
@@ -46,12 +48,6 @@ interface Props {
   headerLeading?: ReactNode;
   /** Popouts: 300px max width (a section's longest field row needs it). */
   wide?: boolean;
-  /** A fixed width in px, in place of the 260 / 300 maximum. A fixed width also reserves the body's
-   *  scrollbar gutter, so the text width does not change when the body starts to scroll. The gutter
-   *  measures 10px in Chromium (`scrollbar-width: thin` on every element wins over the 8px webkit
-   *  rule), so the body's right padding is 1px: 13 + 296 + 1 + 10 = 320, which keeps the text 11px
-   *  clear of the edge, as the 11px padding does for a frame without a width. */
-  width?: number;
   /** Makes every rounded part of the frame square: the frame, the chrome, both clip insets and
    *  the dog-ear. The title bar's buttons keep their small hover squares. */
   square?: boolean;
@@ -66,16 +62,18 @@ interface Props {
   pinWords?: { name: string; tip: string };
   /** The colour of the title and of the lit pin, when the caller has its own. Without it the frame
    *  fits the accent to the header itself (`windowInk`: the title as a text, the lit pin and the lit
-   *  flag as a control's mark), so a pale kind colour stays visible in the light theme. The spine,
-   *  the line under the header and the dog-ear keep the raw accent. */
+   *  flag as a control's mark), so a pale kind colour stays visible in the light theme. The line
+   *  under the header and the dog-ear keep the raw accent. */
   titleColor?: string;
   pinColor?: string;
+  /** The text the header draws, where it differs from the dialog's name (`title`), which is then the
+   *  header's tooltip. */
+  heading?: string;
   children: ReactNode;
 }
 
 /** The one window chrome for the Evidence Workspace (ratified Variant D):
- *  terminal-tab header + kind-accent left spine + dog-ear when pinned +
- *  collapse-to-bar. Drag via pointer capture on the header. NO Esc-close
+ *  terminal-tab header + dog-ear when pinned + collapse-to-bar. Drag via pointer capture on the header. NO Esc-close
  *  (owner law): close is the explicit × only.
  *
  *  Fold motion: clip-path inset transition on the inner chrome div
@@ -83,8 +81,8 @@ interface Props {
  *  wrapper so it hugs the clipped silhouette. Body content fades. */
 export function WindowFrame({
   id, title, anchorScreen, z, accent, pinned, collapsed, flagged, dimmed = false,
-  canFlag, onToggleFlag, onDragTo, headerLeading, wide = false, width, square = false, footCue = false,
-  onTogglePin, pinWords, titleColor, pinColor, children,
+  canFlag, onToggleFlag, onDragTo, headerLeading, wide = false, square = false, footCue = false,
+  onTogglePin, pinWords, titleColor, pinColor, heading, children,
 }: Props) {
   const radius = square ? 0 : 14;
   const rounded = square ? "" : "rounded-[14px]";
@@ -101,6 +99,7 @@ export function WindowFrame({
   // this theme. A caller's own colour wins; a value that is not #rrggbb passes through unchanged.
   const titleInk = titleColor ?? windowInk(accent, theme, color, TITLE_CONTRAST);
   const markInk = windowInk(accent, theme, color, PIN_CONTRAST);
+  const pinLabel = flagged ? "Pinned while kept on the map" : pinned ? "Unpin" : "Pin the window. It stays open when the playhead moves.";
   const frameRef = useRef<HTMLDivElement>(null);
   // A popout's opener asked for focus: take it once. Keyed on z too, so re-pressing the
   // pop-out control for an open window (which raises z) moves focus to it.
@@ -185,9 +184,8 @@ export function WindowFrame({
       onPointerDown={() => bringToFront(id)}
     >
       <div
-        className={`chrome-zoom relative overflow-hidden ${rounded} min-w-[196px] ${width ? "" : wide ? "max-w-[300px]" : "max-w-[260px]"} bg-[rgb(var(--panel-base))]`}
+        className={`chrome-zoom relative overflow-hidden ${rounded} min-w-[196px] ${wide ? "max-w-[300px]" : "max-w-[260px]"} bg-[rgb(var(--panel-base))]`}
         style={{
-          width,
           boxShadow: "inset 0 0 0 1px rgb(var(--edge-light) / 0.10)",
           clipPath: collapsed
             ? `inset(0 0 calc(100% - ${COLLAPSED_BAR_HEIGHT}px) 0 round ${radius}px)`
@@ -195,8 +193,6 @@ export function WindowFrame({
           transition: "clip-path var(--dur-normal) var(--ease-out-expo)",
         }}
       >
-        {/* kind-accent left spine (Variant D / Cartographer) */}
-        <span aria-hidden className="absolute left-0 top-0 bottom-0 w-[3px]" style={{ background: accent }} />
         {/* dog-ear pinned indicator (Variant D / Cartographer) */}
         {pinned && (
           <span
@@ -219,8 +215,9 @@ export function WindowFrame({
           <span
             className="font-mono text-[9px] tracking-[0.16em] uppercase truncate flex-1"
             style={{ color: titleInk }}
+            {...(heading ? tip([title]) : {})}
           >
-            {title}
+            {heading ?? title}
           </span>
           {canFlag && (
             <button
@@ -228,8 +225,8 @@ export function WindowFrame({
               onClick={(e) => { e.stopPropagation(); onToggleFlag?.(); }}
               className="w-6 h-6 rounded flex items-center justify-center hover:bg-text/5"
               style={{ color: flagged ? markInk : "var(--text-faint)" }}
-              aria-label={flagged ? "Unflag" : "Flag to node"}
-              title={flagged ? "Unflag" : "Flag to node"}
+              aria-label={flagged ? "Stop keeping on the map" : "Keep on the map"}
+              {...tip([flagged ? "Stop keeping on the map" : "Keep on the map"])}
             >
               <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4">
                 <path d="M5 3h2v18H5zM8 4h11l-3.2 4L19 12H8z" />
@@ -241,7 +238,7 @@ export function WindowFrame({
             onClick={(e) => { e.stopPropagation(); toggleCollapsed(id); }}
             className="w-6 h-6 rounded flex items-center justify-center text-[color:var(--text-faint)] hover:bg-text/5 hover:text-[color:var(--text-muted)]"
             aria-label={collapsed ? "Open the window" : "Fold the window"}
-            title={collapsed ? "Open the window" : "Fold the window"}
+            {...tip([collapsed ? "Open the window" : "Fold the window"])}
           >
             {collapsed ? (
               // Folded: a right-pointing triangle (7 by 10 in the 16 px box). A diagonal, so no crisp-edges rule.
@@ -261,8 +258,8 @@ export function WindowFrame({
             onClick={(e) => { e.stopPropagation(); if (onTogglePin) onTogglePin(); else togglePinned(id); }}
             className="w-6 h-6 rounded flex items-center justify-center hover:bg-text/5 disabled:hover:bg-transparent"
             style={{ color: pinned ? (pinColor ?? markInk) : "var(--text-faint)" }}
-            aria-label={pinWords ? pinWords.name : flagged ? "Pinned (unflag to release)" : pinned ? "Unpin" : "Pin the window. It stays open when the playhead moves."}
-            title={pinWords ? pinWords.tip : flagged ? "Pinned (unflag to release)" : pinned ? "Unpin" : "Pin the window. It stays open when the playhead moves."}
+            aria-label={pinWords?.name ?? pinLabel}
+            {...tip([pinWords?.tip ?? pinLabel])}
           >
             <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4">
               <path d="M14 3l7 7-3 1-4 4-1 6-2-2-4 4-1-1 4-4-2-2 6-1 4-4z" />
@@ -270,9 +267,15 @@ export function WindowFrame({
           </button>
           <button
             type="button" data-no-drag
-            onClick={(e) => { e.stopPropagation(); closeWindow(id); returnFocus(id); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              closeWindow(id);
+              // A window that stays to ask about its words keeps the focus, and its opener for when it goes.
+              if (!usePivotStore.getState().windows.some((w) => w.id === id)) returnFocus(id);
+            }}
             className="w-6 h-6 rounded flex items-center justify-center text-[color:var(--text-faint)] hover:opacity-70"
             aria-label="Close window"
+            {...tip(["Close window"])}
           >
             {/* No hover square: the button's corner reaches a few px into the dog-ear's corner, where nothing is painted. */}
             <svg aria-hidden data-glyph="close" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" className="w-4 h-4">
@@ -286,11 +289,11 @@ export function WindowFrame({
         <div
           data-window-body
           data-foot-cue={footCue ? "" : undefined}
-          className={`pl-[13px] ${width ? "pr-[1px] [scrollbar-gutter:stable]" : "pr-[11px]"} ${footCue ? "foot-cue pb-[18px]" : "pb-[11px]"} pt-0.5 overflow-y-auto`}
+          className={`pl-[13px] pr-[11px] ${footCue ? "foot-cue pb-[18px]" : "pb-[11px]"} pt-0.5 overflow-y-auto`}
           style={{
             // The window's top is a window length; the cap lives in the zoomed box, so the top is
             // converted in, and the window's height (--vh-c) is already the chrome's.
-            maxHeight: `max(${BODY_MIN_HEIGHT}px, calc(var(--vh-c) - ${windowToChrome(Math.max(0, anchorScreen.y), textSize) + COLLAPSED_BAR_HEIGHT + BODY_BOTTOM_MARGIN}px))`,
+            maxHeight: `max(${BODY_MIN_HEIGHT}px, calc(var(--vh-c) - ${windowToChrome(Math.max(0, anchorScreen.y), textSize) + COLLAPSED_BAR_HEIGHT + (heading ? HEADING_EXTRA : 0) + BODY_BOTTOM_MARGIN}px))`,
             opacity: collapsed ? 0 : 1,
             pointerEvents: collapsed ? "none" : "auto",
             transition: "opacity var(--dur-normal) var(--ease-out-expo)",

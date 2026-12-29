@@ -68,7 +68,7 @@ afterEach(() => {
 describe("PivotWindowsLayer - mapping host", () => {
   it("renders nothing when no windows are open", () => {
     const { container } = render(
-      <PivotWindowsLayer map={null} decisions={[]} context={emptyContext} />
+      <PivotWindowsLayer map={null} context={emptyContext} />
     );
     expect(container.firstChild).toBeNull();
   });
@@ -76,38 +76,16 @@ describe("PivotWindowsLayer - mapping host", () => {
   it("renders an open detail glance window", () => {
     usePivotStore.getState().openGlance(fraudEntity, { x: 40, y: 40 });
     const { container } = render(
-      <PivotWindowsLayer map={null} decisions={[]} context={emptyContext} />
+      <PivotWindowsLayer map={null} context={emptyContext} />
     );
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-
-  it("reaps a stranded trace among mapped windows with a clean console (I1 mechanism lock)", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    usePivotStore.getState().openGlance(fraudEntity, { x: 40, y: 40 });
-    const glanceId = usePivotStore.getState().windows[0].id;
-    usePivotStore.getState().togglePinned(glanceId);
-    usePivotStore.getState().openTrace("decision:gone", { x: 200, y: 200 });
-
-    render(<PivotWindowsLayer map={null} decisions={[]} context={emptyContext} />);
-
-    // The stranded trace reaps itself via effect; the pinned glance survives.
-    await waitFor(() => {
-      const ws = usePivotStore.getState().windows;
-      expect(ws).toHaveLength(1);
-      expect(ws[0].id).toBe(glanceId);
-    });
-    // No cross-component-update warning fired during the mapped render.
-    const crossUpdate = errorSpy.mock.calls.find((args) =>
-      String(args[0]).includes("Cannot update a component")
-    );
-    expect(crossUpdate).toBeUndefined();
   });
 
   it("dims a detail window whose entity is ahead of the playhead", () => {
     usePlayhead.setState({ playhead: Date.parse("2026-05-14T20:00:00Z") }); // before tx ts
     usePivotStore.getState().openGlance(fraudEntity, { x: 40, y: 40 });
     const { container } = render(
-      <PivotWindowsLayer map={null} decisions={[]} context={emptyContext} />
+      <PivotWindowsLayer map={null} context={emptyContext} />
     );
     // Dim lives on the WindowFrame's positioned outer div (review I1) so
     // the store z keeps ordering dimmed windows.
@@ -125,7 +103,6 @@ describe("PivotWindowsLayer - mapping host", () => {
     const { container } = render(
       <PivotWindowsLayer
         map={globeMap(() => ({ lng: 4.9, lat: 52.4 }))}
-        decisions={[]}
         context={{ ...emptyContext, entities: [later] }}
       />
     );
@@ -141,11 +118,11 @@ describe("PivotWindowsLayer - mapping host", () => {
     opener.focus();
     const id = usePivotStore.getState().openPopout(signIn, SIGN_IN)!;
     popoutOpened(id, opener);
-    const ui = <PivotWindowsLayer map={map} decisions={[]} context={emptyContext} />;
+    const ui = <PivotWindowsLayer map={map} context={emptyContext} />;
     const { container, rerender } = render(ui);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     center = { lng: 4.9, lat: 52.4 };
-    rerender(<PivotWindowsLayer map={map} decisions={[]} context={{ ...emptyContext }} />);
+    rerender(<PivotWindowsLayer map={map} context={{ ...emptyContext }} />);
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.activeElement).toBe(opener);
     opener.remove();
@@ -154,11 +131,11 @@ describe("PivotWindowsLayer - mapping host", () => {
   it("on the flat map draws a window and its stem whose pin is on the globe's far side from the centre", () => {
     const far = () => ({ lng: -175, lat: -52 }); // the far side of the globe from Amsterdam
     usePivotStore.getState().openPopout(signIn, SIGN_IN);
-    const globe = render(<PivotWindowsLayer map={globeMap(far)} decisions={[]} context={emptyContext} />);
+    const globe = render(<PivotWindowsLayer map={globeMap(far)} context={emptyContext} />);
     expect(globe.container.querySelector('[role="dialog"]')).toBeNull();
     expect(globe.container.querySelector("svg line")).toBeNull();
     globe.unmount();
-    const { container } = render(<PivotWindowsLayer map={flatMap(far)} decisions={[]} context={emptyContext} />);
+    const { container } = render(<PivotWindowsLayer map={flatMap(far)} context={emptyContext} />);
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     expect(container.querySelector("svg line")).not.toBeNull();
   });
@@ -170,7 +147,7 @@ describe("PivotWindowsLayer - mapping host", () => {
     it("does not re-render on the map's render event, which fires on every frame", () => {
       usePivotStore.getState().openPopout(signIn, SIGN_IN);
       const map = globeMap(() => ({ lng: 4.9, lat: 52.4 }));
-      render(<PivotWindowsLayer map={map} decisions={[]} context={emptyContext} />);
+      render(<PivotWindowsLayer map={map} context={emptyContext} />);
       expect(handlerFor(map, "move")).toBeTypeOf("function");
       expect(handlerFor(map, "render")).toBeUndefined();
     });
@@ -179,7 +156,7 @@ describe("PivotWindowsLayer - mapping host", () => {
       const projection = { type: "globe" };
       const map = Object.assign(globeMap(() => ({ lng: -175, lat: -52 })), { getProjection: () => projection });
       usePivotStore.getState().openPopout(signIn, SIGN_IN);
-      const { container } = render(<PivotWindowsLayer map={map} decisions={[]} context={emptyContext} />);
+      const { container } = render(<PivotWindowsLayer map={map} context={emptyContext} />);
       expect(container.querySelector('[role="dialog"]')).toBeNull();
       const onFlip = handlerFor(map, "projectiontransition");
       expect(onFlip).toBeTypeOf("function");
@@ -191,7 +168,7 @@ describe("PivotWindowsLayer - mapping host", () => {
     it("removes its projectiontransition listener on unmount", () => {
       usePivotStore.getState().openPopout(signIn, SIGN_IN);
       const map = globeMap(() => ({ lng: 4.9, lat: 52.4 }));
-      const { unmount } = render(<PivotWindowsLayer map={map} decisions={[]} context={emptyContext} />);
+      const { unmount } = render(<PivotWindowsLayer map={map} context={emptyContext} />);
       const onFlip = handlerFor(map, "projectiontransition");
       unmount();
       expect(map.off).toHaveBeenCalledWith("projectiontransition", onFlip);
@@ -205,10 +182,10 @@ describe("PivotWindowsLayer - mapping host", () => {
     document.body.appendChild(opener);
     const id = usePivotStore.getState().openPopout(signIn, SIGN_IN)!;
     popoutOpened(id, opener);
-    const { container, rerender } = render(<PivotWindowsLayer map={map} decisions={[]} context={emptyContext} />);
+    const { container, rerender } = render(<PivotWindowsLayer map={map} context={emptyContext} />);
     expect(document.activeElement).toBe(container.querySelector('[role="dialog"]'));
     center = { lng: -175, lat: -52 };
-    rerender(<PivotWindowsLayer map={map} decisions={[]} context={{ ...emptyContext }} />);
+    rerender(<PivotWindowsLayer map={map} context={{ ...emptyContext }} />);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(opener));
     opener.remove();
@@ -222,7 +199,7 @@ describe("PivotWindowsLayer - mapping host", () => {
     expect(ws.filter((w) => w.anchor.type === "screen")).toHaveLength(1);
 
     const { container, rerender } = render(
-      <PivotWindowsLayer map={null} decisions={[]} context={emptyContext} />
+      <PivotWindowsLayer map={null} context={emptyContext} />
     );
     // Only the screen-anchored glance has a position; the node-anchored popout would fall back
     // to the top left corner without a map.
@@ -233,7 +210,6 @@ describe("PivotWindowsLayer - mapping host", () => {
     rerender(
       <PivotWindowsLayer
         map={globeMap(() => ({ lng: 4.9, lat: 52.4 }))}
-        decisions={[]}
         context={emptyContext}
       />
     );
@@ -247,9 +223,9 @@ describe("PivotWindowsLayer - mapping host", () => {
     document.body.appendChild(inspector);
     document.documentElement.style.setProperty("--bottom-stack-h", "172px");
     try {
-      render(<PivotWindowsLayer map={globeMap(() => ({ lng: 0, lat: 0 }), { x: 300, y: 200 })} decisions={[]} context={emptyContext} />);
+      render(<PivotWindowsLayer map={globeMap(() => ({ lng: 0, lat: 0 }), { x: 300, y: 200 })} context={emptyContext} />);
       const room = usePivotStore.getState().pinRoom!;
-      expect(room({ lng: 0, lat: 0 })).toEqual({ pinX: 300, pinY: 200, right: 700, bottom: window.innerHeight - 172 });
+      expect(room({ lng: 0, lat: 0 })).toEqual({ pinX: 300, pinY: 200, right: 700, bottom: window.innerHeight - 172, seen: true });
       inspector.remove();
       expect(room({ lng: 0, lat: 0 }).right).toBe(window.innerWidth);
     } finally {
@@ -258,6 +234,23 @@ describe("PivotWindowsLayer - mapping host", () => {
     }
   });
 
+  it("a pin out of sight is reported as such, and its window is placed for the middle of the view", () => {
+    const middle = { lng: 0, lat: 0 };
+    const at = (x: number, y: number) => ({
+      ...globeMap(() => middle),
+      project: (p: [number, number]) => (p[0] === 0 && p[1] === 0 ? { x: 500, y: 300 } : { x, y }),
+    }) as unknown as maplibregl.Map;
+    const roomOf = (map: maplibregl.Map, lng: number) => {
+      const { unmount } = render(<PivotWindowsLayer map={map} context={emptyContext} />);
+      const { pinX, pinY, seen } = usePivotStore.getState().pinRoom!({ lng, lat: 10 });
+      unmount();
+      return { pinX, pinY, seen };
+    };
+    expect(roomOf(at(640, 200), 170)).toEqual({ pinX: 500, pinY: 300, seen: false }); // behind the globe
+    expect(roomOf(at(-40, 200), 30)).toEqual({ pinX: 500, pinY: 300, seen: false }); // left of the screen
+    expect(roomOf(at(640, window.innerHeight + 5), 30)).toEqual({ pinX: 500, pinY: 300, seen: false }); // under its foot
+    expect(roomOf(at(640, 200), 30)).toEqual({ pinX: 640, pinY: 200, seen: true });
+  });
 });
 
 describe("PivotWindowsLayer - the record's own window", () => {
@@ -273,7 +266,7 @@ describe("PivotWindowsLayer - the record's own window", () => {
 
   it("draws the window for a record with a place, tethered by a dashed line in the record kind's colour", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: RECORD.coords, pinned: false });
-    const { container } = render(<PivotWindowsLayer map={hereMap()} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={hereMap()} context={recordContext} />);
     expect(dialog(container).getAttribute("aria-label")).toBe(WINDOW_TITLE("rec-1"));
     const lines = container.querySelectorAll("line");
     expect(lines).toHaveLength(1);
@@ -285,7 +278,7 @@ describe("PivotWindowsLayer - the record's own window", () => {
 
   it("a record window with no place is held on the screen and draws no tether", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: null, pinned: false, at: { x: 90, y: 90 } });
-    const { container } = render(<PivotWindowsLayer map={hereMap()} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={hereMap()} context={recordContext} />);
     expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(container.querySelectorAll("line")).toHaveLength(0);
     expect(dialog(container).style.left).toBe("90px");
@@ -293,7 +286,7 @@ describe("PivotWindowsLayer - the record's own window", () => {
 
   it("hides with its point behind the globe, and keeps the window in the store", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: RECORD.coords, pinned: false });
-    const { container } = render(<PivotWindowsLayer map={globeMap(() => ({ lng: 84, lat: -30 }))} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={globeMap(() => ({ lng: 84, lat: -30 }))} context={recordContext} />);
     expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(0);
     expect(container.querySelectorAll("line")).toHaveLength(0);
     expect(usePivotStore.getState().windows).toHaveLength(1);
@@ -301,14 +294,14 @@ describe("PivotWindowsLayer - the record's own window", () => {
 
   it("a record the data does not hold still draws its window", () => {
     usePivotStore.getState().openRecord({ kind: "stop", id: "rec-404" }, { lngLat: null, pinned: false, at: { x: 40, y: 40 } });
-    const { container } = render(<PivotWindowsLayer map={null} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={null} context={recordContext} />);
     expect(dialog(container).textContent).toContain("This record is not in the data.");
   });
 
   it("dims while the record's time is after the playhead, and not at or before it", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: null, pinned: false, at: { x: 90, y: 90 } });
     usePlayhead.setState({ playhead: NOTE_TIME - 1 });
-    const { container } = render(<PivotWindowsLayer map={null} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={null} context={recordContext} />);
     expect(dialog(container).style.opacity).toBe("0.45");
     act(() => usePlayhead.setState({ playhead: NOTE_TIME }));
     expect(dialog(container).style.opacity).toBe("1");
@@ -320,13 +313,13 @@ describe("PivotWindowsLayer - the record's own window", () => {
     const untimed = { ...RECORD, timestamp: 0 };
     usePivotStore.getState().openRecord(REC, { lngLat: null, pinned: false, at: { x: 90, y: 90 } });
     usePlayhead.setState({ playhead: 1 });
-    const { container } = render(<PivotWindowsLayer map={null} decisions={[]} context={{ ...emptyContext, entities: [untimed] }} />);
+    const { container } = render(<PivotWindowsLayer map={null} context={{ ...emptyContext, entities: [untimed] }} />);
     expect(dialog(container).style.opacity).toBe("1");
   });
 
   it("keeps every record window's pin equal to its node's, whatever changed the node", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: null, pinned: false, at: { x: 90, y: 90 } });
-    render(<PivotWindowsLayer map={null} decisions={[]} context={recordContext} />);
+    render(<PivotWindowsLayer map={null} context={recordContext} />);
     const pinned = () => usePivotStore.getState().windows.find((w) => w.kind === "record")?.pinned;
     expect(pinned()).toBe(false);
     act(() => useMarksStore.setState({ scenario: "card-fraud", nodes: [makeNode({ pinned: true })] }));
@@ -341,7 +334,7 @@ describe("PivotWindowsLayer - the record's own window", () => {
 
   it("a pinned record's window is not replaced by a glance, and an unpinned one is", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: null, pinned: false, at: { x: 90, y: 90 } });
-    render(<PivotWindowsLayer map={null} decisions={[]} context={recordContext} />);
+    render(<PivotWindowsLayer map={null} context={recordContext} />);
     act(() => useMarksStore.setState({ scenario: "card-fraud", nodes: [makeNode({ pinned: true })] }));
     usePivotStore.getState().openGlance(fraudEntity, { x: 40, y: 40 });
     expect(usePivotStore.getState().windows.map((w) => w.kind)).toEqual(["record", "detail"]);
@@ -355,7 +348,7 @@ describe("PivotWindowsLayer - the record's own window", () => {
     document.body.appendChild(opener);
     const id = usePivotStore.getState().openRecord(REC, { lngLat: null, pinned: false, at: { x: 90, y: 90 } });
     popoutOpened(id, opener);
-    const { container } = render(<PivotWindowsLayer map={null} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={null} context={recordContext} />);
     expect(document.activeElement).toBe(dialog(container));
     act(() => useMarksStore.setState({ scenario: "card-fraud", nodes: [makeNode({ disposition: "pass" })] }));
     const held = useMarksStore.getState().nodes;
@@ -370,7 +363,7 @@ describe("PivotWindowsLayer - the record's own window", () => {
   it("draws the record window beside a popout in one render, each with its own tether", () => {
     usePivotStore.getState().openRecord(REC, { lngLat: RECORD.coords, pinned: true });
     usePivotStore.getState().openPopout(signIn, SIGN_IN);
-    const { container } = render(<PivotWindowsLayer map={hereMap()} decisions={[]} context={recordContext} />);
+    const { container } = render(<PivotWindowsLayer map={hereMap()} context={recordContext} />);
     expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(2);
     expect(container.querySelectorAll("line")).toHaveLength(2);
     expect(usePivotStore.getState().windows).toHaveLength(2);

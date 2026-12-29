@@ -1,4 +1,4 @@
-"""One-bank leak guard: case-scoped reads return ZERO rows from other customers."""
+"""One-bank leak guard: a story's reads return ZERO rows from other customers."""
 
 from __future__ import annotations
 
@@ -62,8 +62,7 @@ def _seed_two_customers(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def test_case_scoped_transactions_exclude_other_customers(tmp_path: Path) -> None:
-    """RED: unscoped read leaks intruder rows. GREEN when M2 adds case scoping."""
+def test_the_storys_transactions_exclude_other_customers(tmp_path: Path) -> None:
     merged = tmp_path / "replay.db"
     init_db(merged)
     conn = connect(merged)
@@ -79,18 +78,16 @@ def test_case_scoped_transactions_exclude_other_customers(tmp_path: Path) -> Non
     # whether main was already imported by an earlier test.
     set_active_db(merged)
     client = TestClient(main.app)
-    response = client.get("/api/transactions?case=marcus")
+    response = client.get("/api/transactions")
     assert response.status_code == 200
     rows = response.json()
     card_ids = set(r["card_id"] for r in rows)
     assert card_ids == set([_MARCUS_CARD]), "LEAK: expected only marcus, got foreign"
 
 
-def test_case_scoped_decisions_evidence_excludes_other_customers(tmp_path: Path) -> None:
-    """A foreign card's same-country fraud must not leak into the focal card's
-    decision. The leak surfaces in _gather_evidence's risk-score cluster (line 60)
-    and in the peak-risk severity (line 189), both keyed by merchant_country with
-    NO card scope. RED until the evidence chain scopes to the focal card."""
+def test_a_case_scoped_decision_excludes_other_customers(tmp_path: Path) -> None:
+    """A foreign card's same-country fraud must not leak into the focal card's decision: neither
+    into its words nor into its severity, which is the peak risk of the card's own cluster."""
     merged = tmp_path / "replay.db"
     init_db(merged)
     conn = connect(merged)
@@ -163,7 +160,7 @@ def test_case_scoped_decisions_evidence_excludes_other_customers(tmp_path: Path)
         "detector": "geo-velocity",
         "verdict": "IMPOSSIBLE TRAVEL",
         "decision": "DECLINE",
-        "sop": {"what": "Card in two places.", "why": "Impossible.", "brief": "Check."},
+        "sop": {"what": "Card in two places."},
     }
     try:
         decisions = rules_module.evaluate(conn, [geo_rule], focal)
@@ -172,12 +169,10 @@ def test_case_scoped_decisions_evidence_excludes_other_customers(tmp_path: Path)
 
     assert decisions, "expected an IMPOSSIBLE TRAVEL decision for the focal card"
     decision = decisions[0]
-    blob = repr(decision.evidence)
-    # The intruder's risk score (999) is the real leak indicator; the amount/merchant
-    # never reach the evidence dict, so asserting only those misses the leak.
+    blob = repr(decision)
     assert (
         "999" not in blob and "Intruder Lagos" not in blob and "1200" not in blob
-    ), f"leak: a foreign card's fraud row contaminated the evidence chain: {blob}"
+    ), f"leak: a foreign card's fraud row is in the decision: {blob}"
     # Severity derives from the focal card's own peak risk (950 -> 0.95), never the
     # intruder's inflated 999 (-> 1.0).
     assert (

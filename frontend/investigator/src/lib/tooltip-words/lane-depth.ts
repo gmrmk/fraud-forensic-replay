@@ -8,15 +8,9 @@
 // rules as the Wikipedia article states them (see lane.ts for the tags). The vocabulary is the one
 // table: "line" is one value of the field, "bar" is an hour's amount, "lane", "fold" and "open".
 // R1 (the approved dictionary) and R2 are not checked. A title (a name) and a value line (a label,
-// a middle dot and a value) are labels, not sentences, and keep their words.
+// a comma and a value) are labels, not sentences, and keep their words.
 
 import { DEPTH_MAX_LINES } from "../bar-metrics";
-
-/** The two lines of the triangle, as they are printed: the quantity's label, and what opens with
- *  the field's label and the whole count of lines (not the number the block shows). */
-export function laneDepthTexts(laneLabel: string, fieldLabel: string, count: number): { first: string; second: string } {
-  return { first: laneLabel, second: `By ${fieldLabel} · ${count}` };
-}
 
 /** The block's accessible name: the quantity and the field. A name, with no full stop. */
 export function laneDepthBlockName(laneLabel: string, fieldLabel: string): string {
@@ -28,7 +22,7 @@ export function laneDepthBlockName(laneLabel: string, fieldLabel: string): strin
  *  than the block shows. */
 export function laneDepthWords(fieldLabel: string, count: number, whose: string | undefined, open: boolean): string[] {
   return [
-    `By ${fieldLabel} · ${count}`,
+    `By ${fieldLabel}, ${count}`,
     // R3 R4 R6 R7 R8 R9: simple present, active, 4 words and the label.
     `Each line shows one ${fieldLabel}.`,
     // R3 R4 R6 R7 R8 R9: simple present, active, 7 words and the label.

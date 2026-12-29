@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FIGURE_ADVANCE_EM, figureSide, figureWidthPx, headEdge } from "./head-edge";
+import { FIGURE_ADVANCE_EM, FIGURE_CHARS, figureSide, figureWidthPx, headEdge } from "./head-edge";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -69,56 +69,45 @@ describe("headEdge", () => {
 });
 
 describe("figureWidthPx", () => {
-  it("measures a figure from its characters, its padding and its gap", () => {
-    // The widest figure of a lane's measures: 11 characters, 69.5 px of text, 78.5 px with the
-    // 6 px of padding and the 3 px gap.
+  it("measures a number from its characters in the largest letters a scheme writes it in, its padding and its gap", () => {
+    // Eight characters ("4,133.57", "22 of 30") at 0.632 em of 12.5 px are 63.2 px; the box adds 3 px on
+    // each side and stands 3 px off the line.
     expect(FIGURE_ADVANCE_EM).toBe(0.632);
-    expect(figureWidthPx(11, 10, 6, 3)).toBeCloseTo(78.52, 2);
-    // The lane's widest figure, 4,133.57: eight characters.
-    expect(figureWidthPx(8, 10, 6, 3)).toBeCloseTo(59.56, 2);
+    expect(figureWidthPx(8)).toBeCloseTo(72.2, 2);
+    expect(figureWidthPx(11)).toBeCloseTo(95.9, 2);
   });
 });
 
 describe("figureSide", () => {
-  // One bar of a one hour step, starting at FIRST. A 1,244 px plot with the line in the middle of
-  // it leaves room on either side.
-  const base = { barStart: FIRST, step: HOUR, linePx: 600, figurePx: 60, plotPx: 1244 };
+  const PLOT = 1244;
+  /** The first place, from the plot's left end, at which a number of so many characters stands left. */
+  const turn = (chars: number): number => {
+    for (let x = 0; x <= PLOT; x += 1) if (figureSide(x, PLOT, chars) === "left") return x;
+    throw new Error("never left");
+  };
 
-  it("stands right of the line in the first half of its bar's step", () => {
-    expect(figureSide({ ...base, playhead: FIRST + 0.25 * HOUR })).toBe("right");
-    expect(figureSide({ ...base, playhead: FIRST })).toBe("right");
-    expect(figureSide({ ...base, playhead: FIRST + HOUR / 2 - 1 })).toBe("right");
+  it("stands right of the line wherever the plot has room for it", () => {
+    for (const x of [0, 1, 400, 401, 622, 1100]) expect(figureSide(x, PLOT, 6), String(x)).toBe("right");
   });
 
-  it("stands left of the line from exactly half the step", () => {
-    expect(figureSide({ ...base, playhead: FIRST + 0.5 * HOUR })).toBe("left");
-    expect(figureSide({ ...base, playhead: FIRST + 0.75 * HOUR })).toBe("left");
-    expect(figureSide({ ...base, playhead: FIRST + HOUR - 1 })).toBe("left");
+  it("changes side once over the whole plot, never back", () => {
+    const sides = Array.from({ length: PLOT + 1 }, (_, x) => figureSide(x, PLOT, 6));
+    expect(sides.filter((s, i) => i > 0 && s !== sides[i - 1])).toEqual(["left"]);
   });
 
-  it("stands left near the plot's right end, where its width would pass it", () => {
-    const quarter = FIRST + 0.25 * HOUR;
-    // 1,230 + 60 passes 1,244: left even in the first half.
-    expect(figureSide({ ...base, playhead: quarter, linePx: 1230 })).toBe("left");
-    // 1,184 + 60 is exactly 1,244: it fits, so it stays right.
-    expect(figureSide({ ...base, playhead: quarter, linePx: 1184 })).toBe("right");
-    expect(figureSide({ ...base, playhead: quarter, linePx: 1185 })).toBe("left");
+  it("turns every number at one place, whatever its length", () => {
+    // 1,244 less the 72.2 px of the widest number the stories hold: the line's place 1,171 still fits it.
+    const places = [1, 2, 3, 4, 5, 6, 7, FIGURE_CHARS].map(turn);
+    expect(new Set(places)).toEqual(new Set([1172]));
   });
 
-  it("leaves the right-end rule out while the plot's width is not known", () => {
-    const quarter = FIRST + 0.25 * HOUR;
-    expect(figureSide({ ...base, playhead: quarter, linePx: 5000, plotPx: 0 })).toBe("right");
+  it("turns a number wider than that sooner, so its end is never cut", () => {
+    expect(turn(11)).toBeLessThan(turn(FIGURE_CHARS));
+    expect(turn(11) - 1 + figureWidthPx(11)).toBeLessThanOrEqual(PLOT);
   });
 
-  it("stands right in a step that is not above zero, unless the end passes", () => {
-    expect(figureSide({ ...base, playhead: FIRST, step: 0 })).toBe("right");
-  });
-
-  it("changes side once in an hour, and not at every tick", () => {
-    const sides: string[] = [];
-    for (let t = FIRST; t < FIRST + HOUR; t += MIN) sides.push(figureSide({ ...base, playhead: t }));
-    const changes = sides.filter((s, i) => i > 0 && s !== sides[i - 1]).length;
-    expect(changes).toBe(1);
+  it("stays right while the plot's width is not known", () => {
+    expect(figureSide(5000, 0, 8)).toBe("right");
   });
 });
 
@@ -129,7 +118,8 @@ describe("source of the head's files", () => {
   const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const headDir = join(SRC, "components/timeline/head");
   const files = [
-    ...["HeadSled", "HeadTab", "HeadRail", "HeadClock", "BarFold", "LaneFigure"].map((n) => join(headDir, `${n}.tsx`)),
+    ...["HeadSled", "HeadTab", "HeadRail", "BarFold", "LaneFigure"].map((n) => join(headDir, `${n}.tsx`)),
+    join(headDir, "figure-box.ts"),
     join(SRC, "lib/head-edge.ts"),
     join(SRC, "lib/tooltip-words/head.ts"),
   ];

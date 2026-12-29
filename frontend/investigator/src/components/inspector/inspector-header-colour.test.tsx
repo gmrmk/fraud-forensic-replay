@@ -4,6 +4,10 @@ import { Inspector } from "../Inspector";
 import { useSelection } from "../../store/selection";
 import { useSchema } from "../../store/schema";
 import { storyInkNow } from "../../store/kind-ink";
+import { useTheme } from "../../store/theme";
+import { COLOR_MODES, THEMES } from "../../theme/axes";
+import { contrastRatio, type Rgb01 } from "../../theme/legibility";
+import { PALETTES, inspectorSurfaceOf } from "../../theme/tokens";
 import type { Entity } from "../../lib/entity";
 
 /**
@@ -62,6 +66,31 @@ describe("the Inspector's heading colour", () => {
     const cls = headingClass("account_event");
     expect(cls).toContain("text-[#ffb347]");
     expect(cls).not.toContain("on-inspector");
+  });
+
+  // The fixed hexes are light colours: on a light panel they read about 1.5, so the ink is the same hue
+  // stepped down there. On a dark panel the hex reads as it is and stays.
+  const rgbOf = (css: string): Rgb01 =>
+    (css.startsWith("#") ? [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16)) : (css.match(/\d+/g) as string[]).map(Number)).map((n) => n / 255) as unknown as Rgb01;
+
+  it.each([["account_event", "#ffb347"], ["transfer", "#7bdc6e"]])("a %s heading and its icon read 4.5 or more in every mode, and keep the hex in dark", (kind, hex) => {
+    const saved = { theme: useTheme.getState().theme, color: useTheme.getState().color };
+    for (const theme of THEMES) {
+      for (const color of COLOR_MODES) {
+        useTheme.setState({ theme, color });
+        headingClass(kind);
+        const word = screen.getByText("Inspector");
+        const inks = [word.style.color, (word.previousElementSibling as SVGElement).style.color];
+        for (const ink of inks) {
+          expect(ink, `${theme} ${color}`).not.toBe("");
+          const reads = contrastRatio(rgbOf(ink), inspectorSurfaceOf(PALETTES[theme][color]));
+          expect(reads, `${theme} ${color} reads ${reads.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+          if (theme === "dark") expect(rgbOf(ink)).toEqual(rgbOf(hex));
+        }
+        cleanup();
+      }
+    }
+    useTheme.setState(saved);
   });
 
   it("keeps the heading's size, tracking and truncation", () => {

@@ -10,14 +10,16 @@ import { makePath } from "../../lib/notes/test-fixtures";
 const createPath = vi.fn<[RecordRef[], string?], Promise<Check<CustomPath>>>();
 vi.mock("../../store/marks", () => ({ useMarksStore: { getState: () => ({ createPath }) } }));
 
-import { usePathSession } from "./path-session";
+import { useLeftList } from "../../store/left-list";
+import { shownPathOf, usePathSession } from "./path-session";
 
 const ref = (id: string, kind = "auth"): RecordRef => ({ kind, id });
 const state = () => usePathSession.getState();
 
 beforeEach(() => {
   createPath.mockReset();
-  usePathSession.setState({ draft: null, hidden: [], chosen: null });
+  usePathSession.setState({ draft: null, hidden: [], chosen: null, shown: null, pointed: null, picked: null });
+  useLeftList.setState({ side: null, folded: false });
 });
 
 describe("the draft", () => {
@@ -189,5 +191,67 @@ describe("the switches and the hovered path", () => {
     expect(state().chosen).toBe("p1");
     state().choose(null);
     expect(state().chosen).toBeNull();
+  });
+});
+
+describe("the path the list shows", () => {
+  const one = makePath({ id: "path-1" });
+  const two = makePath({ id: "path-2" });
+
+  it("is the pressed one while it is there and on, else the first that is on, else none", () => {
+    expect(shownPathOf([one, two], [], null)).toBe(one);
+    expect(shownPathOf([one, two], [], "path-2")).toBe(two);
+    expect(shownPathOf([one, two], ["path-2"], "path-2")).toBe(one);
+    expect(shownPathOf([one, two], [], "path-gone")).toBe(one);
+    expect(shownPathOf([one], ["path-1"], "path-1")).toBeNull();
+    expect(shownPathOf([], [], null)).toBeNull();
+  });
+
+  it("show holds the press, and the same stop pointed at twice changes nothing", () => {
+    state().show("path-2");
+    expect(state().shown).toBe("path-2");
+    state().point("auth:t-1");
+    const held = state();
+    state().point("auth:t-1");
+    expect(state()).toBe(held);
+    state().point(null);
+    expect(state().pointed).toBeNull();
+  });
+});
+
+describe("the picked path", () => {
+  it("is set by pick, which shows the side Paths unfolded", () => {
+    useLeftList.setState({ side: "yours", folded: true });
+    state().pick("data:auth:a");
+    expect(state().picked).toBe("data:auth:a");
+    expect(useLeftList.getState()).toMatchObject({ side: "paths", folded: false });
+  });
+
+  it("is let go by pick(null), which leaves the list as it is", () => {
+    state().pick("p-1");
+    useLeftList.setState({ side: "story", folded: true });
+    state().pick(null);
+    expect(state().picked).toBeNull();
+    expect(useLeftList.getState()).toMatchObject({ side: "story", folded: true });
+  });
+
+  it("is forgotten with a removed path", () => {
+    state().pick("p-1");
+    state().forget("p-2");
+    expect(state().picked).toBe("p-1");
+    state().forget("p-1");
+    expect(state().picked).toBeNull();
+  });
+});
+
+describe("setHidden", () => {
+  it("replaces the list of switched-off paths with a copy of the one given", () => {
+    state().toggleHidden("p-1");
+    const next = ["data:auth:a", "data:auth:b"];
+    state().setHidden(next);
+    expect(state().hidden).toEqual(next);
+    expect(state().hidden).not.toBe(next);
+    state().setHidden([]);
+    expect(state().hidden).toEqual([]);
   });
 });

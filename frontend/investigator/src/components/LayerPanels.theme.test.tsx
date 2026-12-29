@@ -41,7 +41,7 @@ describe("LayerPanels dots re-step when the theme changes under a mounted menu",
   it("a pack-declared #7ee787 key dot is stepped for the light menu without a remount", () => {
     useTheme.setState({ theme: "dark", color: "rainbow" });
     useSchema.setState({
-      nodes: [{ kind: "console_signin", label: "Console sign-in", palette: "#7ee787", source: "sql", coords: null, timestamp: "at", primary: "${id}" }],
+      nodes: [{ kind: "console_signin", label: "Console login", palette: "#7ee787", source: "sql", coords: null, timestamp: "at", primary: "${id}" }],
     });
     usePlayhead.setState({ playhead: 250, minTime: 100, maxTime: 400 });
     const entity = {
@@ -51,13 +51,13 @@ describe("LayerPanels dots re-step when the theme changes under a mounted menu",
     render(
       <LayerPanels
         transactions={[]} logins={[]} places={[]} transfers={[]}
-        visibleTransactions={[]} visibleLogins={[]} loadError={null}
+        visibleTransactions={[]} visibleLogins={[]}
         genericByKind={{ console_signin: [entity] }}
       />,
     );
     // A kind with a record is a switch: its colour is the filled square of its row.
     const dot = () =>
-      screen.getByText("Console sign-in").closest("button")!.querySelector("span[aria-hidden]") as HTMLElement;
+      screen.getByText("Console login").closest("button")!.querySelector("span[aria-hidden]") as HTMLElement;
 
     const darkDot = rgbOf(dot().style.backgroundColor);
     // The kind is a story's own kind, so its square is the resolver's mark for the live theme and mode.
@@ -112,7 +112,7 @@ describe("LayerPanels squares of a story's own kinds follow the theme and the co
     render(
       <LayerPanels
         transactions={[]} logins={[]} places={[]} transfers={[]}
-        visibleTransactions={[]} visibleLogins={[]} loadError={null}
+        visibleTransactions={[]} visibleLogins={[]}
         genericByKind={genericByKind}
       />,
     );
@@ -151,7 +151,7 @@ describe("LayerPanels squares of a story's own kinds follow the theme and the co
     const { container } = render(
       <LayerPanels
         transactions={[]} logins={[]} places={[]} transfers={[]}
-        visibleTransactions={[]} visibleLogins={[]} loadError={null}
+        visibleTransactions={[]} visibleLogins={[]}
         genericByKind={{}}
       />,
     );
@@ -171,7 +171,7 @@ describe("LayerPanels squares of a story's own kinds follow the theme and the co
     const { container } = render(
       <LayerPanels
         transactions={[]} logins={[]} places={[]} transfers={[]}
-        visibleTransactions={[]} visibleLogins={[]} loadError={null}
+        visibleTransactions={[]} visibleLogins={[]}
         genericByKind={{ key_event: [rowOf("k1", "created"), rowOf("k2", "revoked")] }}
       />,
     );

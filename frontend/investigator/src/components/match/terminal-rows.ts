@@ -2,8 +2,8 @@
  * useTerminalRows - every card's transactions at one terminal, fetched on demand.
  *
  * The case read (/api/transactions) is scoped to the focal card, so a terminal's
- * other visitors are not in memory. Opening the terminal's matches (or a decision
- * trace naming it) asks the backend for just that terminal's rows
+ * other visitors are not in memory. Opening the terminal's matches (or a rule's
+ * window naming it) asks the backend for just that terminal's rows
  * (/api/transactions?terminal_id=), keeps them here, and lets the same
  * relatedEntities() walk read them next to the case data via withExtraTransactions.
  * Nothing is loaded into the focal case and nothing is fetched until a terminal is

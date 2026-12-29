@@ -51,7 +51,7 @@ def _purchase_row(pa: ParsedAction, clock: ScenarioClock, ident: identity.Identi
         "category": place.category,
         "is_card_present": present,
         "is_fraud": identity.is_fraud_for(pa.actor),
-        "balance_after": 0.0,  # Phase 1: no running balance
+        "balance_after": 0.0,  # the pack writer fills it for a checking account
         # Enrichment, set honestly instead of defaulted: ISO 8583 DE22
         # distinguishes entry modes precisely so a CNP row never reads 'chip'.
         "pos_entry_mode": "chip" if present else "ecom",
@@ -74,7 +74,7 @@ def _login_row(pa: ParsedAction, clock: ScenarioClock, ident: identity.Identity)
         "ip_lat": ip.lat,
         "ip_lng": ip.lng,
         "device_fp": dev.fp,
-        "user_agent": "concordia-gen/1.0",
+        "user_agent": dev.user_agent,
         "outcome": pa.fields["outcome"],
         "two_fa_used": int(pa.fields["twofa"]),
         # Device + network intel (the detector and the device chips read these).

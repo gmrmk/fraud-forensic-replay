@@ -26,10 +26,12 @@ interface Props {
   /** The button's accessible name. */
   name: string;
   onActivate: (trigger: HTMLElement) => void;
+  /** A right press, or the menu key. */
+  onMenu: (e: MouseEvent, trigger: HTMLElement) => void;
   children: ReactNode;
 }
 
-export function BadgeMarker({ map, lng, lat, anchor, offsetY, name, onActivate, children }: Props) {
+export function BadgeMarker({ map, lng, lat, anchor, offsetY, name, onActivate, onMenu, children }: Props) {
   const [el] = useState(() => {
     const b = document.createElement("button");
     b.type = "button";
@@ -37,28 +39,40 @@ export function BadgeMarker({ map, lng, lat, anchor, offsetY, name, onActivate, 
     for (const type of STOPPED) b.addEventListener(type, (e) => e.stopPropagation());
     return b;
   });
-  const activate = useRef(onActivate);
-  useEffect(() => { activate.current = onActivate; });
+  const latest = useRef({ onActivate, onMenu, offsetY });
+  useEffect(() => { latest.current = { onActivate, onMenu, offsetY }; });
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       e.stopPropagation();
-      activate.current(el);
+      latest.current.onActivate(el);
     };
+    const onContext = (e: MouseEvent) => latest.current.onMenu(e, el);
     el.addEventListener("click", onClick);
-    return () => el.removeEventListener("click", onClick);
+    el.addEventListener("contextmenu", onContext);
+    return () => {
+      el.removeEventListener("click", onClick);
+      el.removeEventListener("contextmenu", onContext);
+    };
   }, [el]);
 
   useEffect(() => { el.setAttribute("aria-label", name); }, [el, name]);
 
   // A pile's key names its anchor item, so a mounted badge's spot never moves: these deps change
-  // only with the map.
+  // only with the map. Its height does (a circle came to its place): that is set on the Marker, so
+  // the button keeps the focus.
+  const marker = useRef<maplibregl.Marker | null>(null);
   useEffect(() => {
-    const m = new maplibregl.Marker({ element: el, anchor, offset: [0, offsetY], opacityWhenCovered: 0 })
+    const m = new maplibregl.Marker({ element: el, anchor, offset: [0, latest.current.offsetY], opacityWhenCovered: 0 })
       .setLngLat([lng, lat])
       .addTo(map);
-    return () => { m.remove(); };
-  }, [map, el, anchor, offsetY, lng, lat]);
+    marker.current = m;
+    return () => {
+      marker.current = null;
+      m.remove();
+    };
+  }, [map, el, anchor, lng, lat]);
+  useEffect(() => { marker.current?.setOffset([0, offsetY]); }, [offsetY]);
 
   return createPortal(children, el);
 }

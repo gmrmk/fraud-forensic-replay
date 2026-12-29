@@ -14,7 +14,7 @@ interface NavItem {
   icon: LucideIcon;
 }
 
-const NAV_ITEMS: NavItem[] = [
+export const NAV_ITEMS: NavItem[] = [
   { id: "dashboard",    label: "Dashboard",    icon: LayoutDashboard },
   { id: "transactions", label: "Transactions", icon: Receipt },
   { id: "statements",   label: "Statements",   icon: FileText },
@@ -23,82 +23,61 @@ const NAV_ITEMS: NavItem[] = [
   { id: "profile",      label: "Profile",      icon: User },
 ];
 
+export function Brand() {
+  return (
+    <div className="flex items-center gap-[9px]">
+      <div className="w-7 h-7 rounded-lg flex-none bg-indigo" />
+      <span className="text-ink font-bold font-display" style={{ fontSize: 16, letterSpacing: "0.01em" }}>
+        Corrivale
+      </span>
+    </div>
+  );
+}
+
 interface Props {
   active: string;
-  onNavigate: (id: string) => void;
   alertCount: number;
 }
 
-export function Sidebar({ active, onNavigate, alertCount }: Props) {
+/** The six pages: a column at the left, and on a phone a bar at the foot. */
+export function Sidebar({ active, alertCount }: Props) {
   return (
-    <aside
-      className="w-[218px] flex-none bg-panel border-r border-line flex flex-col"
-      style={{ padding: "20px 14px" }}
-    >
-      {/* Wordmark */}
-      <div className="flex items-center gap-[9px] px-2 pb-[18px]">
-        <div
-          className="w-7 h-7 rounded-lg flex-none"
-          style={{ background: "linear-gradient(135deg,#4338ca,#6d28d9)" }}
-        />
-        <span className="text-ink font-bold font-display" style={{ fontSize: 16, letterSpacing: "0.01em" }}>
-          Corrivale
-        </span>
+    <aside className="order-last md:order-none flex-none flex flex-col bg-panel border-line border-t md:border-t-0 md:border-r md:w-[218px] md:px-[14px] md:py-5">
+      <div className="hidden md:block px-2 pb-[18px]">
+        <Brand />
       </div>
 
-      {/* Nav */}
-      <nav className="flex flex-col gap-0.5">
+      <nav aria-label="Pages" className="order-last md:order-none flex justify-between md:flex-col md:gap-0.5 px-1 md:px-0">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const isActive = id === active;
           return (
-            <button
+            <a
               key={id}
-              type="button"
-              onClick={() => onNavigate(id)}
+              href={`#${id}`}
+              aria-current={isActive ? "page" : undefined}
               className={[
-                "flex items-center gap-[11px] px-[11px] py-[9px] rounded-[9px] text-[13.5px] w-full text-left",
-                isActive
-                  ? "bg-[#f1f0fd] text-indigo font-semibold"
-                  : "text-muted font-medium hover:bg-bg",
+                "relative flex flex-auto md:flex-none flex-col md:flex-row items-center justify-center md:justify-start gap-1 md:gap-[11px]",
+                "min-h-14 md:min-h-11 md:px-[11px] rounded-[9px] text-[11px] md:text-[13.5px] font-medium",
+                isActive ? "bg-[#f1f0fd] text-indigo" : "text-muted-strong hover:bg-bg",
               ].join(" ")}
             >
               <Icon size={17} className="flex-none" />
-              <span className="flex-1">{label}</span>
+              <span className="md:flex-1">{label}</span>
               {id === "alerts" && alertCount > 0 && (
-                <span className="ml-auto bg-fraud text-white text-[10px] font-bold rounded-[10px] px-[7px] py-px">
+                <span className="absolute top-1 left-1/2 ml-1.5 md:static md:ml-auto bg-fraud text-white text-[10px] font-bold rounded-[10px] px-[7px] py-px">
                   {alertCount}
                 </span>
               )}
-            </button>
+            </a>
           );
         })}
       </nav>
 
-      <div className="flex-1" />
+      <div className="hidden md:block flex-1" />
 
-      {/* Marcus footer */}
-      <div
-        className="flex items-center gap-[10px] p-[9px] border-t border-line mt-2"
-      >
-        <div
-          className="w-8 h-8 rounded-full flex-none flex items-center justify-center text-white text-[13px] font-bold"
-          style={{ background: "linear-gradient(135deg,#0ea5e9,#4338ca)" }}
-        >
-          MC
-        </div>
-        <div>
-          <div className="text-ink font-semibold" style={{ fontSize: 12.5 }}>
-            Marcus Chen
-          </div>
-          <div className="text-faint" style={{ fontSize: 10.5 }}>
-            Signature&nbsp;&middot;&nbsp;4729
-          </div>
-        </div>
-      </div>
-
-      {/* Never pass synthetic data off as real: the label is on every screen, in the
-          muted tier (4.8:1 on white) so that it can be read. */}
-      <p className="text-muted px-[9px] pt-2" style={{ fontSize: 10.5, lineHeight: 1.35 }}>
+      {/* Never pass synthetic data off as real: the label is on every screen, in a
+          grey that reaches 4.6 to 1 on white. */}
+      <p className="text-muted-strong text-center md:text-left px-2 md:px-[9px] pt-1.5 md:pt-2" style={{ fontSize: 10.5, lineHeight: 1.35 }}>
         Synthetic data. Fictional people and merchants.
       </p>
     </aside>

@@ -15,14 +15,12 @@
  * SPIKE SCOPE (validate first): fill + hatch only. The kind-colored border (a ring
  * ribbon) is a follow-up once the hatch-on-globe is eyes-certified under adversarial
  * rotation. If the hatch shimmers/detaches, the fallback is a maplibre fill-pattern
- * raster sprite per kind (drift sacrificed).
+ * raster sprite per kind.
  */
 import { MercatorCoordinate } from "maplibre-gl";
 import type { CustomLayerInterface, Map as MlMap } from "maplibre-gl";
 import { territoryHull, type TerritoryNode } from "../lib/territory";
 import type { Path } from "../lib/paths";
-import { prefersReducedMotion } from "../lib/tween";
-import { PLAYBACK_DURATION_MS } from "./timeline/usePlaybackDriver";
 
 /** Per-kind hatch line direction (radians). Distinct angles so overlapping territories
  *  cross-hatch and stay distinguishable by direction (the cartographic zone convention). */
@@ -36,27 +34,8 @@ const DEFAULT_HATCH_ANGLE = (75 * Math.PI) / 180;
 
 const SPACING_PX = 9; // device px between hatch lines
 const LINE_HALF_PX = 1.1; // half-width of a hatch line
-const DRIFT_PX_PER_MS = 0.004; // hatch drift speed at 1x playback (px per ms of scrub time)
 const FILL_ALPHA = 0.1; // faint territory tint between the hatch lines
 const HATCH_ALPHA = 0.5; // hatch line alpha
-
-/**
- * Hatch drift in px, derived from the playhead (the single source of truth), never a
- * clock. One full scrub of the window lasts PLAYBACK_DURATION_MS at 1x, so this matches
- * the old wall-clock drift at 1x and scales with the playback rate. Rewinding reverses
- * it; a paused playhead freezes it. Reduced motion (or an empty window) is a static 0.
- */
-export function hatchPhasePx(
-  playhead: number,
-  minTime: number,
-  maxTime: number,
-  reducedMotion: boolean,
-): number {
-  const span = maxTime - minTime;
-  if (reducedMotion || span <= 0) return 0;
-  const drift = ((playhead - minTime) / span) * PLAYBACK_DURATION_MS * DRIFT_PX_PER_MS;
-  return ((drift % SPACING_PX) + SPACING_PX) % SPACING_PX;
-}
 
 const VERT_SRC = (prelude: string, define: string): string => `#version 300 es
 ${prelude}
@@ -77,14 +56,13 @@ uniform vec3  u_color;
 uniform float u_hatchAngle; // radians (line normal direction)
 uniform float u_spacing;    // px between hatch lines
 uniform float u_lineHalf;   // px half-width of a hatch line
-uniform float u_phase;      // px drift along the hatch normal
 uniform float u_fillAlpha;
 uniform float u_hatchAlpha;
 void main() {
   if (v_depth > 1.0) discard; // far side of the globe (limb-culled)
   float c = cos(u_hatchAngle);
   float s = sin(u_hatchAngle);
-  float coord = gl_FragCoord.x * c + gl_FragCoord.y * s + u_phase; // projection onto the normal
+  float coord = gl_FragCoord.x * c + gl_FragCoord.y * s; // projection onto the normal
   float d = mod(coord, u_spacing);
   float lineDist = min(d, u_spacing - d);                 // distance to the nearest hatch line
   float line = 1.0 - smoothstep(u_lineHalf - 1.0, u_lineHalf + 1.0, lineDist);
@@ -132,15 +110,11 @@ function buildHullVertices(triangles: [number, number][][]): Float32Array {
  * Build the walking-territory custom layer.
  * @param getPaths    current baked Paths (read each frame).
  * @param getPlayhead current playhead in epoch-ms (the single source of truth).
- * @param getTimeline the playhead window + play state (pass () => usePlayhead.getState());
- *                    drives the hatch drift and gates the per-frame repaint to playback.
  */
 export function createTerritoryLayer(
   getPaths: () => Path[],
   getPlayhead: () => number,
-  getTimeline: () => { minTime: number; maxTime: number; isPlaying: boolean },
 ): CustomLayerInterface {
-  let mapRef: MlMap | null = null;
   let program: WebGLProgram | null = null;
   let builtVariant: string | null = null;
   let vao: WebGLVertexArrayObject | null = null;
@@ -175,7 +149,6 @@ export function createTerritoryLayer(
       "u_hatchAngle",
       "u_spacing",
       "u_lineHalf",
-      "u_phase",
       "u_fillAlpha",
       "u_hatchAlpha",
     ]) {
@@ -188,10 +161,6 @@ export function createTerritoryLayer(
     type: "custom",
     renderingMode: "3d",
 
-    onAdd(map: MlMap) {
-      mapRef = map;
-    },
-
     onRemove(_map: MlMap, glIn: WebGLRenderingContext | WebGL2RenderingContext) {
       const gl = glIn as WebGL2RenderingContext;
       if (vao) gl.deleteVertexArray(vao);
@@ -201,7 +170,6 @@ export function createTerritoryLayer(
       vbo = null;
       program = null;
       builtVariant = null;
-      mapRef = null;
     },
 
     render(glIn, args) {
@@ -212,8 +180,6 @@ export function createTerritoryLayer(
       // Draw nothing; the program is built on the first frame after a context is live again.
       if (gl.isContextLost()) return;
       const playhead = getPlayhead();
-      const { minTime, maxTime, isPlaying } = getTimeline();
-      const reducedMotion = prefersReducedMotion();
 
       const variant = args.shaderData.variantName;
       if (!program || builtVariant !== variant) {
@@ -235,13 +201,11 @@ export function createTerritoryLayer(
       gl.uniform1f(uniform["u_lineHalf"], LINE_HALF_PX);
       gl.uniform1f(uniform["u_fillAlpha"], FILL_ALPHA);
       gl.uniform1f(uniform["u_hatchAlpha"], HATCH_ALPHA);
-      gl.uniform1f(uniform["u_phase"], hatchPhasePx(playhead, minTime, maxTime, reducedMotion));
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); // alpha-over: a tinted region, not a glow
       gl.depthMask(false);
 
-      let anyDrawn = false;
       for (const path of paths) {
         if (!path.territory) continue; // a route (an access path) claims no territory
         const hull = territoryHull(territoryNodes(path), playhead);
@@ -255,13 +219,9 @@ export function createTerritoryLayer(
         gl.uniform3f(uniform["u_color"], path.color[0], path.color[1], path.color[2]);
         gl.uniform1f(uniform["u_hatchAngle"], HATCH_ANGLE_BY_KIND[path.kind] ?? DEFAULT_HATCH_ANGLE);
         gl.drawArrays(gl.TRIANGLES, 0, verts.length / 2);
-        anyDrawn = true;
       }
       gl.bindVertexArray(null);
       gl.depthMask(true);
-      // Repaint continuously only while the hatch can move; a paused or reduced-motion
-      // globe repaints on playhead/camera changes alone.
-      if (anyDrawn && isPlaying && !reducedMotion) mapRef?.triggerRepaint();
     },
   };
 }

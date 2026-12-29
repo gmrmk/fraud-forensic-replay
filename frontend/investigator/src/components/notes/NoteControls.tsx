@@ -6,7 +6,7 @@
  * Colour never carries the meaning alone: the checked swatch has a mark, and each PASS or FAIL
  * choice has a glyph and a word.
  */
-import type { KeyboardEvent, ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { tip } from "../ui/Tip";
 import { COMMANDS_ORDER } from "./note-format";
 import type { FormatKind } from "./editor-commands";
@@ -14,6 +14,7 @@ import type { EditorSnapshot } from "./editor-snapshot";
 import { COLOUR_SLOTS, DECISIONS, type ColourSlot, type Decision } from "../../lib/notes/types";
 import { colourCss } from "../../lib/notes/colours";
 import { COLOUR_GROUP, DECISION, FORMATS, colourName, colourTip } from "../../lib/tooltip-words/notes";
+import { plainMarks } from "../../lib/plain-case";
 
 const FALLBACK = "var(--text-faint-on-panel)";
 const FOCUS = "outline-none focus-visible:ring-1 focus-visible:ring-signal";
@@ -73,7 +74,7 @@ const GLYPH: Record<Decision, ReactNode> = {
 export function DecisionGroup({ value, colour, onChange }: { value: Decision; colour: string; onChange: (d: Decision) => void }) {
   const keys = moveOnArrow(DECISIONS, value, onChange);
   return (
-    <div role="radiogroup" aria-label={DECISION.group} {...tip(DECISION.tip)} onKeyDown={keys} className="flex items-center gap-1">
+    <div role="radiogroup" aria-label={DECISION.group} {...tip([...DECISION.tip])} onKeyDown={keys} className="flex items-center gap-1">
       {DECISIONS.map((d) => {
         const checked = d === value;
         return (
@@ -91,7 +92,7 @@ export function DecisionGroup({ value, colour, onChange }: { value: Decision; co
             <svg aria-hidden="true" viewBox="0 0 12 12" className="h-3 w-3 shrink-0">
               {GLYPH[d]}
             </svg>
-            {DECISION.choices[d].name}
+            {plainMarks(DECISION.choices[d].name)}
           </button>
         );
       })}
@@ -130,17 +131,33 @@ export function FormatBar({
   active,
   enabled,
   onRun,
+  oneStop = false,
 }: {
   active: EditorSnapshot["active"] | null;
   enabled: EditorSnapshot["enabled"] | null;
   onRun: (k: FormatKind) => void;
+  /** One Tab stop for the row, with the arrow keys, Home and End along it. */
+  oneStop?: boolean;
 }) {
+  const [at, setAt] = useState<FormatKind>(COMMANDS_ORDER[0]);
+  const usable = COMMANDS_ORDER.filter((k) => !enabled || enabled[k]);
+  const stop = usable.includes(at) ? at : usable[0];
+  function along(e: KeyboardEvent<HTMLElement>) {
+    const i = usable.indexOf(stop);
+    const to = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? usable.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    const next = usable[(to + usable.length) % usable.length];
+    setAt(next);
+    e.currentTarget.querySelector<HTMLElement>(`[aria-label="${FORMATS[next].name}"]`)?.focus();
+  }
   return (
-    <div role="toolbar" className="flex items-center gap-0.5">
+    <div role="toolbar" onKeyDown={oneStop ? along : undefined} className="flex items-center gap-0.5">
       {COMMANDS_ORDER.map((k) => (
         <button
           key={k}
           type="button"
+          tabIndex={oneStop ? (k === stop ? 0 : -1) : undefined}
           aria-label={FORMATS[k].name}
           aria-pressed={active ? active[k] : false}
           disabled={enabled ? !enabled[k] : false}

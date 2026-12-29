@@ -1,6 +1,6 @@
 // frontend/investigator/src/lib/houston-day.test.ts
 import { describe, it, expect } from "vitest";
-import { houstonDayKey, formatHoustonDateTime, HOU_TZ } from "./houston-day";
+import { houstonDayKey, dayWords, isMoment, HOU_TZ } from "./houston-day";
 
 describe("HOU_TZ", () => {
   // The one exported source of the app's zone: files added later import it instead of
@@ -47,25 +47,21 @@ describe("houstonDayKey", () => {
   });
 });
 
-describe("formatHoustonDateTime", () => {
-  // The timeline's style ("Mon Jun 8 · 9:04a"), frozen to Houston.
-  it("formats an ISO datetime with an offset, seconds dropped", () => {
-    expect(formatHoustonDateTime("2026-06-08T09:04:17-05:00")).toBe("Mon Jun 8 · 9:04a");
+describe("isMoment", () => {
+  it("is a stored time that names its zone, with or without seconds", () => {
+    for (const text of ["2026-06-08T09:04:17-05:00", "2026-06-08T19:30Z", "2026-06-08T19:30:01.5Z"]) expect(isMoment(text), text).toBe(true);
   });
 
-  it("formats an ISO datetime without seconds, converting the offset to Houston", () => {
-    expect(formatHoustonDateTime("2026-06-08T19:30Z")).toBe("Mon Jun 8 · 2:30p");
+  it("is no other text, no day alone, no time without a zone and no impossible one", () => {
+    for (const text of ["AS64511 Cloud host", "2026-06-08", "2026-06-08T09:04:17", "2026-13-45T99:99Z"]) expect(isMoment(text), text).toBe(false);
   });
+});
 
-  it("follows the DST switch (CST before, CDT after 2026-03-08 08:00Z)", () => {
-    expect(formatHoustonDateTime("2026-03-08T07:30:00Z")).toBe("Sun Mar 8 · 1:30a");
-    expect(formatHoustonDateTime("2026-03-08T08:30:00Z")).toBe("Sun Mar 8 · 3:30a");
-  });
-
-  it("leaves a non-date string, a bare date and an offset-less time untouched", () => {
-    expect(formatHoustonDateTime("AS64511 Cloud host")).toBe("AS64511 Cloud host");
-    expect(formatHoustonDateTime("2026-06-08")).toBe("2026-06-08");
-    expect(formatHoustonDateTime("2026-06-08T09:04:17")).toBe("2026-06-08T09:04:17");
-    expect(formatHoustonDateTime("2026-13-45T99:99Z")).toBe("2026-13-45T99:99Z");
+describe("dayWords", () => {
+  it("writes a stored day with its year, and leaves every other text alone", () => {
+    expect(dayWords("2024-02-11")).toBe("Feb 11, 2024");
+    expect(dayWords("2026-13-01")).toBe("2026-13-01");
+    expect(dayWords("2026-05-26T21:14:00Z")).toBe("2026-05-26T21:14:00Z");
+    expect(dayWords("net-105")).toBe("net-105");
   });
 });

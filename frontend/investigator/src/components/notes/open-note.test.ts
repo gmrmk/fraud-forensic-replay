@@ -4,12 +4,15 @@
  * what the cases below read. A door is the box of the control that opened the window.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { noteTimeFor, placeNoteWindow, type Box } from "./open-note";
+import { noteTimeFor, placeNoteWindow, writeAbout, type Box } from "./open-note";
 import { infoOf } from "../../lib/notes/test-fixtures";
 import { NOTE_TIME } from "./test-support";
 import { chromeToWindowNow } from "../../store/text-size";
 import { useTextSize } from "../../store/text-size";
 import { NOTE_WINDOW_DIMS } from "../../lib/window-dims";
+import { returnFocus } from "../../lib/window-focus";
+import { useNotesStore } from "../../store/notes";
+import { usePivotStore } from "../../store/pivot";
 
 const VIEW = { w: 1440, h: 900 };
 const W = 300;
@@ -96,5 +99,38 @@ describe("noteTimeFor", () => {
   it("is the playhead when the record is not found or holds no time", () => {
     expect(noteTimeFor(null, NOTE_TIME + 0.6)).toBe(NOTE_TIME + 1);
     expect(noteTimeFor(infoOf({ time: null }), NOTE_TIME + 0.4)).toBe(NOTE_TIME);
+  });
+});
+
+describe("writeAbout", () => {
+  const record = { kind: "stop", id: "rec-1" };
+  const info = infoOf({ time: NOTE_TIME });
+
+  beforeEach(() => {
+    usePivotStore.setState({ windows: [] });
+    useNotesStore.setState({ scenario: "card-fraud", notes: [] });
+  });
+  afterEach(() => {
+    usePivotStore.setState({ windows: [] });
+    useNotesStore.setState({ scenario: null });
+  });
+
+  it("opens the record's window and a new note of it at the record's own time, and keeps the way back", () => {
+    const door = document.body.appendChild(document.createElement("button"));
+    writeAbout(record, () => info, { opener: door });
+    const { windows } = usePivotStore.getState();
+    expect(windows.map((w) => w.kind)).toEqual(["record", "note"]);
+    const note = windows[1];
+    expect(note).toMatchObject({ kind: "note", seed: { scenario: "card-fraud", time: NOTE_TIME, link: record } });
+    expect(note).toMatchObject({ inside: windows[0].id });
+    returnFocus(windows[0].id); // the close control of the record's window
+    expect(document.activeElement).toBe(door);
+    door.remove();
+  });
+
+  it("does nothing before a story is there", () => {
+    useNotesStore.setState({ scenario: null });
+    writeAbout(record, () => info);
+    expect(usePivotStore.getState().windows).toEqual([]);
   });
 });

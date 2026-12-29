@@ -27,6 +27,27 @@ def test_manifest_has_focal_keys_from_identity():
     }
 
 
+def test_manifest_names_holders_and_the_country_fields():
+    cfg = SCENARIOS["priya-ato"]
+    manifest = build_manifest("data/priya-ato.db", cfg=cfg)
+    assert [h["field"] for h in manifest["matches"]["holders"]] == ["card_id", "account_id"]
+    assert manifest["matches"]["own"] == ["card_id", "account_id", "session_id"]
+    assert {n["kind"]: n.get("country") for n in manifest["nodes"]} == {
+        "auth": "merchant_country",
+        "login": "ip_country",
+        "account_event": None,
+        "transfer": None,
+        "decision": None,
+    }
+    assert not any("country" in n for n in cfg.nodes), "the config's own nodes stay as they are"
+    default = build_manifest("data/card-fraud-concordia.db", cfg=CFG)
+    assert [n.get("country") for n in default["nodes"]] == [
+        "merchant_country",
+        "merchant_country",
+        "ip_country",
+    ]
+
+
 def test_emitted_manifest_serializes_focal(tmp_path):
     manifest_path = tmp_path / "card-fraud-concordia.scenario.json"
     write_manifest(manifest_path, db_rel="data/card-fraud-concordia.db", cfg=CFG)

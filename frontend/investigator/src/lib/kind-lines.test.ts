@@ -16,7 +16,7 @@ const kindLabel = (kind: string): string => LABELS[kind] ?? kind;
 
 let serial = 0;
 const tick = (kind: string, i = serial++): RowTick => ({
-  id: `${kind}-${i}`, kind, label: `${kind} ${i}`, secondary: "", facts: [], t: T0 + i * HOUR, session: null, challengeVar: null, newDevice: false, blocked: false,
+  id: `${kind}-${i}`, kind, label: `${kind} ${i}`, secondary: "", facts: [], t: T0 + i * HOUR, challengeVar: null, newDevice: false, blocked: false,
 });
 const many = (kind: string, n: number): RowTick[] => Array.from({ length: n }, () => tick(kind));
 

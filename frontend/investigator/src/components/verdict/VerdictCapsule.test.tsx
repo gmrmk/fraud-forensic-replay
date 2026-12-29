@@ -32,9 +32,7 @@ describe("TONE_STYLE literals", () => {
     );
     const [wait, unknown] = segments(container);
     expect(wait.style.color).toBe("var(--verdict-wait-on-panel)");
-    expect(wait.style.borderLeftColor).toBe("var(--verdict-wait-on-panel)");
     expect(unknown.style.color).toBe("var(--text-muted)");
-    expect(unknown.style.borderLeftColor).toBe("var(--text-muted)");
   });
 });
 
@@ -65,6 +63,12 @@ describe("VerdictCapsule", () => {
     expect(root(container).style.opacity).toBe("1");
   });
 
+  it("outside the open Matches or path its words are grey at full strength, with no outline", () => {
+    const { container } = render(<VerdictCapsule segments={[{ word: "ATO", tone: "fail", count: 2 }, { word: "PASSED", tone: "pass", count: 1 }]} lit outside />);
+    expect(segments(container).map((s) => s.style.color)).toEqual(["var(--text-muted)", "var(--text-muted)"]);
+    expect([root(container).style.opacity, root(container).style.boxShadow]).toEqual(["1", ""]);
+  });
+
   it("is a square plate: it never shrinks and has no radius and no overflow clip", () => {
     const { container } = render(<VerdictCapsule segments={[{ word: "ATO", tone: "fail", count: 1 }]} />);
     const r = root(container);
@@ -77,43 +81,33 @@ describe("VerdictCapsule", () => {
     // shorthand holding rgb(var(...) / a), so the old border read "" too (mutant C8, 2026-11-15).
   });
 
-  it("draws each segment as a 2 px solid rule and its word in the tone's text colour", () => {
+  it("draws each word in its tone's text colour, with no bar beside it", () => {
     const { container } = render(
       <VerdictCapsule segments={[{ word: "ATO", tone: "fail", count: 1 }, { word: "PASSED", tone: "pass", count: 1 }]} />,
     );
     const [first, second] = segments(container);
     for (const [seg, tone] of [[first, "fail"], [second, "pass"]] as const) {
-      expect(seg.style.borderLeftWidth).toBe("2px");
-      expect(seg.style.borderLeftStyle).toBe("solid");
-      expect(seg.style.borderLeftColor).toBe(TONE_STYLE[tone].text);
+      expect(seg.style.borderLeftWidth).toBe("");
       expect(seg.style.color).toBe(TONE_STYLE[tone].text);
       expect(seg.style.padding).toBe("0px 6px");
     }
-    expect(first.style.marginLeft).toBe("");
-    expect(second.style.marginLeft).toBe("2px");
   });
 
-  it("lights with a 1 px outline and a 2 px ring in the lead tone, and unlit has no shadow", () => {
+  it("lights with one 1 px outline in the lead tone, and unlit has no shadow", () => {
     const segs = [{ word: "ATO", tone: "fail" as const, count: 1 }];
     const { container, rerender } = render(<VerdictCapsule segments={segs} lit />);
-    expect(root(container).style.boxShadow).toBe(
-      "0 0 0 1px var(--alarm-on-panel), 0 0 0 3px rgb(var(--alarm-rgb) / 0.35)",
-    );
+    expect(root(container).style.boxShadow).toBe("0 0 0 1px var(--alarm-on-panel)");
     rerender(<VerdictCapsule segments={segs} />);
     expect(root(container).style.boxShadow).toBe("");
   });
 
-  it("takes the lit outline and ring from the first segment's tone", () => {
+  it("takes the lit outline from the first segment's tone", () => {
     const { container, rerender } = render(<VerdictCapsule segments={[{ word: "PASSED", tone: "pass", count: 1 }]} lit />);
-    expect(root(container).style.boxShadow).toBe(
-      "0 0 0 1px var(--verdict-pass-on-panel), 0 0 0 3px rgb(var(--verdict-pass-rgb) / 0.35)",
-    );
+    expect(root(container).style.boxShadow).toBe("0 0 0 1px var(--verdict-pass-on-panel)");
     rerender(
       <VerdictCapsule segments={[{ word: "ATO", tone: "fail", count: 1 }, { word: "PASSED", tone: "pass", count: 1 }]} lit />,
     );
-    expect(root(container).style.boxShadow).toBe(
-      "0 0 0 1px var(--alarm-on-panel), 0 0 0 3px rgb(var(--alarm-rgb) / 0.35)",
-    );
+    expect(root(container).style.boxShadow).toBe("0 0 0 1px var(--alarm-on-panel)");
   });
 
   it("transitions only opacity, over 150 ms, and honours reduced motion", () => {
@@ -136,15 +130,11 @@ describe("VerdictCapsule", () => {
 });
 
 describe("QueueFlag", () => {
-  it("renders the flag text with a dotted rule and no pole", () => {
+  it("renders the rule's name in the queue colour, with no bar and no pole", () => {
     const { container } = render(<QueueFlag text="rule-x" />);
     const text = screen.getByText("rule-x");
     expect(container.querySelector("[data-flag-pole]")).toBeNull();
-    // Dotted, not dashed: rendered 2026-11-15, a 2 px dashed rule 9 px tall is one dash and looks
-    // solid, so the queued flag lost its difference from a decided mark where colour cannot help.
-    expect(text.style.borderLeftStyle).toBe("dotted");
-    expect(text.style.borderLeftWidth).toBe("2px");
-    expect(text.style.borderLeftColor).toBe("var(--verdict-queue-on-panel)");
+    expect(text.style.borderLeftWidth).toBe("");
     expect(text.style.color).toBe("var(--verdict-queue-on-panel)");
     expect(text.style.padding).toBe("0px 6px");
     const flagRoot = container.querySelector("[data-queue-flag]") as HTMLElement;

@@ -48,16 +48,6 @@ from sklearn.metrics import average_precision_score  # noqa: E402
 from sklearn.preprocessing import StandardScaler  # noqa: E402
 
 from ml.features import TX_FEATURES, compute_tx_features, vectorize  # noqa: E402
-from ml.scorer import contributions  # noqa: E402  (one explainer, shared with serving)
-
-__all__ = [
-    "build_dataset",
-    "contributions",
-    "save_artifact",
-    "save_artifact_for_db",
-    "score_population",
-    "train_scorecard",
-]
 
 FEATURE_NAMES = TX_FEATURES
 _C_GRID = (0.01, 0.1, 1.0, 10.0)
@@ -271,14 +261,6 @@ def _model_version(bundle: dict) -> str:
     return h.hexdigest()[:12]
 
 
-def save_artifact(bundle: dict, metrics: dict, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    artifact = out_dir / "card_fraud_scorecard.joblib"
-    joblib.dump(bundle, artifact, compress=0)
-    (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2, sort_keys=True), "utf-8")
-    return artifact
-
-
 def save_artifact_for_db(bundle: dict, metrics: dict, out_dir: Path, db_path: Path) -> Path:
     """Persist a pack's artifact + metrics under a per-pack, db-stem-keyed name.
 
@@ -306,7 +288,12 @@ def _score_only(db_path: Path, out_dir: Path) -> int:
     the locked card-fraud model). Nothing is trained and no file under `out_dir` is written."""
     import db as _db
     from ml import scorer
+    from scenario_registry import BUILD_HINT
 
+    # A mistyped path would otherwise leave a new database with no rows behind.
+    if not db_path.exists():
+        print(f"score-only: there is no database at {db_path}. {BUILD_HINT}", file=sys.stderr)
+        return 1
     artifact = out_dir / scorer.artifact_path_for_db(db_path).name
     try:
         bundle = scorer.load_bundle(str(artifact))

@@ -1,12 +1,11 @@
 /**
  * The record window's words, pinned as literals.
  * Every name and label is at most three words, every tooltip and state line is one sentence, and no
- * string holds a long dash. The middle dot is built from its code point.
+ * string holds a long dash.
  */
 import { describe, it, expect } from "vitest";
 import * as W from "./record-window";
 
-const MID = String.fromCharCode(0xb7);
 const DASHES = [String.fromCharCode(0x2013), String.fromCharCode(0x2014)];
 
 const collect = (v: unknown, out: string[] = []): string[] => {
@@ -26,10 +25,9 @@ describe("record window words, pinned to the plan", () => {
     });
   });
 
-  it("the title is the record id, a middle dot and Your mark", () => {
-    expect(W.MID).toBe(MID);
-    expect(W.WINDOW_TITLE("rs-0002")).toBe(`rs-0002 ${MID} Your mark`);
-    expect(W.WINDOW_TITLE("rs-0002")).toHaveLength(19);
+  it("the title is the record id, a comma and Your mark", () => {
+    expect(W.WINDOW_TITLE("rs-0002")).toBe("rs-0002, Your mark");
+    expect(W.WINDOW_TITLE("rs-0002")).toHaveLength(18);
   });
 
   it("the frame's pin is the record's pin: a name and a tooltip for each state", () => {
@@ -52,33 +50,44 @@ describe("record window words, pinned to the plan", () => {
     expect(W.heldTip("WAITING")).toBe("Your mark is WAITING; press again to clear it.");
   });
 
+  it("the card's path: yours when you made it, by its name alone when it is one of the data", () => {
+    expect(W.STOP.path("Path 1")).toBe("Your path, Path 1");
+    expect(W.STOP.path("seat-7259", false)).toBe("seat-7259");
+  });
+
   it("the state lines", () => {
     expect(W.MISSING).toBe("This record is not in the data.");
     expect(W.STATUS).toEqual({
-      backingFailed: "Not saved: the backend did not answer.",
+      backingFailed: "Not saved.",
       limitReached: "Not saved: this scenario is at its limit of marked records.",
-      refused: "Not saved: the backend refused it.",
-      categoryLimit: "Not saved: the list is at its limit of fail categories.",
+      refused: "Not saved: refused.",
+      categoryLimit: "Not saved: the list is at its limit of reasons.",
     });
   });
 
   // Four of these rows do not say "for this scenario": a typed Fail category is shared by every
   // story, so a sentence that names one scenario would be false.
-  it("the Fail category list's words", () => {
-    expect(W.FAIL_CATEGORY).toEqual({ name: "Fail category", tip: "The category of your FAIL mark." });
-    expect(W.TYPE_ROW).toEqual({ name: "Type a category", tip: "Type a category of your own." });
+  it("the words of the list of reasons", () => {
+    expect(W.FAIL_CATEGORY).toEqual({ name: "Reason", tip: "The reason of your FAIL mark." });
+    expect(W.TYPE_ROW).toEqual({ name: "Add a reason", tip: "Type a reason of your own." });
     expect(W.STORY_WORD_TIP).toBe("An outcome word of a FAIL decision in the data.");
-    expect(W.TYPED_TIP).toBe("A category you typed.");
-    expect(W.CHOSEN_TIP).toBe("Your chosen category; press again to clear it.");
-    expect(W.NONE_CHOSEN).toBe("-");
-    expect(W.FIELD_TIP).toBe("The name of a new fail category.");
+    expect(W.TYPED_TIP).toBe("A reason you typed.");
+    expect(W.CHOSEN_TIP).toBe("Your chosen reason; press again to clear it.");
+    expect(W.NONE_CHOSEN).toBe("Choose a reason");
+    expect(W.REASON_ADD).toEqual({
+      field: "New reason",
+      card: "The name has a number that looks like a card number.",
+      exists: "This reason exists already.",
+      tooLong: "The name is too long. The limit is 24 characters.",
+    });
+    expect(W.FIELD_TIP).toBe("A new reason in your own words.");
     expect(W.ADD_TIP).toBe("Add this name to the list and choose it.");
     expect(W.CANCEL_TIP).toBe("Close the field and keep the list as it is.");
   });
 
   it("no Fail category word names one scenario, since the typed list is shared by every story", () => {
     const all = [...collect(W.FAIL_CATEGORY), ...collect(W.TYPE_ROW), W.STORY_WORD_TIP, W.TYPED_TIP, W.CHOSEN_TIP,
-      W.FIELD_TIP, W.ADD_TIP, W.CANCEL_TIP, W.STATUS.categoryLimit];
+      W.FIELD_TIP, W.ADD_TIP, W.CANCEL_TIP, W.STATUS.categoryLimit, ...collect(W.REASON_ADD)];
     for (const s of all) expect(/scenario/i.test(s), s).toBe(false);
   });
 

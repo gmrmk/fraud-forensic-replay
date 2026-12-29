@@ -73,15 +73,15 @@ describe("WindowFrame - owner laws + controls", () => {
 
   it("pin control is disabled while flagged (flag implies pinned)", () => {
     renderFrame({ flagged: true, pinned: true });
-    expect(screen.getByLabelText("Pinned (unflag to release)")).toBeDisabled();
+    expect(screen.getByLabelText("Pinned while kept on the map")).toBeDisabled();
   });
 
   it("given onTogglePin and pinWords, the pin button takes their words and stays enabled while flagged", () => {
     renderFrame({ flagged: true, pinned: true, onTogglePin: vi.fn(), pinWords: { name: "Pin the record", tip: "T" } });
     const pin = screen.getByRole("button", { name: "Pin the record" });
-    expect(pin).toHaveAttribute("title", "T");
+    expect(pin).toHaveAttribute("data-tip", "T");
     expect(pin).toBeEnabled();
-    expect(screen.queryByLabelText("Pinned (unflag to release)")).toBeNull();
+    expect(screen.queryByLabelText("Pinned while kept on the map")).toBeNull();
   });
 
   it("given onTogglePin, a press calls the handler once and the window store is not pinned by the frame", () => {
@@ -94,7 +94,7 @@ describe("WindowFrame - owner laws + controls", () => {
 
   it("flag control is absent when the entity has no geography", () => {
     renderFrame({ canFlag: false });
-    expect(screen.queryByLabelText("Flag to node")).toBeNull();
+    expect(screen.queryByLabelText("Keep on the map")).toBeNull();
   });
 
   it("bounds the body to the viewport and scrolls it, leaving the header chrome outside the scroller", () => {
@@ -146,7 +146,7 @@ describe("WindowFrame header controls: 16 px drawings in 24 px squares", () => {
 
   it("fold, pin, close and the flag are each a 24 by 24 px square button", () => {
     const { container } = renderFrame();
-    for (const label of ["Fold the window", PIN_OFF, "Close window", "Flag to node"]) {
+    for (const label of ["Fold the window", PIN_OFF, "Close window", "Keep on the map"]) {
       const btn = control(container, label);
       expect(btn, label).not.toBeNull();
       expect(has(btn, "w-6", "h-6"), label).toBe(true);
@@ -156,7 +156,7 @@ describe("WindowFrame header controls: 16 px drawings in 24 px squares", () => {
 
   it("every control's drawing is one aria-hidden svg sized w-4 h-4 (16 px)", () => {
     const { container } = renderFrame();
-    for (const label of ["Fold the window", PIN_OFF, "Close window", "Flag to node"]) {
+    for (const label of ["Fold the window", PIN_OFF, "Close window", "Keep on the map"]) {
       const svgs = svgsOf(control(container, label));
       expect(svgs, label).toHaveLength(1);
       expect(has(svgs[0], "w-4", "h-4"), label).toBe(true);
@@ -220,7 +220,7 @@ describe("WindowFrame header controls: 16 px drawings in 24 px squares", () => {
     const fold = (collapsed: boolean) => {
       const { container, unmount } = renderFrame({ collapsed });
       const btn = control(container, collapsed ? "Open the window" : "Fold the window");
-      expect(btn.getAttribute("title")).toBe(collapsed ? "Open the window" : "Fold the window");
+      expect(btn.getAttribute("data-tip")).toBe(collapsed ? "Open the window" : "Fold the window");
       unmount();
     };
     fold(false);
@@ -228,25 +228,25 @@ describe("WindowFrame header controls: 16 px drawings in 24 px squares", () => {
     const pin = (overrides: Partial<Parameters<typeof WindowFrame>[0]>, name: string, tip: string) => {
       const { container, unmount } = renderFrame(overrides);
       const btn = screen.getByRole("button", { name });
-      expect(btn.getAttribute("title")).toBe(tip);
+      expect(btn.getAttribute("data-tip")).toBe(tip);
+      expect(btn.hasAttribute("title")).toBe(false);
       expect(container.contains(btn)).toBe(true);
       unmount();
     };
     pin({ pinned: false }, PIN_OFF, PIN_OFF);
     pin({ pinned: true }, "Unpin", "Unpin");
-    pin({ pinned: true, flagged: true }, "Pinned (unflag to release)", "Pinned (unflag to release)");
+    pin({ pinned: true, flagged: true }, "Pinned while kept on the map", "Pinned while kept on the map");
     pin({ onTogglePin: () => {}, pinWords: { name: "Pin the record", tip: "T" } }, "Pin the record", "T");
     const flag = (flagged: boolean) => {
       const { container, unmount } = renderFrame({ flagged });
-      const label = flagged ? "Unflag" : "Flag to node";
-      expect(control(container, label).getAttribute("title")).toBe(label);
+      const label = flagged ? "Stop keeping on the map" : "Keep on the map";
+      expect(control(container, label).getAttribute("data-tip")).toBe(label);
       unmount();
     };
     flag(false);
     flag(true);
-    // The close has a name and no tooltip today.
     const { container } = renderFrame();
-    expect(control(container, "Close window").hasAttribute("title")).toBe(false);
+    expect(control(container, "Close window").getAttribute("data-tip")).toBe("Close window");
   });
 
   // The press tests swap the store's actions for spies; every test gets the real ones back.
@@ -268,7 +268,7 @@ describe("WindowFrame header controls: 16 px drawings in 24 px squares", () => {
     expect(toggleCollapsed).toHaveBeenCalledWith(id);
     fireEvent.click(control(container, PIN_OFF));
     expect(togglePinned).toHaveBeenCalledWith(id);
-    fireEvent.click(control(container, "Flag to node"));
+    fireEvent.click(control(container, "Keep on the map"));
     expect(onToggleFlag).toHaveBeenCalledTimes(1);
     fireEvent.click(control(container, "Close window"));
     expect(closeWindow).toHaveBeenCalledWith(id);
@@ -362,18 +362,7 @@ describe("WindowFrame popout focus", () => {
     inspector.remove();
   });
 
-  it("a fixed-width frame takes its width as given, reserves the scrollbar gutter, and keeps the 1 px of body padding that makes the text 11 px clear of the edge", () => {
-    const { container } = renderFrame({ width: 320 });
-    const chrome = container.querySelector<HTMLElement>(".chrome-zoom")!;
-    expect(chrome.style.width).toBe("320px");
-    expect(chrome.className).not.toMatch(/max-w-/);
-    const body = container.querySelector<HTMLElement>("[data-window-body]")!;
-    expect(body.className).toMatch(/\[scrollbar-gutter:stable\]/);
-    expect(body.className).toMatch(/pr-\[1px\]/);
-    expect(body.className).not.toMatch(/pr-\[11px\]/);
-  });
-
-  it("a frame without a width keeps today's max width, padding and corners", () => {
+  it("a frame with no options keeps today's max width, padding and corners", () => {
     const { container } = renderFrame();
     const chrome = container.querySelector<HTMLElement>(".chrome-zoom")!;
     expect(chrome.style.width).toBe("");
@@ -461,13 +450,13 @@ describe("WindowFrame ink: the title, the lit pin and the lit flag keep their co
   // The surfaces the title and the controls sit on, in 8-bit channels: the panel (--panel-base) and
   // the header over it (--panel-floor at 0.85).
   const SURFACES: Record<"light" | "dark", Rgb[]> = {
-    light: [[235, 239, 245], [228, 233, 241]],
-    dark: [[20, 25, 34], [15, 19, 26]],
+    light: [[255, 255, 255], [243, 244, 246]],
+    dark: [[38, 39, 42], [29, 30, 33]],
   };
   const KEY = "#c4a1ff"; // the Key kind's lavender, pale
   const PIN_OFF = "Pin the window. It stays open when the playhead moves.";
   // A flagged frame's pin is lit and disabled, and carries this name.
-  const PIN_LIT = "Pinned (unflag to release)";
+  const PIN_LIT = "Pinned while kept on the map";
 
   const savedTheme = { theme: useTheme.getState().theme, color: useTheme.getState().color };
   afterEach(() => useTheme.setState(savedTheme));
@@ -490,7 +479,7 @@ describe("WindowFrame ink: the title, the lit pin and the lit flag keep their co
   it("light: its lit pin and its lit flag reach 3 to 1 and are not the raw accent", () => {
     inTheme("light");
     const { container } = renderFrame({ accent: KEY, pinned: true, flagged: true });
-    for (const label of [PIN_LIT, "Unflag"]) {
+    for (const label of [PIN_LIT, "Stop keeping on the map"]) {
       const css = btn(container, label).style.color;
       expect(rgbOfCss(css), label).not.toEqual(rgbOfHex(KEY));
       meets(css, "light", 3);
@@ -501,13 +490,13 @@ describe("WindowFrame ink: the title, the lit pin and the lit flag keep their co
     inTheme("light");
     const { container } = renderFrame({ accent: KEY, pinned: false, flagged: false });
     expect(btn(container, PIN_OFF).style.color).toBe("var(--text-faint)");
-    expect(btn(container, "Flag to node").style.color).toBe("var(--text-faint)");
+    expect(btn(container, "Keep on the map").style.color).toBe("var(--text-faint)");
   });
 
   it("dark: an accent that already reaches the floor is drawn unchanged", () => {
     inTheme("dark");
     const { container } = renderFrame({ accent: KEY, pinned: true, flagged: true });
-    for (const css of [titleOf(container).style.color, btn(container, PIN_LIT).style.color, btn(container, "Unflag").style.color]) {
+    for (const css of [titleOf(container).style.color, btn(container, PIN_LIT).style.color, btn(container, "Stop keeping on the map").style.color]) {
       expect(rgbOfCss(css)).toEqual(rgbOfHex(KEY));
     }
   });
@@ -519,11 +508,10 @@ describe("WindowFrame ink: the title, the lit pin and the lit flag keep their co
     expect(rgbOfCss(btn(container, "Unpin").style.color)).toEqual(rgbOfHex("#654321"));
   });
 
-  it("the spine, the line under the header and the dog-ear keep the raw accent", () => {
+  it("the line under the header and the dog-ear keep the raw accent, and no coloured bar stands at the left", () => {
     inTheme("light");
     const { container } = renderFrame({ accent: KEY, pinned: true });
-    const spine = container.querySelector<HTMLElement>("span.absolute.left-0")!;
-    expect(rgbOfCss(spine.style.background)).toEqual(rgbOfHex(KEY));
+    expect(container.querySelector("span.absolute.left-0")).toBeNull();
     const header = container.querySelector<HTMLElement>("[data-window-header]")!;
     expect(header.getAttribute("style")!.toLowerCase()).toMatch(/c4a1ff|rgb\(196,\s*161,\s*255\)/);
     // Limit: the test DOM drops the dog-ear's gradient from its style, so only its presence is pinned
@@ -539,23 +527,23 @@ describe("WindowFrame ink: the title, the lit pin and the lit flag keep their co
         const { container, unmount } = renderFrame({ accent: paletteForKind(kind).hex, pinned: true, flagged: true });
         meets(titleOf(container).style.color, theme, 4.5);
         meets(btn(container, PIN_LIT).style.color, theme, 3);
-        meets(btn(container, "Unflag").style.color, theme, 3);
+        meets(btn(container, "Stop keeping on the map").style.color, theme, 3);
         unmount();
       }
     },
   );
 
   it.each(["light", "dark"] as const)(
-    "%s: a CSS-variable accent (the note window, the rule trace window) passes through unchanged: the variable is already fitted per theme",
+    "%s: a CSS-variable accent (the note window) passes through unchanged: the variable is already fitted per theme",
     (theme) => {
       inTheme(theme);
-      // Limit: the test DOM drops rgb(var(...)) (the rule trace window's form) from a style, so the
+      // Limit: the test DOM drops rgb(var(...)) from a style, so the
       // variable forms the DOM keeps stand for it; windowInk passes every non-#rrggbb value through.
       for (const accent of ["var(--r1-on-panel)", "var(--text-muted)", "var(--alarm)"]) {
         const { container, unmount } = renderFrame({ accent, pinned: true, flagged: true });
         expect(titleOf(container).style.color).toBe(accent);
         expect(btn(container, PIN_LIT).style.color).toBe(accent);
-        expect(btn(container, "Unflag").style.color).toBe(accent);
+        expect(btn(container, "Stop keeping on the map").style.color).toBe(accent);
         unmount();
       }
     },

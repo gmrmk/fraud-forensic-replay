@@ -3,46 +3,16 @@
  * notes draw a diamond. No clock, no store, no element. (The investigator's mark of a record, on the
  * globe and under the track, is in `components/marks`.)
  *
- * WHERE THE SQUARE SITS. The track is 32 px high and its event lanes sit at 18 to 82 percent of
- * it (`lanePositions`), so with two or more lanes the lowest lane's dots are centred 26.24 px
- * down. A 9 px square flush inside the bottom edge would span 23 to 32 px and cover those dots'
- * centres, and flush inside the top edge would cover the highest lane's the same way. The square
- * is therefore centred ON the bottom edge line (it spans 27.5 to 36.5 px): it covers no lane
- * centre for any number of lanes, and `markPlacement` computes that for the lane count. The
- * edge it names is "bottom".
+ * WHERE THE SQUARE SITS. The square is centred on the track's bottom edge line, so it covers no
+ * event lane's centre for any number of lanes.
  */
-import { lanePositions } from "../../lib/timeline-lanes";
 import { noteLabel } from "../../lib/notes/body";
 import { markName, markTip } from "../../lib/tooltip-words/notes";
 import type { Note } from "../../lib/notes/types";
 import type { RecordInfo, RecordLookup } from "./record-lookup";
 
-/** The square, its hit button, and the track's height, in px. */
-export const MARK_PX = 9;
+/** The hit button of a mark's square, in px. */
 export const HIT_PX = 14;
-export const TRACK_PX = 32;
-
-export interface MarkPlacement {
-  edge: "bottom";
-  /** CSS for the hit button: its top, and the vertical part of its transform. */
-  top: string;
-  translateY: string;
-  /** True when the square would cover the centre of one of the event lanes. */
-  coversLaneCentre: boolean;
-}
-
-export function markPlacement(laneCount: number): MarkPlacement {
-  const names = Array.from({ length: Math.max(0, laneCount) }, (_, i) => `lane${i}`);
-  const centres = Object.values(lanePositions(names)).map((pct) => (pct / 100) * TRACK_PX);
-  const from = TRACK_PX - MARK_PX / 2;
-  const to = TRACK_PX + MARK_PX / 2;
-  return {
-    edge: "bottom",
-    top: "100%",
-    translateY: "-50%",
-    coversLaneCentre: centres.some((c) => c >= from && c <= to),
-  };
-}
 
 /** The accessible name and the tooltip lines of a Timeline mark (T1). `time` is the clock's text. */
 export function timelineMarkWords(note: Note, time: string, info: RecordInfo | null) {

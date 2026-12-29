@@ -74,14 +74,9 @@ def test_logins_are_chronological(seeded_db) -> None:
     assert timestamps == sorted(timestamps)
 
 
-def test_logins_filter_by_account_id(seeded_db) -> None:
-    client = TestClient(main.app)
-    # Use Marcus's canonical account - known to have logins in every seed.
-    target = "acct-marcus-cc-001"
-    filtered = client.get(f"/api/logins?account_id={target}").json()
-    assert len(filtered) > 0
-    assert all(ev["account_id"] == target for ev in filtered)
-    assert client.get("/api/logins?account_id=nope").json() == []
+def test_logins_are_those_of_the_storys_account(seeded_db) -> None:
+    data = TestClient(main.app).get("/api/logins").json()
+    assert {ev["account_id"] for ev in data} == {"acct-marcus-cc-001"}
 
 
 def test_login_outcomes_are_valid(seeded_db) -> None:
@@ -104,20 +99,26 @@ def test_login_ips_are_from_houston_isp_range(seeded_db) -> None:
 
 
 def test_login_geolocation_clusters_at_home(seeded_db) -> None:
-    """Marcus's logins should geolocate near his Memorial home (within
-    ~1.5° box - generous, but anything outside is a synthesis bug)."""
+    """Marcus's logins should geolocate near his Memorial home or a city he travels to
+    (within ~1.5° box - generous, but anything outside is a synthesis bug)."""
     client = TestClient(main.app)
-    data = client.get("/api/logins?account_id=acct-marcus-cc-001").json()
+    data = client.get("/api/logins").json()
+    centres = [
+        (seed.MARCUS_HOME_LAT, seed.MARCUS_HOME_LNG),
+        *((d["lat"], d["lng"]) for d in seed.TRAVEL_DESTINATIONS),
+    ]
     for login in data:
-        assert abs(login["ip_lat"] - seed.MARCUS_HOME_LAT) < 1.5
-        assert abs(login["ip_lng"] - seed.MARCUS_HOME_LNG) < 1.5
+        assert any(
+            abs(login["ip_lat"] - lat) < 1.5 and abs(login["ip_lng"] - lng) < 1.5
+            for lat, lng in centres
+        ), login["id"]
 
 
 def test_login_count_in_expected_range(seeded_db) -> None:
     """30 days × 2-3 logins/day ≈ 60-100. Tightens regression of the
-    generator's daily rate. Scoped to Marcus to isolate his generator."""
+    generator's daily rate. The route holds Marcus alone."""
     client = TestClient(main.app)
-    data = client.get("/api/logins?account_id=acct-marcus-cc-001").json()
+    data = client.get("/api/logins").json()
     assert 60 <= len(data) <= 100
 
 

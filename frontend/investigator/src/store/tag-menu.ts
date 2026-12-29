@@ -19,15 +19,20 @@ export type TagDoor = "tick" | "row" | "inspector" | "globe" | "plate";
 export interface TagMenuRequest {
   /** Counts up per opening; the menu remounts on it. */
   seq: number;
-  /** Canonical kinds; one record for every door but the globe dot. */
+  /** Canonical kinds. A press on the map gives the records near it; a mark gives the records it stands for. */
   records: readonly RecordRef[];
   door: TagDoor;
   /** The event's clientX and clientY (a key press gives the element's centre, as the browser reports it). */
   at: { x: number; y: number };
   /** The door element's box, for the Timeline's node only (the menu sits above it); null for every other door. */
   rect: Box | null;
+  /** The pressed mark stands inside the map's own container, so the records at its place may be asked for.
+   *  The bar lies over the map too, and a press there must not offer what lies behind it. */
+  onMap?: boolean;
   /** Focus goes back here when the menu closes. */
   opener: HTMLElement | null;
+  /** Given: the list of records opens, and a press on a record calls this instead of opening its menu. */
+  pick?: (record: RecordRef) => void;
 }
 
 interface TagMenuState {
@@ -71,6 +76,7 @@ export function openTagMenuFrom(
     at: { x: e.clientX, y: e.clientY },
     rect: door === "tick" && target instanceof Element ? boxOf(target) : null,
     opener: opener !== undefined ? opener : isFocusable(target) ? target : null,
+    onMap: target instanceof Element && target.closest(".maplibregl-map") !== null,
   });
 }
 

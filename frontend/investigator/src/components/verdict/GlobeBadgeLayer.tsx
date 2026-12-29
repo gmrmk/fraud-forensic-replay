@@ -4,35 +4,63 @@
  * decision at its place and, for the selected record, every decision carried by a record sharing
  * one of its values, lit at that record. Each event a reached rule decision queued flies a flag at
  * the event until a reached decision works it. Badges on one spot merge into a pile. Piles
- * recompute on moveend and on a change of the map's shape, not per frame. The Layers switches act
- * here: a switched-off kind or value draws no capsule and no flag. A solo draws only the capsules of
- * decisions it holds (`decisionInSolo`).
+ * recompute on moveend and on a change of the map's shape, not per frame. A switched-off kind or
+ * value of the Layers menu draws no capsule and no flag, and a solo draws only the capsules of the
+ * decisions it holds (hooks/useShownDecisions).
+ *
+ * A capsule hangs under its place. Where a circle of the investigator's path stands there it hangs
+ * lower, clear of the circle and its sign, and it comes back up when the circle goes. A press opens
+ * what the badge says; a right press opens the menu of the record it speaks of, or the list of them.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import { BadgeMarker } from "./BadgeMarker";
 import { VerdictCapsule } from "./VerdictCapsule";
 import { QueueFlag } from "./QueueFlag";
+import { useStamp } from "../../hooks/useMoment";
 import { badgeName, badgeSources, lastCrossing } from "./badge-sources";
 import { openBadge } from "./open-badge";
-import { drawRecordOf, isShown } from "../../lib/marks/draw";
-import { decisionInSolo } from "../../lib/solo";
-import { overlaysOf } from "../../lib/verdicts";
-import { useSoloIds } from "../../hooks/useSoloIds";
+import { useRowsOnGlobe } from "../paths/custom-path-map";
+import { TAG_GAP, dropUnder, type Project } from "../paths/disc-rows";
+import { useShownDecisions } from "../../hooks/useShownDecisions";
+import { landingOf } from "../../lib/boot-focus";
+import { drawRecordOf } from "../../lib/marks/draw";
+import { canonicalKind, recordKey, type RecordRef } from "../../lib/marks/types";
+import type { ScenarioNode } from "../../lib/scenarios";
+import type { DecisionView } from "../../lib/verdicts";
 import { pileItems, type Pile } from "../../lib/verdict-piles";
 import { isOccludedByGlobe } from "../../lib/node-anchor";
 import { mapIsFlat } from "../../lib/globe/projection";
 import { useDecisionData } from "../../store/decision-data";
-import { useShowInputs } from "../../store/marks";
+import { useLitKeys } from "../../store/lit";
 import { useSchema } from "../../store/schema";
 import { usePivotData } from "../../store/pivot-data";
 import { usePlayhead } from "../../store/playhead";
 import { useSelection } from "../../store/selection";
+import { openTagMenuFrom } from "../../store/tag-menu";
 
 const REACH = { x: 44, y: 16 };
+/** About half a capsule's width: its words at the widest scheme's size, and the padding of each. */
+const halfWidth = (pile: Pile): number => pile.segments.reduce((w, s) => w + s.word.length * 8 + (s.count > 1 ? 34 : 18), 0) / 2;
+
+/** The records a badge speaks of: the one each decision lands on, or the event that waits. None while they have not loaded. */
+function recordsOf(pile: Pile, decisions: readonly DecisionView[], nodes: readonly ScenarioNode[]): RecordRef[] {
+  const rows = usePivotData.getState();
+  const refs = pile.members.flatMap((m): RecordRef[] => {
+    if (pile.family === "queue") return [{ kind: canonicalKind(m.entity.kind), id: m.entity.id }];
+    const decision = decisions.find((d) => d.id === m.countKey);
+    const match = decision && landingOf(decision, nodes, rows);
+    if (!match) return [];
+    const { kind, id } = drawRecordOf(match);
+    return [{ kind: canonicalKind(kind), id }];
+  });
+  return [...new Map(refs.map((r) => [recordKey(r), r])).values()];
+}
 
 export function GlobeBadgeLayer({ map }: { map: maplibregl.Map | null }) {
   const nodes = useSchema((s) => s.nodes);
+  const stamp = useStamp();
+  const { shownEntities, all, decisions } = useShownDecisions();
   const entities = usePivotData((s) => s.entities);
   const queued = useDecisionData((s) => s.reached);
   const playhead = usePlayhead((s) => s.playhead);
@@ -56,28 +84,15 @@ export function GlobeBadgeLayer({ map }: { map: maplibregl.Map | null }) {
     };
   }, [map]);
 
-  // The Layers switches act here: a switched-off kind or value draws no capsule, and no flag flies at an
-  // event the switches hide (the one function, lib/marks/draw). The list itself with nothing hidden.
-  const show = useShowInputs();
-  const shownEntities = useMemo(() => {
-    const kept = entities.filter((entity) => isShown(drawRecordOf({ kind: "entity", entity }), show));
-    return kept.length === entities.length ? entities : kept;
-  }, [entities, show]);
-  const decisions = useMemo(() => overlaysOf(shownEntities, nodes), [shownEntities, nodes]);
-  // A decision the switches hide still works its events, so their flags stay down.
-  const working = useMemo(() => overlaysOf(entities, nodes), [entities, nodes]);
   // Membership only changes when the playhead crosses a timestamp: key the sources on that. The
   // crossing reads the whole list, so a switch moves no step.
   const at = windowed ? lastCrossing(entities, playhead) : Infinity;
-  // A solo takes the capsules of other rows' decisions off the globe, as it takes their dots (the flags
-  // and the clearing of a flag by a decision are left as they were: the sources are built from every decision).
-  const solo = useSoloIds();
-  const sources = useMemo(() => {
-    const all = badgeSources(decisions, working, queued, selected, shownEntities, at);
-    if (solo === null) return all;
-    const kept = new Set(decisions.filter((d) => decisionInSolo(solo, d)).map((d) => d.id));
-    return all.filter((s) => s.family !== "decision" || kept.has(s.countKey));
-  }, [decisions, working, queued, selected, shownEntities, at, solo]);
+  // `decisions` leaves out what the Layers switches hide, so no flag flies at a hidden event and no capsule
+  // draws for one, and what a solo leaves out. The flags and their clearing read `all`.
+  const sources = useMemo(
+    () => badgeSources(decisions, all, queued, selected, shownEntities, at),
+    [decisions, all, queued, selected, shownEntities, at],
+  );
   const anyLit = sources.some((s) => s.lit);
 
   const piles = useMemo(() => {
@@ -94,6 +109,22 @@ export function GlobeBadgeLayer({ map }: { map: maplibregl.Map | null }) {
     return pileItems(items, REACH);
   }, [map, sources, center]);
 
+  // While Matches or a path is open, a badge with no record inside it is grey, whatever is selected. Kept
+  // between ticks: the record of each decision is looked up in the whole story.
+  const lit = useLitKeys();
+  const outside = useMemo(() => {
+    if (lit === null) return null;
+    const holds = (p: Pile) => [...p.members.map((m) => m.entity), ...recordsOf(p, all, nodes)].some((r) => lit.has(recordKey(r)));
+    return new Set(piles.filter((p) => !holds(p)).map((p) => p.key));
+  }, [lit, piles, all, nodes]);
+
+  // The circles are laid out again at rest too, so a new row re-hangs the capsules.
+  const rows = useRowsOnGlobe((s) => s.rows);
+  const drops = useMemo(() => {
+    const project: Project = (p) => ({ ...map!.project(p), far: false });
+    return new Map(rows.length === 0 ? [] : piles.map((p) => [p.key, p.family === "decision" ? dropUnder([p.anchor, ...p.members].map((m) => map!.project(m.lngLat)), halfWidth(p), rows, project) : 0]));
+  }, [map, piles, rows]);
+
   const activate = useCallback((pile: Pile, trigger: HTMLElement) => openBadge(pile, trigger, nodes), [nodes]);
 
   if (!map) return null;
@@ -108,13 +139,17 @@ export function GlobeBadgeLayer({ map }: { map: maplibregl.Map | null }) {
             lng={pile.anchor.lngLat.lng}
             lat={pile.anchor.lngLat.lat}
             anchor={decision ? "top" : "bottom-left"}
-            offsetY={decision ? 7 : -2}
-            name={badgeName(pile, nodes)}
+            offsetY={decision ? TAG_GAP + (drops.get(pile.key) ?? 0) : -2}
+            name={badgeName(pile, nodes, stamp)}
             onActivate={(trigger) => activate(pile, trigger)}
+            onMenu={(e, trigger) => {
+              const records = recordsOf(pile, all, nodes);
+              if (records.length > 0) openTagMenuFrom(e, records, "plate", trigger);
+            }}
           >
             {decision
-              ? <VerdictCapsule segments={pile.segments} lit={pile.lit} dim={anyLit && !pile.lit} />
-              : <QueueFlag text={pile.anchor.word} count={pile.members.length} />}
+              ? <VerdictCapsule segments={pile.segments} lit={pile.lit} dim={!outside && anyLit && !pile.lit} outside={outside?.has(pile.key)} />
+              : <QueueFlag text={pile.anchor.word} count={pile.members.length} outside={outside?.has(pile.key)} />}
           </BadgeMarker>
         );
       })}

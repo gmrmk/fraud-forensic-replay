@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { mlColors, mlAuthColorExpr, repaintGlobeColors } from "./repaint";
 import { resolvePalette } from "../../theme/resolve";
+import { COLOR_MODES } from "../../theme/axes";
 import { tzBandColorExpr, tzBandOpacity } from "./tzBands";
 import { TZ_BAND_FILL_OPACITY, TZ_BAND_HIGHLIGHT_OPACITY } from "./constants";
 import type maplibregl from "maplibre-gl";
@@ -83,6 +84,15 @@ describe("repaintGlobeColors", () => {
     expect(TZ_BAND_FILL_OPACITY.light).toBeLessThan(TZ_BAND_HIGHLIGHT_OPACITY.light);
     expect(paint("ml-tz-band-label-layer", "text-color")).toBe(light.neutral.textMuted);
     expect(paint("ml-tz-band-label-layer", "text-halo-color")).toBe(light.neutral.ink900);
+  });
+
+  it("leaves the grey dots alone: their one value holds for every scheme of a theme", () => {
+    const map = makeMockMap();
+    repaintGlobeColors(map, resolvePalette("dark", "tritanopia"));
+    const ids = (map.setPaintProperty as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(ids.filter((id) => id.endsWith("-unlit"))).toEqual([]);
+    expect(new Set(COLOR_MODES.map((color) => resolvePalette("dark", color).neutral.unlit)).size).toBe(1);
+    expect(new Set(COLOR_MODES.map((color) => resolvePalette("light", color).neutral.unlit)).size).toBe(1);
   });
 
   it("calls setSky exactly once", () => {

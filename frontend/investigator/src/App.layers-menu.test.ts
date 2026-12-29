@@ -3,8 +3,8 @@ import appSource from "./App.tsx?raw";
 import mapMenusSource from "./components/MapMenus.tsx?raw";
 
 // App is mounted by no test, so the join between the top bar and the map menus is read from
-// source, as App.root-clip.test.ts does for the shell class. The bar holds the Layers and Paths
-// menus (MapMenus), then the gear (ThemeSwitcher), which carries no children. Anchored on the
+// source, as App.root-clip.test.ts does for the shell class. The bar holds the Layers menu
+// (MapMenus), then the gear (ThemeSwitcher), which carries no children. Anchored on the
 // elements, not on how App places GlobeMap.
 describe("App: the top bar mounts the map menus", () => {
   const group = appSource.indexOf('className="top-row-menu');
@@ -34,7 +34,7 @@ describe("App: the top bar mounts the map menus", () => {
     expect(appSource.slice(gear)).not.toMatch(/<MapMenus\b/);
   });
 
-  it("MapMenus is given each of its nine props by name, with that prop's own value", () => {
+  it("MapMenus is given each of its eight props by name, with that prop's own value", () => {
     const open = appSource.indexOf("<MapMenus");
     const element = appSource.slice(open, appSource.indexOf("/>", open));
     const props = [
@@ -44,12 +44,12 @@ describe("App: the top bar mounts the map menus", () => {
       "transfers",
       "visibleTransactions",
       "visibleLogins",
-      "loadError",
       "genericByKind",
       "soloEntities",
     ];
-    for (const p of props) expect(element, p).toMatch(new RegExp(`\\b${p}=\\{${p}\\}`));
-    // Nothing else is passed: every attribute of the element is one of the nine.
+    // A set that did not load is given as null: the value is the prop's own set, or a choice between null and it.
+    for (const p of props) expect(element, p).toMatch(new RegExp(`\\b${p}=\\{([\\w.| ]+ \\? null : )?${p}\\}`));
+    // Nothing else is passed: every attribute of the element is one of the eight.
     const named = [...element.matchAll(/(\w+)=\{/g)].map((m) => m[1]);
     expect(named.sort()).toEqual([...props].sort());
   });
@@ -71,29 +71,17 @@ describe("App: the top bar mounts the map menus", () => {
   });
 });
 
-// MapMenus is read as source for the same reason: the join between each menu and its body.
-describe("MapMenus: each body sits in its own menu", () => {
+// MapMenus is read as source for the same reason: the join between the menu and its body.
+describe("MapMenus: the Layers body sits in its menu, and no Paths menu stands beside it", () => {
   const layers = mapMenusSource.search(/<TopMenu\b[^>]*label="Layers"/);
-  const paths = mapMenusSource.search(/<TopMenu\b[^>]*label="Paths"/);
 
-  it("draws a Layers menu and then a Paths menu, both unconditionally", () => {
+  it("draws one menu, Layers, unconditionally", () => {
     expect(layers).toBeGreaterThan(-1);
-    expect(paths).toBeGreaterThan(layers);
-    const drawn = mapMenusSource.slice(layers);
-    expect(drawn).not.toMatch(/&&|\?\s*</);
+    expect(mapMenusSource.match(/<TopMenu\b/g)).toHaveLength(1);
+    expect(mapMenusSource.slice(layers)).not.toMatch(/&&|\?\s*</);
   });
 
-  it("LayerPanels is mounted inside the Layers menu", () => {
-    const body = mapMenusSource.slice(layers, paths);
-    expect(body).toMatch(/<LayerPanels\b/);
-    expect(body).toMatch(/<\/TopMenu>/);
-    expect(body).not.toMatch(/<PathPanel\b/);
-  });
-
-  it("PathPanel is mounted inside the Paths menu", () => {
-    const body = mapMenusSource.slice(paths);
-    expect(body).toMatch(/<PathPanel\b/);
-    expect(body).toMatch(/<\/TopMenu>/);
-    expect(body).not.toMatch(/<LayerPanels\b/);
+  it("LayerPanels is mounted inside it", () => {
+    expect(mapMenusSource.slice(layers)).toMatch(/<LayerPanels\b[\s\S]*<\/TopMenu>/);
   });
 });

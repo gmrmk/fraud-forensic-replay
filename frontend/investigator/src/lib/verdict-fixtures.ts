@@ -7,7 +7,7 @@ import type { ScenarioNode } from "./scenarios";
 
 export const verdictNode: ScenarioNode = {
   kind: "verdict_export", label: "Verdict", palette: "#ff0000", source: "json",
-  coords: { lat: "y", lng: "x" }, timestamp: "when", primary: "${finding} · ${subject}", pivotable: ["acct"],
+  coords: { lat: "y", lng: "x" }, timestamp: "when", primary: "${finding}, ${subject}", pivotable: ["acct"],
   decision: { status: "state", outcome: "finding", note: "memo", actor: "who", target: "subject", key: "acct", event: "worked" },
 };
 

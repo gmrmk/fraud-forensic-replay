@@ -44,14 +44,6 @@ describe("glance tier (unpinned replacement)", () => {
     usePivotStore.getState().openGlance(authEntity, { x: 50, y: 50 });
     expect(usePivotStore.getState().windows).toHaveLength(2);
   });
-
-  it("openTrace shares the single transient slot with detail glances", () => {
-    usePivotStore.getState().openGlance(fraudEntity, { x: 10, y: 10 });
-    usePivotStore.getState().openTrace("decision:geo_velocity:a:b", { x: 60, y: 60 });
-    const ws = usePivotStore.getState().windows;
-    expect(ws).toHaveLength(1);
-    expect(ws[0].kind).toBe("trace");
-  });
 });
 
 describe("flag tier", () => {
@@ -164,7 +156,7 @@ describe("popouts", () => {
     const HOU = { lat: 29.7371, lng: -95.5262 };
     const a = gen("record", "rec-0112", HOU);
     const b = gen("record", "rec-0113", HOU);
-    usePivotStore.getState().setPinRoom(() => ({ pinX: 600, pinY: 300, right: 1588, bottom: 908 }));
+    usePivotStore.getState().setPinRoom(() => ({ pinX: 600, pinY: 300, right: 1588, bottom: 908, seen: true }));
     try {
       usePivotStore.getState().openPopout(a, NOTES); // 230 tall
       usePivotStore.getState().openPopout(a, SIGN_IN); // 190 tall
@@ -289,13 +281,11 @@ describe("record windows (the record's own window: state only)", () => {
     expect(recordWindows().map((w) => w.kind === "record" && w.record.id)).toEqual(["tx-0001", "lg-2"]);
   });
 
-  it("a pinned record window survives a later glance and trace; an unpinned one does not", () => {
+  it("a pinned record window survives a later glance; an unpinned one does not", () => {
     usePivotStore.getState().openRecord(rec, place(true));
     usePivotStore.getState().openRecord({ kind: "login", id: "lg-1" }, noPlace(false));
     usePivotStore.getState().openGlance(fraudEntity, { x: 10, y: 10 });
     expect(usePivotStore.getState().windows.map((w) => w.kind)).toEqual(["record", "detail"]);
-    usePivotStore.getState().openTrace("decision:x", { x: 5, y: 5 });
-    expect(usePivotStore.getState().windows.map((w) => w.kind)).toEqual(["record", "trace"]);
   });
 
   it("setRecordPinned changes every window of that record and no other", () => {
@@ -370,21 +360,17 @@ describe("record windows (the frame's pin and the one transient slot)", () => {
     expect(state().windows[1].anchor).toEqual({ type: "screen", x: 50, y: 60 });
   });
 
-  it("an unpinned record window is removed by a glance, and by a trace", () => {
+  it("an unpinned record window is removed by a glance", () => {
     state().openRecord(rec, { lngLat: AMS, pinned: false });
     state().openGlance(fraudEntity, { x: 10, y: 10 });
     expect(state().windows.map((w) => w.kind)).toEqual(["detail"]);
-    state().openRecord(rec, { lngLat: AMS, pinned: false });
-    state().openTrace("decision:x", { x: 5, y: 5 });
-    expect(state().windows.map((w) => w.kind)).toEqual(["trace"]);
   });
 
-  it("a record window made pinned by setRecordPinned survives a glance and a trace", () => {
+  it("a record window made pinned by setRecordPinned survives a glance", () => {
     state().openRecord(rec, { lngLat: AMS, pinned: false });
     state().setRecordPinned(rec, true);
     state().openGlance(fraudEntity, { x: 10, y: 10 });
-    state().openTrace("decision:x", { x: 5, y: 5 });
-    expect(state().windows.map((w) => w.kind)).toEqual(["record", "trace"]);
+    expect(state().windows.map((w) => w.kind)).toEqual(["record", "detail"]);
     state().setRecordPinned(rec, false);
     state().openGlance(authEntity, { x: 10, y: 10 });
     expect(state().windows.map((w) => w.kind)).toEqual(["detail"]);

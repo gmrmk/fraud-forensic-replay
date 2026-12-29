@@ -7,21 +7,21 @@ Places API at seed time.
 
 from __future__ import annotations
 
-import json
 import random
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TypedDict
 
-from arcs import detect_arcs
+from arcs import haversine_miles
 from db import connect, get_active_db, init_db
 from seed_population import generate_population, jitter_rng, make_profiles
-from seed_ring import make_harvest_swipe, victim_positions, weave_skimmer_ring
+from seed_ring import CPP, make_harvest_swipe, victim_positions, weave_skimmer_ring
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # The tables main() writes; a row in any of them means the file already holds a story.
-_STORY_TABLES = ("customers", "accounts", "cards", "transactions", "login_events", "arcs")
+_STORY_TABLES = ("customers", "accounts", "cards", "transactions", "login_events")
 
 SEED = 26052026  # deterministic; change to regenerate
 
@@ -85,8 +85,8 @@ def setup_customer_and_account(conn) -> tuple[str, str, str]:
     conn.execute(
         "INSERT OR REPLACE INTO customers "
         "(id, name, home_city, home_lat, home_lng, "
-        " kyc_level, dob_year, customer_since) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        " kyc_level, dob_year, customer_since, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             MARCUS_ID,
             "Marcus Chen",
@@ -96,6 +96,7 @@ def setup_customer_and_account(conn) -> tuple[str, str, str]:
             "enhanced",
             1988,
             "2019-03-14",
+            "2019-03-14",  # created_at: the schema's default would read the clock
         ),
     )
     account_id = "acct-marcus-cc-001"
@@ -299,10 +300,6 @@ _ACQUIRERS_US = [
     "Vesscairn",
 ]
 
-# Lagos retail terminals would typically clear through Nigerian
-# acquirers. Fraud routing often goes through these.
-_ACQUIRERS_NG = ["Sorrelwick Switch", "Fenthwaite Payments", "Zamberi Pay"]
-
 # POS entry modes weighted toward chip-present in the US baseline.
 _POS_ENTRY_MODES_CP = [
     ("chip", 0.55),
@@ -432,9 +429,7 @@ def generate_transactions(
     Passing `rng` makes generation order-independent and per-customer
     deterministic. With `rng=None` a fresh `random.Random(SEED)` is used,
     so output is deterministic and structurally faithful to Marcus's baseline
-    on every run. Synthetic values (amounts, NRNs, timestamps) may differ
-    from pre-refactor output because each generator now starts its own
-    `Random(SEED)` rather than drawing from a shared module-level PRNG.
+    on every run.
     """
     r = rng if rng is not None else random.Random(SEED)
     txs: list[dict] = []
@@ -550,8 +545,8 @@ def reconcile_balances(
 
 # === Marcus fraud signature ==================================================
 #
-# Carding / clone case: Marcus's card data was breached at a national retailer
-# ~30 days ago; track data sold on a carding forum, cloned to magstripe in Lagos.
+# Carding / clone case: Marcus's card data was copied at a fuel pump 17 days before the
+# cash-out; track data sold on a carding forum, cloned to magstripe in Lagos.
 #
 # Timeline (all times CDT = UTC-5):
 #   2026-05-21 ~09:14-09:17  Three CNP micro-test precursors - $0.99/$4.99/$9.99 -
@@ -566,9 +561,10 @@ def reconcile_balances(
 #   2026-05-27 07:49:00      Heskford Lekki, $890.50 - rapid cluster hit 3.
 #                             All three cluster hits < 5 min apart → velocity rule.
 
-# Lagos anchors. Real Lekki/Lagos Island coords for plausibility.
-_LAGOS_LAT = 6.5244
-_LAGOS_LNG = 3.3792
+# Lekki, the part of Lagos that the four swipes name (6.4463, 3.4772: geodatos.net). The three
+# places stand 475 to 745 m from each other, so that each one has a dot of its own.
+_LEKKI_LAT = 6.4463
+_LEKKI_LNG = 3.4772
 
 # Cobstead Grocers Bunker Hill anchor - Marcus's last CLEAN card-present swipe before
 # the fraud sequence. Must be after the baseline's last 2026-05-26 txn and
@@ -659,9 +655,9 @@ _FRAUD_SIGNATURE = [
         # Declined ATM attempt before first success - velocity/escalation signal.
         "timestamp": "2026-05-27T07:41:00-05:00",
         "amount": 580.40,
-        "merchant_name": "Tidewater Trust Bank ATM · Lekki",
-        "merchant_lat": _LAGOS_LAT + 0.012,
-        "merchant_lng": _LAGOS_LNG + 0.018,
+        "merchant_name": "Tidewater Trust Bank ATM, Lekki",
+        "merchant_lat": _LEKKI_LAT,
+        "merchant_lng": _LEKKI_LNG + 0.0025,
         "merchant_country": "NG",
         "mcc": "6011",
         "category": "cash_advance",
@@ -681,9 +677,9 @@ _FRAUD_SIGNATURE = [
         # Implied speed ~674 mph - above commercial-jet cruise, impossible for CP.
         "timestamp": "2026-05-27T07:42:00-05:00",
         "amount": 580.40,
-        "merchant_name": "Tidewater Trust Bank ATM · Lekki",
-        "merchant_lat": _LAGOS_LAT + 0.012,
-        "merchant_lng": _LAGOS_LNG + 0.018,
+        "merchant_name": "Tidewater Trust Bank ATM, Lekki",
+        "merchant_lat": _LEKKI_LAT,
+        "merchant_lng": _LEKKI_LNG + 0.0025,
         "merchant_country": "NG",
         "mcc": "6011",
         "category": "cash_advance",
@@ -701,9 +697,9 @@ _FRAUD_SIGNATURE = [
         # Cluster hit 2 - department store, 3 min after first success.
         "timestamp": "2026-05-27T07:45:00-05:00",
         "amount": 1240.00,
-        "merchant_name": "Garrmere Shopping Mall · Lekki",
-        "merchant_lat": _LAGOS_LAT + 0.008,
-        "merchant_lng": _LAGOS_LNG + 0.022,
+        "merchant_name": "Garrmere Shopping Mall, Lekki",
+        "merchant_lat": _LEKKI_LAT - 0.004,
+        "merchant_lng": _LEKKI_LNG + 0.004,
         "merchant_country": "NG",
         "mcc": "5311",
         "category": "department",
@@ -721,8 +717,8 @@ _FRAUD_SIGNATURE = [
         "timestamp": "2026-05-27T07:49:00-05:00",
         "amount": 890.50,
         "merchant_name": "Heskford Lekki",
-        "merchant_lat": _LAGOS_LAT + 0.014,
-        "merchant_lng": _LAGOS_LNG + 0.025,
+        "merchant_lat": _LEKKI_LAT + 0.002,
+        "merchant_lng": _LEKKI_LNG + 0.007,
         "merchant_country": "NG",
         "mcc": "5411",
         "category": "groceries",
@@ -777,6 +773,199 @@ def append_fraud_signature(
     # Lagos cluster (decline + 3 successes) -- is_fraud=1
     for spec in _FRAUD_SIGNATURE:
         txs.append(_build_fraud_row(spec, card_id, account_id, is_fraud=1, r=r))
+
+
+# === Marcus's month put right after the draws =================================
+#
+# The generator also draws a hotel charge on a day at home, draws a trip's city anew each day,
+# and knows nothing of the trips when it draws sign-ins. A cure inside those loops would shift
+# every later draw, and with it the ids, times and amounts, so his rows are corrected afterwards.
+# Rows are named by their time; a time that no row has raises KeyError.
+
+# A hotel charge at his home becomes a shop near his home: name, category, MCC, lat, lng.
+_HOME_SHOPS = {
+    "2026-04-30T12:17:06-05:00": (
+        "Merrinfield Youth Sports",
+        "kids_activity",
+        "8351",
+        29.6840,
+        -95.6230,
+    ),
+    "2026-05-22T09:17:14-05:00": (
+        "Ashbystone Auto Care",
+        "auto_service",
+        "7538",
+        29.7895,
+        -95.5560,
+    ),
+    "2026-05-25T13:12:55-05:00": (
+        "Nettleness Department Store",
+        "department",
+        "5311",
+        29.7826,
+        -95.5400,
+    ),
+}
+# Two more become warehouse swipes, which get their shop with his other usual ones.
+_HOME_WAREHOUSE = ("2026-04-28T10:27:38-05:00", "2026-05-09T14:10:17-05:00")
+# The shops he uses at home, by category: name, lat, lng. Each has one place, so that a month of
+# visits reads as habit.
+_USUAL_SHOPS = {
+    "gas": (
+        ("Big Pecan Travel Stop", 29.7852, -95.6480),
+        ("Longhorn 77 Fuel", 29.7672, -95.5880),
+    ),
+    "fast_food": (
+        ("Verdant Fork", 29.7795, -95.6262),
+        ("Olive Grove Bowls", 29.7829, -95.6155),
+        ("Ember Burrito Co", 29.7758, -95.6205),
+    ),
+    # The place of the last clean swipe, which is at this shop.
+    "groceries": (("Cobstead Grocers Bunker Hill", MARCUS_HOME_LAT, MARCUS_HOME_LNG),),
+    "warehouse": (("Jessupfield Warehouse Club", 29.7861, -95.5312),),
+    "restaurant": (
+        ("Scorcher's Tacos", 29.8003, -95.5205),
+        ("Thornlyn Smokehouse", 29.7849, -95.5655),
+        ("Pelldene Seafood", 29.7862, -95.5905),
+        ("Coldwater Prime Burgers", 29.7626, -95.5236),
+    ),
+}
+# First swipe, last swipe and city of each work trip.
+_TRIPS = (
+    ("2026-05-04T17:51:48-05:00", "2026-05-07T21:45:53-05:00", TRAVEL_DESTINATIONS[0]),
+    ("2026-05-11T07:43:03-05:00", "2026-05-14T10:57:40-05:00", TRAVEL_DESTINATIONS[1]),
+)
+# A dinner of each trip becomes its hotel charge.
+_TRIP_HOTELS = {
+    "2026-05-05T18:07:01-05:00": "Emmetridge Hotel",
+    "2026-05-11T18:48:47-05:00": "Ashbystone Inn",
+}
+# Swipes that a decision of the card story sits on, so their coordinates must not move.
+_DECIDED_SWIPES = ("2026-04-28T08:30:51-05:00", "2026-05-10T21:06:19-05:00")
+_CITY_MILES = 60  # two swipes this close are in one city
+_CITY_MPH = 30
+
+
+def _miles_and_reach(a: dict, b: dict) -> tuple[float, float]:
+    """The miles between two swipes, and the miles he can drive in the time between them."""
+    miles = haversine_miles(
+        a["merchant_lat"], a["merchant_lng"], b["merchant_lat"], b["merchant_lng"]
+    )
+    gap = datetime.fromisoformat(b["timestamp"]) - datetime.fromisoformat(a["timestamp"])
+    return miles, _CITY_MPH * abs(gap.total_seconds()) / 3600
+
+
+def _place_marcus_swipes(txs: list[dict]) -> None:
+    """Make Marcus's numbered, time-ordered rows one person's month. Changes places, merchants,
+    categories and codes only: ids, times, amounts and entry modes stay."""
+    by_time = {t["timestamp"]: t for t in txs}
+    for ts, (name, category, mcc, lat, lng) in _HOME_SHOPS.items():
+        by_time[ts].update(
+            merchant_name=name, category=category, mcc=mcc, merchant_lat=lat, merchant_lng=lng
+        )
+    for ts in _HOME_WAREHOUSE:
+        by_time[ts].update(category="warehouse", mcc="5300")
+
+    for first, last, city in _TRIPS:
+        for t in txs[txs.index(by_time[first]) : txs.index(by_time[last]) + 1]:
+            if not t["is_card_present"]:
+                continue
+            drawn = min(
+                TRAVEL_DESTINATIONS,
+                key=lambda d: haversine_miles(
+                    d["lat"], d["lng"], t["merchant_lat"], t["merchant_lng"]
+                ),
+            )
+            t["merchant_lat"] = round(t["merchant_lat"] + city["lat"] - drawn["lat"], 6)
+            t["merchant_lng"] = round(t["merchant_lng"] + city["lng"] - drawn["lng"], 6)
+    for ts, name in _TRIP_HOTELS.items():
+        by_time[ts].update(merchant_name=name, category="work_lodging", mcc="7011")
+
+    # 5815 is the code of one of the test charges, which the story calls new to him. His own
+    # subscriptions are pay television (4899), under names that no other card has: a shop has one
+    # code.
+    for t in txs:
+        if t["category"] == "subscription" and not t["is_fraud"]:
+            name = t["merchant_name"].replace("Streaming Co", "TV Streaming")
+            t.update(mcc="4899", merchant_name=name.replace("Digital Service", "Digital TV"))
+
+    swipes = [t for t in txs if t["is_card_present"]]
+    # Rows whose place never moves: the ones named here, and each one that gets a usual shop.
+    held_times = (*_DECIDED_SWIPES, _GROCERY_ANCHOR["timestamp"])
+    fixed = [
+        t
+        for t in swipes
+        if t["timestamp"] in held_times or t["is_fraud"] or t["terminal_id"] == CPP["terminal_id"]
+    ]
+
+    # The shops of a category take turns. A shop he cannot reach from the last fixed place at
+    # _CITY_MPH is not given, and the row keeps its own.
+    held: dict | None = None
+    turns: Counter[str] = Counter()
+    served: dict[str, tuple[datetime, tuple[str, float, float]]] = {}
+    grocery_days: set[str] = set()
+    for t in swipes:
+        if t in fixed:
+            held = t
+            continue
+        category = t["category"]
+        home = haversine_miles(
+            MARCUS_HOME_LAT, MARCUS_HOME_LNG, t["merchant_lat"], t["merchant_lng"]
+        )
+        if category not in _USUAL_SHOPS or home > _CITY_MILES:
+            continue
+        # Nobody fills the same basket twice in one shop on one day.
+        if category == "groceries":
+            if t["timestamp"][:10] in grocery_days:
+                continue
+            grocery_days.add(t["timestamp"][:10])
+        at = datetime.fromisoformat(t["timestamp"])
+        # Within the hour it is a second order or a second bill at the same counter.
+        again = category in served and at - served[category][0] < timedelta(hours=1)
+        shops = _USUAL_SHOPS[category]
+        shop = served[category][1] if again else shops[turns[category] % len(shops)]
+        there = {**t, "merchant_name": shop[0], "merchant_lat": shop[1], "merchant_lng": shop[2]}
+        if held is not None:
+            miles, reach = _miles_and_reach(held, there)
+            if reach < miles <= _CITY_MILES:
+                continue
+        t.update(there)
+        fixed.append(t)
+        held = t
+        served[category] = (at, shop)
+        if not again:
+            turns[category] += 1
+
+    # A row without a fixed place moves toward its neighbour until he can drive there: first
+    # backwards, for the row before a fixed place, then forwards.
+    pairs = list(zip(swipes, swipes[1:], strict=False))
+    for near, row in [(b, a) for a, b in reversed(pairs)] + pairs:
+        if row in fixed:
+            continue
+        miles, reach = _miles_and_reach(near, row)
+        if reach < miles <= _CITY_MILES:
+            for key in ("merchant_lat", "merchant_lng"):
+                row[key] = round(near[key] + (row[key] - near[key]) * reach / miles, 6)
+
+
+def _place_marcus_logins(logins: list[dict]) -> None:
+    """While a trip lasts his phone and laptop are in its city. A network named for Houston
+    cannot be there, so it becomes his statewide one, address block and name together."""
+    for first, last, city in _TRIPS:
+        for row in logins:
+            if not first <= row["timestamp"] <= last:
+                continue
+            row["ip_lat"] = round(row["ip_lat"] + city["lat"] - MARCUS_HOME_LAT, 6)
+            row["ip_lng"] = round(row["ip_lng"] + city["lng"] - MARCUS_HOME_LNG, 6)
+            if "Houston" in row["ip_asn"]:
+                groups = row["ip"].split(":")
+                groups[2] = "64"
+                row["ip"] = ":".join(groups)
+                row["ip_asn"] = _ASN_BY_PREFIX["2001:db8:64"]
+    # A cardholder's own sign-ins do not come out of a server hall.
+    for row in logins:
+        if row["ip_type"] == "datacenter":
+            row["ip_type"] = "residential"
 
 
 def insert_transactions(conn, txs: list[dict]) -> None:
@@ -907,10 +1096,7 @@ def generate_logins(
     Passing `rng` makes generation order-independent and per-customer
     deterministic. With `rng=None` a fresh `random.Random(SEED)` is used,
     so output is deterministic and structurally faithful to Marcus's baseline
-    on every run. Synthetic values (NRNs, terminal IDs, IPs, devices,
-    login timestamps) may differ from pre-refactor output because each
-    generator now starts its own `Random(SEED)` rather than drawing from
-    a shared module-level PRNG.
+    on every run.
     """
     r = rng if rng is not None else random.Random(SEED)
     logins: list[dict] = []
@@ -993,8 +1179,8 @@ def insert_logins(conn, logins: list[dict]) -> None:
 def insert_customers(conn, rows: list[dict]) -> None:
     conn.executemany(
         "INSERT OR REPLACE INTO customers (id, name, home_city, home_lat, home_lng, "
-        "kyc_level, dob_year, customer_since) VALUES (:id, :name, :home_city, "
-        ":home_lat, :home_lng, :kyc_level, :dob_year, :customer_since)",
+        "kyc_level, dob_year, customer_since, created_at) VALUES (:id, :name, :home_city, "
+        ":home_lat, :home_lng, :kyc_level, :dob_year, :customer_since, :customer_since)",
         rows,
     )
 
@@ -1026,8 +1212,8 @@ def main(db_path: Path | None = None, *, with_population: bool = False) -> None:
     A database that already holds rows in a table the seed writes is refused with
     FileExistsError before anything is written: a second run would keep the first run's rows
     beside its own. Each generator defaults to `random.Random(SEED)` internally, so two fresh
-    files seed to identical rows, apart from customers.created_at, which the schema fills from
-    the clock. Transaction IDs are derived from sorted position (`tx-<card_id>-<NNNN>`).
+    files seed to identical rows. Transaction IDs are derived from sorted position
+    (`tx-<card_id>-<NNNN>`).
     """
     path = db_path or get_active_db()
     if path.exists():
@@ -1065,7 +1251,7 @@ def main(db_path: Path | None = None, *, with_population: bool = False) -> None:
             pop = generate_population(POP_N, rehome=victims)
             # Marcus is a ring victim too: a harvest swipe at the CPP pump.
             # May 10: a morning his own records put him in Houston (May 11 would sit 17 minutes
-            # after a Midland cafe charge, 412 miles away).
+            # after a San Antonio cafe charge, 175 miles away).
             txs.append(make_harvest_swipe(card_id, account_id, day_offset=17))
             ring = weave_skimmer_ring(
                 make_profiles(POP_N, rehome=victims), ring_size=RING_SIZE, marcus_card_id=card_id
@@ -1075,6 +1261,7 @@ def main(db_path: Path | None = None, *, with_population: bool = False) -> None:
         txs.sort(key=lambda t: t["timestamp"])
         for idx, t in enumerate(txs):
             t["id"] = f"tx-{card_id}-{idx:04d}"
+        _place_marcus_swipes(txs)
         reconcile_balances(txs)
 
         if with_population and pop is not None and ring is not None:
@@ -1086,26 +1273,11 @@ def main(db_path: Path | None = None, *, with_population: bool = False) -> None:
             insert_transactions(conn, pop.transactions)
             insert_transactions(conn, ring.transactions)
         logins = generate_logins(account_id, days=30)
+        _place_marcus_logins(logins)
         insert_logins(conn, logins)
         if with_population and pop is not None:
             insert_logins(conn, pop.login_events)
 
-        # Bake impossible-travel arcs with true geodesic geometry.
-        # Detect on Marcus's txs only (population/ring don't need baked arcs in S1).
-        conn.execute("DELETE FROM arcs")
-        baked_arcs = detect_arcs(txs)
-        for a in baked_arcs:
-            conn.execute(
-                "INSERT INTO arcs (id, kind, severity, is_hero, points_json) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (
-                    a["id"],
-                    a["kind"],
-                    a["severity"],
-                    1 if a["is_hero"] else 0,
-                    json.dumps(a["points"]),
-                ),
-            )
         conn.commit()
         fraud_count = sum(1 for t in txs if t["is_fraud"])
         print(f"seeded {len(txs)} transactions for Marcus Chen ({fraud_count} fraud)")
@@ -1115,8 +1287,6 @@ def main(db_path: Path | None = None, *, with_population: bool = False) -> None:
             n_victims = len(ring.victim_card_ids)
             print(f"seeded {len(ring.transactions)} ring transactions ({n_victims} victims)")
         print(f"seeded {len(logins)} login events for Marcus Chen")
-        hero_n = sum(1 for a in baked_arcs if a["is_hero"])
-        print(f"baked {len(baked_arcs)} impossible-travel arcs ({hero_n} hero)")
         print(f"closing balance: {txs[-1]['balance_after']:.2f}")
     finally:
         conn.close()

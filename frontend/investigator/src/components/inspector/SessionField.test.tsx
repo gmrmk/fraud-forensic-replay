@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SessionField } from "./SessionField";
-import { useSessionFilter } from "../../store/session-filter";
 import { usePivotData } from "../../store/pivot-data";
 import { useMatches } from "../../store/matches";
 import type { AccountEvent, LoginEvent, Transfer } from "../../types";
@@ -36,7 +35,6 @@ function fakeTransfer(session_id: string, id: string): Transfer {
 
 describe("SessionField", () => {
   beforeEach(() => {
-    useSessionFilter.setState({ selectedSessionId: null });
     usePivotData.setState({ logins: [], accountEvents: [], transfers: [] });
     useMatches.setState({ active: null });
   });
@@ -54,26 +52,24 @@ describe("SessionField", () => {
     expect(screen.getByText("-")).toBeTruthy();
   });
 
-  it("opens the thread on click: matches window + filter as one state", () => {
+  it("opens the session's Matches on click and closes them on the next", () => {
     render(<SessionField sessionId="sess_x" />);
     const button = screen.getByRole("button", { name: "Open session thread sess_x" });
     expect(button.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(button);
-    expect(useSessionFilter.getState().selectedSessionId).toBe("sess_x");
     const active = useMatches.getState().active;
     expect(active?.mode === "field" && active.field).toBe("session_id");
     expect(active?.mode === "field" && active.value).toBe("sess_x");
     expect(button.getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(button);
-    expect(useSessionFilter.getState().selectedSessionId).toBeNull();
     expect(useMatches.getState().active).toBeNull();
     expect(button.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("reflects aria-pressed=true when this session is the active one", () => {
-    useSessionFilter.setState({ selectedSessionId: "sess_active" });
+    useMatches.getState().open("session_id", "sess_active");
     render(<SessionField sessionId="sess_active" />);
     expect(
       screen.getByRole("button", { name: "Close session thread sess_active" }).getAttribute("aria-pressed"),
@@ -82,14 +78,22 @@ describe("SessionField", () => {
 
   it("G1: aria-label carries the purpose (off the hover-title) and flips Open/Close with state", () => {
     const { unmount } = render(<SessionField sessionId="sess_x" />);
-    // at rest: an Open label + a persistent affordance (border + tint, not bare text)
+    // at rest: an Open label, and no box of its own: the count beside it is the cue, as for every other value
     const rest = screen.getByRole("button", { name: "Open session thread sess_x" });
-    expect(rest.className).toContain("border"); // persistent rest affordance, not hover-only
+    expect(rest.className).not.toMatch(/border|bg-/);
     unmount();
     // active: the label flips to Close
-    useSessionFilter.setState({ selectedSessionId: "sess_x" });
+    useMatches.getState().open("session_id", "sess_x");
     render(<SessionField sessionId="sess_x" />);
     expect(screen.getByRole("button", { name: "Close session thread sess_x" })).toBeTruthy();
+  });
+
+  it("shows the app's own tooltip, not the browser's, and it is read once", () => {
+    render(<SessionField sessionId="sess_x" />);
+    const button = screen.getByRole("button", { name: "Open session thread sess_x" });
+    expect(button.getAttribute("data-tip")).toBe("Open session thread sess_x");
+    expect(button.hasAttribute("title")).toBe(false);
+    expect(button.hasAttribute("aria-description")).toBe(false);
   });
 
   it("carries the clip-safe inset focus ring", () => {
@@ -108,7 +112,7 @@ describe("SessionField", () => {
 
   it("renders a MatchBadge counting all same-session events across kinds", () => {
     usePivotData.setState({
-      logins: [fakeLogin("sess-takeover", "l1"), fakeLogin("s-1", "l2"), fakeLogin("s-2", "l3")],
+      logins: [fakeLogin("sess-takeover", "l1"), ...Array.from({ length: 12 }, (_, i) => fakeLogin(`s-${i}`, `l${i + 2}`))],
       accountEvents: [fakeEvent("sess-takeover", "e1"), fakeEvent("sess-takeover", "e2")],
       transfers: [fakeTransfer("sess-takeover", "t1"), fakeTransfer("sess-takeover", "t2")],
     });
@@ -146,12 +150,9 @@ describe("SessionField", () => {
     expect(active?.mode === "field" && active.value).toBe("sess-takeover");
   });
 
-  it("ERR-064: clicking the ×N badge while its session IS the active thread closes it", () => {
-    // Arrange: this session is already the active thread (both the filter
-    // AND the matches store agree - the one-thread invariant).
-    useSessionFilter.setState({ selectedSessionId: "sess-takeover" });
+  it("ERR-064: clicking the ×N badge while its session's Matches is open closes it", () => {
     useMatches.setState({
-      active: { mode: "field", field: "session_id", value: "sess-takeover", parentKind: "login" },
+      active: { mode: "field", field: "session_id", value: "sess-takeover" },
     });
     usePivotData.setState({
       logins: [fakeLogin("sess-takeover", "l1")],
@@ -160,11 +161,8 @@ describe("SessionField", () => {
     });
     render(<SessionField sessionId="sess-takeover" />);
 
-    // Act: click the ×N badge (not the value button) while it's active.
-    fireEvent.click(screen.getByRole("button", { name: /Open matches|Close matches/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Open matches/ }));
 
-    // Assert: the badge CLOSED the thread instead of re-opening it.
-    expect(useSessionFilter.getState().selectedSessionId).toBeNull();
     expect(useMatches.getState().active).toBeNull();
   });
 
@@ -177,7 +175,6 @@ describe("SessionField", () => {
     });
     render(<SessionField sessionId="sess-takeover" />);
     fireEvent.click(screen.getByRole("button", { name: /Open matches/ }));
-    expect(useSessionFilter.getState().selectedSessionId).toBe("sess-takeover");
     const active = useMatches.getState().active;
     expect(active?.mode === "field" && active.value).toBe("sess-takeover");
   });

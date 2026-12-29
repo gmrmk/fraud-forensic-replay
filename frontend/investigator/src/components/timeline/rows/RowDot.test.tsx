@@ -6,8 +6,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fireEvent, render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { lookupFromContext } from "../../notes/record-lookup";
+import { recordKey } from "../../../lib/marks/types";
 import type { RowTick } from "../../../lib/row-ticks";
+import { DOOR_CASES, listsOf } from "../../../lib/tag-menu/test-support";
+import { useTagMenu } from "../../../store/tag-menu";
 import { RowDot } from "./RowDot";
 
 const T = Date.parse("2026-06-08T17:00:00-05:00");
@@ -18,14 +22,13 @@ const tick = (extra: Partial<RowTick> = {}): RowTick => ({
   secondary: "Second line",
   facts: [],
   t: T,
-  session: null,
   challengeVar: null,
   newDevice: false,
   blocked: false,
   ...extra,
 });
 
-function dot(props: { mirror: boolean; tick?: RowTick; form?: "12h" | "24h"; selectedSessionId?: string | null; onActivate?: (id: string) => void }) {
+function dot(props: { mirror: boolean; tick?: RowTick; form?: "12h" | "24h"; litKeys?: ReadonlySet<string> | null; onActivate?: (id: string) => void }) {
   return (
     <div style={{ position: "relative" }}>
       <RowDot
@@ -33,11 +36,10 @@ function dot(props: { mirror: boolean; tick?: RowTick; form?: "12h" | "24h"; sel
         left={40}
         prominence={0.5}
         mirror={props.mirror}
-        paint={(k, a) => `rgb(var(--${k}-rgb) / ${a ?? 1})`}
         onPanel={(k) => `var(--${k}-on-panel)`}
         kindFor={(k) => k}
         kindLabel={(k) => (k === "stop" ? "Stop" : k)}
-        selectedSessionId={props.selectedSessionId ?? null}
+        litKeys={props.litKeys ?? null}
         form={props.form ?? "12h"}
         onActivate={props.onActivate ?? (() => {})}
       />
@@ -49,7 +51,7 @@ describe("RowDot", () => {
   it("is an original that a keyboard reaches: a named button in the Tab order", () => {
     const { container } = render(dot({ mirror: false }));
     const button = container.querySelector("button[data-row-dot]") as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("Jump to Stop: Alpha · Mon Jun 8 · 5:00p");
+    expect(button.getAttribute("aria-label")).toBe("Jump to Stop: Alpha, Mon, Jun 8 at 5:00 PM");
     expect(button.getAttribute("aria-hidden")).toBeNull();
     expect(button.hasAttribute("tabindex")).toBe(false);
   });
@@ -76,13 +78,13 @@ describe("RowDot", () => {
     const b = render(dot({ mirror: true })).container.querySelector("button[data-row-dot]") as HTMLElement;
     expect(b.getAttribute("data-tip")).toBe(a.getAttribute("data-tip"));
     expect(b.getAttribute("data-tip-node")).toBe(a.getAttribute("data-tip-node"));
-    expect(a.getAttribute("data-tip")?.split("\n")).toEqual(["Stop", "Alpha", "Second line", "Mon Jun 8 · 5:00p"]);
+    expect(a.getAttribute("data-tip")?.split("\n")).toEqual(["Stop", "Alpha", "Second line", "Mon, Jun 8 at 5:00 PM"]);
   });
 
   it("writes the time in the clock's form, in the words and in the name", () => {
     const { container } = render(dot({ mirror: false, form: "24h" }));
     const button = container.querySelector("button[data-row-dot]") as HTMLElement;
-    expect(button.getAttribute("data-tip")).toContain("Mon Jun 8 · 17:00");
+    expect(button.getAttribute("data-tip")).toContain("Mon, Jun 8 at 17:00");
     expect(button.getAttribute("aria-label")).toContain("17:00");
   });
 
@@ -106,17 +108,74 @@ describe("RowDot", () => {
     expect(plotDown).not.toHaveBeenCalled();
   });
 
-  it("rings a node of the selected session and dims every other", () => {
-    const lit = render(dot({ mirror: true, tick: tick({ session: "s-1" }), selectedSessionId: "s-1" })).container;
-    expect(lit.querySelectorAll("button[data-row-dot] > span[aria-hidden]").length).toBeGreaterThan(1);
-    const dim = render(dot({ mirror: true, tick: tick({ session: "s-2" }), selectedSessionId: "s-1" })).container;
-    expect((dim.querySelector("button[data-row-dot]") as HTMLElement).style.filter).toContain("saturate");
+  it.each<[string, Partial<RowTick>]>([["new device", { newDevice: true }], ["challenge", { challengeVar: "r3" }]])("keeps its %s ring and its place on top while its record is lit, and loses both outside the set", (_, ring) => {
+    const draw = (litKeys: ReadonlySet<string>) =>
+      render(dot({ mirror: true, tick: tick(ring), litKeys })).container.querySelector("button[data-row-dot]") as HTMLElement;
+    const lit = draw(new Set(["stop:e1"]));
+    expect(lit.hasAttribute("data-unlit")).toBe(false);
+    expect(lit).toHaveClass("z-[3]");
+    expect(lit.children).toHaveLength(2);
+    const dim = draw(new Set(["stop:e2"]));
+    expect(dim.hasAttribute("data-unlit")).toBe(true);
+    expect(dim).toHaveClass("z-[2]");
+    expect(dim.children).toHaveLength(1);
+  });
+
+  it("says at a blocked transfer's amount that it was blocked, as its original does, and not in the name", () => {
+    const { container } = render(dot({ mirror: false, tick: tick({ label: "wire $5,000.00", blocked: true }) }));
+    const button = container.querySelector("button[data-row-dot]") as HTMLElement;
+    expect(button.getAttribute("data-tip-node")).toBe("wire $5,000.00 blocked, Mon, Jun 8 at 5:00 PM");
+    expect(button.getAttribute("aria-label")).toBe("Jump to Stop: wire $5,000.00, Mon, Jun 8 at 5:00 PM");
   });
 
   it("draws a blocked transfer as a hollow mark", () => {
     const { container } = render(dot({ mirror: true, tick: tick({ blocked: true, facts: ["Status: blocked"] }) }));
     const mark = container.querySelector("button[data-row-dot] > span[aria-hidden]") as HTMLElement;
     expect(mark.style.background).toBe("transparent");
+  });
+});
+
+// The right-click door (PLAN-tag-menu C2.1): the request holds the record as the door opens it (its kind
+// made canonical), found by the real lookup; a copy's opener is the track's own node for the record
+// (the copy is out of the Tab order), an original's is the dot itself.
+describe("the dot's right-click door", () => {
+  beforeEach(() => {
+    useTagMenu.setState({ req: null, seq: 0 });
+  });
+
+  for (const c of DOOR_CASES) {
+    it(`opens the menu for ${c.name}: a copy's opener is the track's node, an original's the dot`, () => {
+      const track = document.createElement("button");
+      track.setAttribute("data-tag-key", recordKey({ kind: c.kind, id: c.id }));
+      document.body.appendChild(track);
+      const l = listsOf(c);
+      const lookup = lookupFromContext({ transactions: l.transactions, logins: l.logins, places: [], accountEvents: l.accountEvents, transfers: l.transfers, entities: l.genericEntities });
+      for (const mirror of [true, false]) {
+        const onActivate = vi.fn();
+        const { container, unmount } = render(dot({ mirror, tick: tick({ id: c.id, kind: c.tickKind }), onActivate }));
+        const button = container.querySelector("button[data-row-dot]") as HTMLButtonElement;
+        // happy-dom reports tabIndex -1 for a bare button (a browser says 0): the markup says it.
+        if (!mirror) button.setAttribute("tabindex", "0");
+        // fireEvent answers false when the event was default-prevented.
+        expect(fireEvent.contextMenu(button, { clientX: 50, clientY: 60 })).toBe(false);
+        const req = useTagMenu.getState().req;
+        expect(req?.records).toEqual([{ kind: c.kind, id: c.id }]);
+        expect(req?.door).toBe("row");
+        expect(req?.opener).toBe(mirror ? track : button);
+        expect(req?.rect).toBeNull();
+        expect(lookup(req!.records[0])).not.toBeNull();
+        expect(onActivate).not.toHaveBeenCalled();
+        useTagMenu.getState().close();
+        unmount();
+      }
+      track.remove();
+    });
+  }
+
+  it("a copy whose node is not on the track opens the menu with no opener", () => {
+    const { container } = render(dot({ mirror: true }));
+    fireEvent.contextMenu(container.querySelector("button[data-row-dot]") as HTMLElement);
+    expect(useTagMenu.getState().req?.opener).toBeNull();
   });
 });
 

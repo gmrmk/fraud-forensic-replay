@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { FIELD_SOURCES } from "../matches";
 import { transactionToEntity, loginToEntity, placeToEntity, accountEventToEntity, transferToEntity, selectedToEntity } from "./ffr-seed";
 import type { AccountEvent, LoginEvent, Place, Transaction, Transfer } from "../../types";
 
@@ -44,13 +45,27 @@ describe("transactionToEntity", () => {
     const e = transactionToEntity(fakeTx({ merchant_lat: 6.5, merchant_lng: 3.4 }));
     expect(e.coords).toEqual({ lat: 6.5, lng: 3.4 });
   });
-  it("primaryLabel formats as '$amount · merchant_name'", () => {
+  it("primaryLabel formats as '$amount, merchant_name'", () => {
     const e = transactionToEntity(fakeTx({ amount: 890.5, merchant_name: "Heskford Lekki" }));
-    expect(e.displayMetadata.primaryLabel).toBe("$890.50 · Heskford Lekki");
+    expect(e.displayMetadata.primaryLabel).toBe("$890.50 at Heskford Lekki");
   });
-  it("secondaryLabel formats as 'mcc · country'", () => {
+  it("marks a declined swipe as refused and says the word in its label", () => {
+    const e = transactionToEntity(fakeTx({ amount: 1580.4, merchant_name: "X", auth_response_code: "05" }));
+    expect(e.refused).toBe(true);
+    expect(e.displayMetadata.primaryLabel).toBe("$1,580.40 declined at X");
+  });
+  it("puts no refused key on an approved swipe", () => {
+    expect("refused" in transactionToEntity(fakeTx())).toBe(false);
+  });
+  it("marks a blocked transfer as refused, with no word in its label", () => {
+    const tr = { id: "t", timestamp: "2026-05-26T20:00:00Z", amount: 3800, rail: "wire", status: "blocked" } as Transfer;
+    expect(transferToEntity(tr).refused).toBe(true);
+    expect(transferToEntity(tr).displayMetadata.primaryLabel).toBe("wire $3,800.00");
+    expect("refused" in transferToEntity({ ...tr, status: "sent" })).toBe(false);
+  });
+  it("secondaryLabel formats as 'mcc, country'", () => {
     const e = transactionToEntity(fakeTx({ mcc: "5411", merchant_country: "NG" }));
-    expect(e.displayMetadata.secondaryLabel).toBe("5411 · NG");
+    expect(e.displayMetadata.secondaryLabel).toBe("5411, NG");
   });
   it("timestamp converted to unix ms", () => {
     const e = transactionToEntity(fakeTx({ timestamp: "2026-05-26T20:00:00Z" }));
@@ -78,9 +93,9 @@ describe("loginToEntity", () => {
     const e = loginToEntity(fakeLogin({ device_fp: "Handset-X" }));
     expect(e.displayMetadata.primaryLabel).toBe("Handset-X");
   });
-  it("pivotableFields = ip_asn + device_fp + session_id", () => {
+  it("pivotableFields = ip_asn + device_fp + session_id + ip_type", () => {
     const e = loginToEntity(fakeLogin());
-    expect(e.displayMetadata.pivotableFields).toEqual(["ip_asn", "device_fp", "session_id"]);
+    expect(e.displayMetadata.pivotableFields).toEqual(["ip_asn", "device_fp", "session_id", "ip_type"]);
   });
 });
 
@@ -137,5 +152,17 @@ describe("selectedToEntity", () => {
     const place: Place = { id: "p1", name: "X", category: "y", lat: 1, lng: 2 };
     const e = selectedToEntity({ kind: "place", place });
     expect(e.kind).toBe("place");
+  });
+});
+
+describe("the adapters' pivotable fields", () => {
+  it.each([
+    ["category", "transaction", () => transactionToEntity(fakeTx())],
+    ["ip_type", "login", () => loginToEntity(fakeLogin())],
+    ["payee_id", "transfer", () => transferToEntity({ id: "t", rail: "wire", status: "sent" } as Transfer)],
+    ["rail", "transfer", () => transferToEntity({ id: "t", rail: "wire", status: "sent" } as Transfer)],
+  ] as const)("hold %s where matches.ts gives it a %s source", (field, source, make) => {
+    expect(FIELD_SOURCES[field]).toContain(source);
+    expect(make().displayMetadata.pivotableFields).toContain(field);
   });
 });

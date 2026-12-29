@@ -9,6 +9,8 @@ import type { Entity } from "./lib/entity";
 export interface Transaction {
   id: string;
   card_id: string;
+  /** The digits printed on the card. Missing from an older saved site. */
+  card_last_four?: string | null;
   account_id: string;
   timestamp: string;
   amount: number;
@@ -38,6 +40,12 @@ export interface Transaction {
   ml_score?: number | null;
   ml_percentile?: number | null;
   ml_model_version?: string | null;
+}
+
+/** A card as the screens print it: its last four digits behind the dots, or, when the row holds
+ *  none, the card id whole with no dots, so that a slice of the id never passes for digits. */
+export function cardWords(tx: Transaction, dots: string): string {
+  return tx.card_last_four ? `${dots}${tx.card_last_four}` : tx.card_id;
 }
 
 /** Login outcome values must match the CHECK constraint in schema.sql. */
@@ -95,6 +103,10 @@ export interface AccountEvent {
   old_value: string | null;
   new_value: string | null;
   payee_id: string | null;
+  /** The payee's name. Null when the row names no payee, missing from an older saved site. */
+  payee_name?: string | null;
+  /** The payee's bank, under the same terms as its name. */
+  payee_bank?: string | null;
   session_id: string;
   is_fraud: number;
 }
@@ -105,6 +117,10 @@ export interface Transfer {
   timestamp: string;
   amount: number;
   payee_id: string;
+  /** The payee's name. Null when the row names no payee, missing from an older saved site. */
+  payee_name?: string | null;
+  /** The payee's bank, under the same two conditions. */
+  payee_bank?: string | null;
   rail: "tamsinmere" | "wire";
   status: "sent" | "blocked";
   decline_reason: string | null;

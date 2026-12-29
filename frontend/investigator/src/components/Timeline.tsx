@@ -1,10 +1,10 @@
 /**
  * Timeline - the case-mode timeline. A THIN composer: it builds the
- * case readout (the time left and the day's count), the case day-density band, and the parts of
+ * case readout (the day's figures and the time left), the chart by day, and the parts of
  * the open bar, then mounts the shared TimelineShell with the case data overlay (CaseTimelineLayer)
  * in its track slot.
  *
- * The neutral frame (Panel + data-eyes="TIMELINE-ROOT", readout/transport row, day-density band,
+ * The neutral frame (Panel + data-eyes="TIMELINE-ROOT", readout/transport row,
  * scrub track, axis labels) lives in TimelineShell. The case-only overlay (event dots, story
  * layers, transfer path, tooltip) lives in CaseTimelineLayer. The rows, the lanes, the solo and the
  * lane feed are built by useBarTracks; the head (the tab, the line and its veil) and the rows and
@@ -26,7 +26,7 @@
  * once when playback stops.
  */
 import { useCallback, useId, useMemo, useRef, useState } from "react";
-import { TimelineShell, type RailSlot } from "./timeline/TimelineShell";
+import { TimelineShell, type DayDensityCell, type RailSlot } from "./timeline/TimelineShell";
 import { CaseTimelineLayer } from "./timeline/CaseTimelineLayer";
 import { NotesLayer } from "./notes/NotesLayer";
 import { linkFromSelected, lookupFromContext } from "./notes/record-lookup";
@@ -38,7 +38,10 @@ import { MagnitudeLane } from "./timeline/MagnitudeLane";
 import { LaneSmall } from "./timeline/LaneSmall";
 import { LaneLines } from "./timeline/LaneLines";
 import { KindLines, KindsFold } from "./timeline/KindLines";
-import { CaseStrip } from "./timeline/CaseStrip";
+import { DayChart } from "./timeline/DayChart";
+import { DayStops } from "./timeline/DayStops";
+import { useDayRowStops } from "./paths/path-session";
+import { DayTotals, type Figure } from "./timeline/DayTotals";
 import { TrackRows } from "./timeline/rows/TrackRows";
 import { RowsSmall } from "./timeline/rows/RowsSmall";
 import { HeadRail } from "./timeline/head/HeadRail";
@@ -50,16 +53,19 @@ import { GUTTER } from "../lib/bar-metrics";
 import { STACK_NAME_PX } from "../lib/bar-metrics-stack";
 import { kindsBlockPx } from "../lib/kind-lines";
 import { stepTarget } from "../lib/playhead-tools";
-import { barAt } from "../lib/row-ticks";
-import { amount, remaining, when, when24 } from "../lib/time-words";
-import { timeLeftWords } from "../lib/tooltip-words/head";
+import { barAt, standingPx } from "../lib/row-ticks";
+import { useFoldedLanes } from "../hooks/useFoldedLanes";
+import { useTallWindow } from "../hooks/useTallWindow";
+import { amount, remaining, timeLeft, usd } from "../lib/time-words";
+import { foldedClockWords, timeLeftWords } from "../lib/tooltip-words/head";
+import { makeProjector } from "../lib/timeline-projector";
 import { buildTxDays, todayTotals } from "../lib/playhead-readout";
 import { laneName, laneValueText, type LanesSlot } from "../lib/timeline-lanes";
 import { selectionId } from "../lib/case-events";
 import { usePlayhead } from "../store/playhead";
 import { useNavigation } from "../store/navigation";
 import { useLayers } from "../store/layers";
-import { useClockForm } from "../store/clock-form";
+import { useMoment } from "../hooks/useMoment";
 import { useSelection } from "../store/selection";
 import { useSolo } from "../store/solo";
 import { useNotesStore } from "../store/notes";
@@ -71,8 +77,8 @@ import type { AccountEvent, Transaction, LoginEvent, Transfer } from "../types";
 
 interface Props {
   transactions: Transaction[];
-  logins?: LoginEvent[]; // optional during transition; Task 10 wires it required
-  /** Behavioral kill-chain kinds (2026-06-10 realism program). Lanes appear
+  logins?: LoginEvent[];
+  /** Behavioral kill-chain kinds. Lanes appear
    *  only when a scenario carries them - Marcus's card-fraud pack has none. */
   accountEvents?: AccountEvent[];
   transfers?: Transfer[];
@@ -86,45 +92,32 @@ interface Props {
 /** The app's word for one node, which the head's and the strip's sentences take. */
 const NOUN = "event";
 
-// Format (maxTime - playhead) as a `T-Nd HH:MM:SS` delta cursor.
-function formatDelta(maxMs: number, playMs: number): string {
-  let delta = Math.max(0, Math.round((maxMs - playMs) / 1000));
-  const days = Math.floor(delta / 86400);
-  delta -= days * 86400;
-  const hours = Math.floor(delta / 3600);
-  delta -= hours * 3600;
-  const minutes = Math.floor(delta / 60);
-  const seconds = delta - minutes * 60;
-  const hh = String(hours).padStart(2, "0");
-  const mm = String(minutes).padStart(2, "0");
-  const ss = String(seconds).padStart(2, "0");
-  return `T-${days}d ${hh}:${mm}:${ss}`;
-}
-
 const noop = (): void => {};
 
 export function Timeline({ transactions, logins, accountEvents, transfers, genericEntities, annotations }: Props) {
   const playhead = usePlayhead((s) => s.playhead);
+  const minTime = usePlayhead((s) => s.minTime);
   const maxTime = usePlayhead((s) => s.maxTime);
   const windowMin = usePlayhead((s) => s.windowMin);
   const windowMax = usePlayhead((s) => s.windowMax);
   const playing = usePlayhead((s) => s.isPlaying);
-  const h24 = useClockForm((s) => s.h24);
 
   const span = windowMax - windowMin;
+  // Before the data arrives the bounds are zero: a clock would read the epoch and a count would read 0.
+  const loaded = maxTime > 0;
 
   // The rows, the lanes, the solo and the depth lines, built once for the data (useBarTracks).
   const { allEvents, stepEvents, set, ticks, solo, rows: shown, shownCase, switchesHide, lanes, grids, dots, prominence, trackTicks, kinds, laneLines, setLaneLinesOpen, depthPx } = useBarTracks({
     transactions, logins, accountEvents, transfers, genericEntities,
   });
 
-  // Today-bucket aggregates for the readout: count + spend for transactions on the same Houston
+  // Today-bucket aggregates for the readout: counts + approved spend for transactions on the same Houston
   // calendar day as the playhead, up to and including the playhead time itself. Each transaction's
   // time and Houston day are read once per transactions array, so a tick costs one day key (the
   // playhead's), not one for every transaction. Only the transactions the Layers switches show count
   // (the case before the solo: a solo does not change the day's total).
   const txDays = useMemo(() => buildTxDays(shownCase.transactions), [shownCase.transactions]);
-  const todayBucket = useMemo(() => (span <= 0 ? { auths: 0, spend: 0 } : todayTotals(txDays, playhead)), [txDays, playhead, span]);
+  const todayBucket = useMemo(() => (span <= 0 ? { auths: 0, declined: 0, spend: 0 } : todayTotals(txDays, playhead)), [txDays, playhead, span]);
 
   // The step keys walk the events the track draws as dots. A step is what a click on a dot does:
   // navigate() selects the record, seeks the playhead to it and pauses.
@@ -143,7 +136,6 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
     },
     [stepById],
   );
-  const eventTimes = useMemo(() => allEvents.map((e) => e.t), [allEvents]);
 
   // Custom notes. `n` on the slider adds a note at the playhead (rounded to a millisecond: the
   // playhead holds fractions), linked to the selected record when there is one. The key is offered
@@ -185,7 +177,6 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
     () => lookupFromContext({ transactions, logins: logins ?? [], places: [], accountEvents, transfers, entities: genericEntities }),
     [transactions, logins, accountEvents, transfers, genericEntities],
   );
-  const laneCount = useMemo(() => new Set(allEvents.map((e) => (e.match.kind === "entity" ? e.match.entity.kind : e.match.kind))).size, [allEvents]);
 
   // The size: one saved value of three, and the folds (useBarFold): the Timeline's button folds to a
   // line for each section, then to one line, then opens to the size the bar had; the rows' button
@@ -196,8 +187,10 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
   // something to head. When the Layers switches leave no named row it is not drawn, as the small version
   // is not drawn for a case with no named row (RowsSmall): a header reading the heading and a count of 0 would head
   // nothing. The name column, the kinds control and the lanes stay; with every switch on nothing changes.
-  const rowsSet = set !== null && !(switchesHide && set.named === 0) ? set : null;
-  const { folded, stacked, rowsOpen, onFold, onRows, openRows, openLane } = useBarFold(listId, rowsSet !== null || lanes.length > 0);
+  const rowsSet = loaded && set !== null && !(switchesHide && set.named === 0) ? set : null;
+  // A lane folds by its id, so two lanes over the same kind fold apart.
+  const collapsedLanes = useFoldedLanes(lanes);
+  const { folded, stacked, rowsOpen, onFold, onRows, openRows, openLane } = useBarFold(listId, rowsSet !== null || lanes.length > 0, collapsedLanes);
 
   // A solo is `{ field, value }` in the store; a row's key is "v:" and its value.
   const groupedBy = set?.by ?? "";
@@ -210,15 +203,24 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
   );
   const clearSolo = useCallback(() => useSolo.getState().clear(), []);
 
-  // A lane folds by its id, so two lanes over the same kind fold apart.
-  const collapsedLanes = useLayers((s) => s.collapsedLanes);
+  // The chart's days (one per Houston day; red where a severe event landed). A solo narrows them.
+  const dayDensity = useCaseDayCells(shown.transactions, shown.logins, shown.accountEvents, shown.transfers, shown.genericEntities);
+
   const toggleLane = useLayers((s) => s.toggleLane);
-  const laneToggles = useMemo(() => new Map(lanes.map((l) => [l.id, () => toggleLane(l.id)])), [lanes, toggleLane]);
+  const laneToggles = useMemo(() => new Map(lanes.map((l) => [l.id, () => toggleLane(l.id, collapsedLanes)])), [lanes, toggleLane, collapsedLanes]);
+  // The row of circles over the chart: there while a path is shown, in a tall window.
+  const dayRow = useDayRowStops() !== null;
+  const tall = useTallWindow();
+  // The rows' list gives up the room of everything else that stands in the open bar, so the bar keeps to its share
+  // of the window.
+  const listGivesUp =
+    depthPx +
+    standingPx({ tall, chart: dayRow || dayDensity.length > 1, circles: dayRow, lanes: lanes.length, foldedLanes: lanes.filter((l) => collapsedLanes.includes(l.id)).length });
   // A press on a lane's button in a line for each section opens the bar with that lane open.
   const laneOpeners = useMemo(() => new Map(lanes.map((l) => [l.id, () => openLane(l.id)])), [lanes, openLane]);
   const head = useMemo(() => ({ grids }), [grids]);
   const nameDrawn = set !== null;
-  const formatClock = h24 ? when24 : when;
+  const formatClock = useMoment();
   const whose = solo?.name;
   const soloKey = solo?.key ?? null;
 
@@ -233,7 +235,6 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
             grids={grids}
             mirror
             prominence={prominence}
-            paint={dots.paint}
             onPanel={dots.onPanel}
             kindFor={dots.kindFor}
             kindLabel={dots.kindLabel}
@@ -243,7 +244,7 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
             listId={listId}
             soloKey={soloKey}
             onSolo={onSolo}
-            depthPx={depthPx}
+            besidePx={listGivesUp}
             onFocusRow={setFocusKey}
           />
         ) : null}
@@ -302,7 +303,7 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
         })}
       </>
     ),
-    [rowsSet, ticks, grids, prominence, dots, rowsOpen, onRows, onActivate, listId, soloKey, onSolo, depthPx, lanes, collapsedLanes, laneToggles, formatClock, nameDrawn, head, whose, laneLines, setLaneLinesOpen],
+    [rowsSet, ticks, grids, prominence, dots, rowsOpen, onRows, onActivate, listId, soloKey, onSolo, listGivesUp, lanes, collapsedLanes, laneToggles, formatClock, nameDrawn, head, whose, laneLines, setLaneLinesOpen],
   );
 
   // Call 15: a line for each section, drawn under the Timeline's line when it folds once. A press
@@ -340,7 +341,7 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
     [kinds.lines, kinds.all, kinds.total, trackTicks, grids, prominence, dots, onActivate, kindsId, whose],
   );
   // The control stays while the case has two kinds of event or more, also when the switches leave
-  // fewer than two (so it reads "Total Events: 0 / N" with everything off).
+  // fewer than two (so its name says "Total Events: 0 / N" with everything off).
   const above =
     nameDrawn && kinds.offered
       ? {
@@ -383,36 +384,42 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
     [playing, span, formatClock, lanes, set, soloTrack, focusTrack],
   );
 
-  // Case day-density band cells (one per Houston day; red where a severe event landed). A solo narrows them.
-  const dayDensity = useCaseDayCells(shown.transactions, shown.logins, shown.accountEvents, shown.transfers, shown.genericEntities);
-
-  // The case readout: the time left (the tab holds the one clock), then the day's count.
-  const readout = (
-    <div className="font-mono text-[10px] tracking-widest flex items-baseline gap-2.5 flex-wrap">
-      <span data-time-left className="text-[color:var(--r1-readout)]" {...tip(timeLeftWords(remaining(maxTime - playhead), NOUN))}>
-        {span > 0 ? formatDelta(maxTime, playhead) : "T-0d 00:00:00"}
-      </span>
-      {/* The card case's today bucket; a pack without authorizations has nothing to count. */}
-      {transactions.length > 0 && (
-        <>
-          <span className="text-dim">·</span>
-          <span className="text-text">
-            {todayBucket.auths} auth{todayBucket.auths === 1 ? "" : "s"} today
-          </span>
-          <span className="text-dim">·</span>
-          <span className="text-text">${todayBucket.spend.toFixed(2)}</span>
-        </>
-      )}
-      {/* Session chip retired 2026-06-11 (one-thread invariant): the filter
-          now exists only while the Matches window is open on the thread, so
-          the window is the indicator and its × is the clear affordance. */}
-    </div>
+  // The case by day is a chart: the part the zoom shows over the open track, the whole case
+  // while the bar is folded. A press on a day goes to it.
+  const wholeDays = useCaseDayCells(shown.transactions, shown.logins, shown.accountEvents, shown.transfers, shown.genericEntities, true);
+  const wholeCase = useMemo(() => makeProjector(minTime, maxTime), [minTime, maxTime]);
+  const inWindow = useMemo(() => makeProjector(windowMin, windowMax), [windowMin, windowMax]);
+  const toDay = useCallback(
+    (c: DayDensityCell) => {
+      const s = usePlayhead.getState();
+      s.pause();
+      s.setPlayhead(c.jumpMs ?? inWindow.msAt(c.leftPct / 100));
+    },
+    [inWindow],
   );
+  // The figures: the clock while the bar is folded (open, the tab holds the one clock), then the day's
+  // totals. A pack without authorizations has nothing to count.
+  const figures: Figure[] = [];
+  if (folded && loaded) {
+    const [day, time] = formatClock(playhead).split(" at ");
+    figures.push({ name: day, value: time, tip: tip(foldedClockWords(remaining(maxTime - playhead), NOUN)) });
+  }
+  if (transactions.length > 0) {
+    figures.push({ name: "Approved today", value: usd(todayBucket.spend) }, { name: "Authorizations", value: todayBucket.auths }, { name: "Declined", value: todayBucket.declined });
+  }
 
   return (
     <TimelineShell
-      readout={readout}
-      dayDensity={dayDensity}
+      readout={<DayTotals figures={figures} />}
+      overview={
+        dayRow || dayDensity.length > 1 ? (
+          <>
+            {dayRow ? <DayStops project={inWindow} /> : null}
+            {/* Within one day there is no chart; under the row its room stays, so the bar keeps its height. */}
+            {dayDensity.length > 1 ? <DayChart cells={dayDensity} project={inWindow} height={36} onDay={toDay} /> : <div data-day-room className="h-9" />}
+          </>
+        ) : undefined
+      }
       scrubDomain="window"
       ariaLabel="Playhead position"
       formatValueText={formatValueText}
@@ -427,7 +434,12 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
         folded,
         onToggle: onFold,
         noun: NOUN,
-        strip: <CaseStrip times={eventTimes} seeks={false} />,
+        under: loaded ? (
+          <span data-time-left className="text-[9px] text-muted" {...tip(timeLeftWords(remaining(maxTime - playhead), NOUN))}>
+            {timeLeft(maxTime - playhead)}
+          </span>
+        ) : undefined,
+        strip: <DayChart cells={wholeDays} project={wholeCase} height={stacked ? 48 : 34} />,
         solo: solo ? { name: solo.name, onClear: clearSolo } : undefined,
         more: stacked ? stackLines : undefined,
       }}
@@ -443,7 +455,7 @@ export function Timeline({ transactions, logins, accountEvents, transfers, gener
             genericEntities={shown.genericEntities}
             annotations={annotations}
           />
-          <NotesLayer project={project} laneCount={laneCount} lookup={noteLookup} />
+          <NotesLayer project={project} lookup={noteLookup} />
         </>
       )}
     </TimelineShell>

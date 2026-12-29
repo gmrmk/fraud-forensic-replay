@@ -1,6 +1,6 @@
 {
   "id": "seats-two-networks",
-  "label": "Platform · seats on two networks",
+  "label": "Platform, seats on two networks",
   "db": "data/seats-two-networks.db",
   "home": { "lat": 41, "lng": -118, "zoom": 3 },
   "nodes": [
@@ -15,7 +15,7 @@
     {
       "kind": "seat", "label": "Seat", "palette": "#7ee787", "source": "json",
       "file": "data/seats-two-networks/seat.json",
-      "primary": "${seat_name}", "secondary": "${switches} network changes · ${networks} networks",
+      "primary": "${seat_name}", "secondary": "${switches} network changes, ${networks} networks",
       "pivotable": ["seat_id", "org_id"],
       "omit": ["timestamp"]
     },
@@ -23,7 +23,7 @@
       "kind": "switch_sample", "label": "Network change", "palette": "#c4a1ff", "source": "json",
       "file": "data/seats-two-networks/switch_sample.json", "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${seat_id}", "secondary": "${previous_network} · ${network_id}",
+      "primary": "${seat_id}", "secondary": "${previous_network}, ${network_id}",
       "pivotable": ["seat_id", "network_id"],
       "sections": [
         { "id": "change", "label": "Network change", "fields": ["seat_id", "network_id", "previous_network", "timestamp"] },
@@ -61,14 +61,15 @@
       "pivotable": ["tier"]
     },
     {
-      "kind": "signin", "label": "Sign-in", "palette": "#ffd166", "source": "json",
+      "kind": "signin", "label": "Login", "palette": "#ffd166", "source": "json",
       "file": "data/seats-two-networks/signin.json", "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
       "path": true, "pathBy": "seat_id", "territory": false,
-      "primary": "${outcome} · ${seat_id}", "secondary": "${network_id} · ${city}",
+      "country": "country", "city": "city",
+      "primary": "${outcome}, ${seat_id}", "secondary": "${network_id}, ${city}",
       "pivotable": ["seat_id", "org_id", "network_id"],
       "sections": [
-        { "id": "sign-in", "label": "Sign-in", "fields": ["seat_id", "org_id", "outcome", "method", "client", "timestamp", "seconds_since_previous", "km_from_previous"] },
+        { "id": "sign-in", "label": "Login", "fields": ["seat_id", "org_id", "outcome", "method", "client", "timestamp", "seconds_since_previous", "km_from_previous"] },
         { "id": "address", "label": "Address", "fields": ["network_id", "ip", "city", "country"] }
       ]
     },
@@ -76,7 +77,7 @@
       "kind": "decision", "label": "Decision", "palette": "#ff6b6b", "source": "json",
       "file": "data/seats-two-networks/decision.json", "timestamp": "decided_at",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${outcome} · ${target_label}", "secondary": "${decided_by} · ${status}",
+      "primary": "${outcome}, ${target_label}", "secondary": "${decided_by}, ${status}",
       "pivotable": ["org_id"],
       "decision": { "status": "status", "outcome": "outcome", "note": "note", "actor": "decided_by", "target": "target_label", "key": "org_id", "event": "event_ids" }
     }
@@ -85,6 +86,10 @@
   "fields": {
     "seat_id": { "label": "Seat" },
     "network_id": { "label": "Network" }
+  },
+  "matches": {
+    "holders": [{ "field": "seat_id", "one": "seat", "many": "seats" }],
+    "own": ["seat_id", "org_id"]
   },
   "arrows": [],
   "rules": []

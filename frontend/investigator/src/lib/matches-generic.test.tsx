@@ -3,14 +3,9 @@
  * card token: shipment<->shipment on card_token, refund<->refund on
  * refund_card_token (the ring's shared cash-out card).
  */
-import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { isMatchableField, matchBaseline, relatedEntities, type PivotContext } from "./matches";
+import { describe, it, expect } from "vitest";
+import { isMatchableField, otherCounts, relatedEntities, type PivotContext } from "./matches";
 import { manifestRowToEntity } from "./adapters/manifest-row";
-import { MatchesTable } from "../components/match/MatchesTable";
-import { useMatches } from "../store/matches";
-import { useNavigation } from "../store/navigation";
-import { useSelection } from "../store/selection";
 import type { ScenarioNode } from "./scenarios";
 
 const shipmentNode: ScenarioNode = {
@@ -75,14 +70,14 @@ describe("relatedEntities over generic entities", () => {
   });
 });
 
-describe("matchBaseline over generic entities", () => {
-  it("is the median size of the other token groups", () => {
+describe("otherCounts over generic entities", () => {
+  it("gives the size of each other token group", () => {
     // RING_B has 2 shipments; its only peer group (RING_A) has 3.
-    expect(matchBaseline("card_token", RING_B, ctx)).toBe(3);
+    expect(otherCounts("card_token", RING_B, ctx)).toEqual([3]);
   });
 
-  it("is 0 when the value is the only group (the shared cash-out card)", () => {
-    expect(matchBaseline("refund_card_token", CLEAN, ctx)).toBe(0);
+  it("is empty when the value is the only group (the shared cash-out card)", () => {
+    expect(otherCounts("refund_card_token", CLEAN, ctx)).toEqual([]);
   });
 });
 
@@ -93,23 +88,5 @@ describe("isMatchableField", () => {
     expect(isMatchableField("original_card_token", ctx)).toBe(false);
     expect(isMatchableField("card_id")).toBe(true);
     expect(isMatchableField(42, ctx)).toBe(false);
-  });
-});
-
-describe("MatchesTable over generic entities", () => {
-  beforeEach(() => {
-    useMatches.setState({ active: null });
-    useNavigation.setState({ panTarget: null, zoomTarget: null, pulseEntityId: null, pulseToken: 0 });
-    useSelection.setState({ selected: null });
-  });
-
-  it("renders a row per entity from its display labels, and a click navigates to it", () => {
-    useMatches.setState({ active: { mode: "field", field: "card_token", value: RING_A, parentKind: "shipment" } });
-    render(<MatchesTable context={ctx} />);
-    expect(screen.getAllByText("SHIPMENT")).toHaveLength(3);
-    expect(screen.getByText("t-a2 · RETURN")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("t-a2 · RETURN").closest('[role="button"]')!);
-    expect(useNavigation.getState().pulseEntityId).toBe("t-a2");
-    expect(useSelection.getState().selected).toMatchObject({ kind: "entity" });
   });
 });

@@ -227,8 +227,15 @@ describe("buildTracks: bars", () => {
     const a = set.tracks.find((t) => t.name === "Team a");
     expect(a?.bars).toEqual([{ t: T0 + HOUR, value: 5 }, { t: T0 + 2 * HOUR, value: 4 }]);
     expect(a?.total).toBe(9);
-    expect(set.barName).toBe("Load · Weight");
+    expect(set.barName).toBe("Load, Weight");
     expect(set.barUnit).toBe("kg");
+  });
+
+  it("leaves a refused row out of a row's bars and total", () => {
+    const set = build([stop("a", 1), load("a", 1, 2), { ...load("a", 1, 3), refused: true }]);
+    const a = set.tracks.find((t) => t.name === "Team a");
+    expect(a?.bars).toEqual([{ t: T0 + HOUR, value: 2 }]);
+    expect(a?.total).toBe(2);
   });
 
   it("gives a row that has bars and no event a place, with a count of nothing", () => {

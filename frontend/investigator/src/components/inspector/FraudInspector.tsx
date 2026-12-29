@@ -1,20 +1,19 @@
 import { useMemo } from "react";
 import { InspectorSection } from "./InspectorSection";
 import { InspectorField } from "./InspectorField";
+import { useStamp } from "../../hooks/useMoment";
 import {
   haversineMiles,
   timeDeltaMs,
   impossibleTravelSpeedMph,
   formatTimeDelta,
-  formatTs,
 } from "../../lib/entities";
 import { AuthInspector } from "./AuthInspector";
-import type { LoginEvent, Transaction } from "../../types";
+import type { Transaction } from "../../types";
 
 interface Props {
   tx: Transaction;
   transactions: Transaction[];
-  logins: LoginEvent[];
 }
 
 
@@ -34,7 +33,8 @@ function lastCleanTransaction(
   return last;
 }
 
-export function FraudInspector({ tx, transactions, logins }: Props) {
+export function FraudInspector({ tx, transactions }: Props) {
+  const stamp = useStamp();
   const lastClean = useMemo(
     () => lastCleanTransaction(tx, transactions),
     [tx, transactions]
@@ -60,45 +60,9 @@ export function FraudInspector({ tx, transactions, logins }: Props) {
     return { miles, ms, mph, impossible, from: lastClean };
   }, [lastClean, tx]);
 
-  // Card-not-present: no travel math (merchant coords are HQ geocodes, not
-  // the cardholder) and no POS-entry skimmer framing (skimmers do not exist
-  // online). Render channel-honest fields instead.
-  if (!tx.is_card_present) {
-    return (
-      <>
-        <InspectorSection
-          title="Channel and score"
-          trailing={
-            tx.risk_score > 0 ? (
-              <span className="font-mono text-[10px] text-[color:var(--alarm-on-inspector)]">
-                {tx.risk_score} / 1000
-              </span>
-            ) : undefined
-          }
-        >
-          <InspectorField label="Channel" field="is_card_present" value="Card not present" />
-          <InspectorField
-            label="3DS"
-            field="is_3ds"
-            value={tx.is_3ds ? "3DS passed" : "No 3DS"}
-            valueClass={tx.is_3ds ? "text-text" : "text-[color:var(--alarm-on-inspector)]"}
-          />
-          {tx.risk_score > 0 && (
-            <InspectorField
-              label="Score"
-              field="risk_score"
-              value={tx.risk_score}
-              valueClass="text-[color:var(--alarm-on-inspector)]"
-            />
-          )}
-          <InspectorField label="Source" field="auth_source" value={tx.auth_source.toUpperCase()} />
-          <InspectorField label="Acquirer" field="acquirer" value={tx.acquirer} />
-        </InspectorSection>
-
-        <AuthInspector tx={tx} transactions={transactions} logins={logins} />
-      </>
-    );
-  }
+  const body = <AuthInspector tx={tx} transactions={transactions} travelFromId={travel?.from.id} />;
+  // A card-not-present swipe has no travel: its merchant's coordinates are a head office, not where the card was.
+  if (!tx.is_card_present) return body;
 
   return (
     <>
@@ -107,7 +71,7 @@ export function FraudInspector({ tx, transactions, logins }: Props) {
           <>
             <InspectorField label="From" field="derived_travel_from" value={travel.from.merchant_name} />
             <InspectorField label="From Country" field="derived_travel_from_country" value={travel.from.merchant_country} />
-            <InspectorField label="From Date" field="derived_travel_from_date" value={formatTs(travel.from.timestamp)} />
+            <InspectorField label="From Date" field="derived_travel_from_date" value={stamp(travel.from.timestamp)} />
             <InspectorField label="To" field="derived_travel_to" value={tx.merchant_name} />
             <InspectorField label="To Country" field="derived_travel_to_country" value={tx.merchant_country} />
             <InspectorField
@@ -115,7 +79,7 @@ export function FraudInspector({ tx, transactions, logins }: Props) {
               field="derived_travel_distance"
               value={`${Math.round(travel.miles).toLocaleString()} mi`}
             />
-            <InspectorField label="Time" field="derived_travel_time" value={formatTimeDelta(travel.ms)} />
+            <InspectorField label="Travel Time" field="derived_travel_time" value={formatTimeDelta(travel.ms)} />
             <InspectorField
               label="Required Speed"
               field="derived_travel_required_speed"
@@ -128,35 +92,7 @@ export function FraudInspector({ tx, transactions, logins }: Props) {
         )}
       </InspectorSection>
 
-      <InspectorSection
-        title="Risk Signals"
-        trailing={
-          <span className="font-mono text-[10px] text-[color:var(--alarm-on-inspector)]">
-            {tx.risk_score} / 1000
-          </span>
-        }
-      >
-        <InspectorField
-          label="Score"
-          field="risk_score"
-          value={tx.risk_score}
-          valueClass="text-[color:var(--alarm-on-inspector)]"
-        />
-        <InspectorField label="Source" field="auth_source" value={tx.auth_source.toUpperCase()} />
-        <InspectorField
-          label="POS Entry"
-          field="pos_entry_mode"
-          value={tx.pos_entry_mode.replace(/_/g, " ")}
-          valueClass={
-            tx.pos_entry_mode === "chip_fallback_swipe"
-              ? "text-[color:var(--alarm-on-inspector)]"
-              : "text-text"
-          }
-        />
-        <InspectorField label="Acquirer" field="acquirer" value={tx.acquirer} />
-      </InspectorSection>
-
-      <AuthInspector tx={tx} transactions={transactions} logins={logins} />
+      {body}
     </>
   );
 }

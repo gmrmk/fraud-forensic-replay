@@ -14,7 +14,7 @@ import { usePivotStore } from "../../store/pivot";
 import { useNotesStore } from "../../store/notes";
 import { usePlayhead } from "../../store/playhead";
 import { useSelection } from "../../store/selection";
-import { when, when24 } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import { useClockForm } from "../../store/clock-form";
 import { makeNode, makeNote } from "../../lib/notes/test-fixtures";
 import { CONTEXT, NOTE_TIME, RECORD, SCENARIO } from "./test-support";
@@ -66,12 +66,12 @@ describe("marks close together: one pile under the track", () => {
     useLayers.setState({ showAuths: true, showLogins: true, showPlaces: false, hiddenKinds: [], hiddenValues: {}, yoursOn: false });
     useSchema.setState({ nodes: [] });
     useClockForm.setState({ h24: false });
-    useNotesStore.setState({ scenario: SCENARIO, notes: over.notes ?? [], customCategories: [], skipped: 0, error: null });
+    useNotesStore.setState({ scenario: SCENARIO, notes: over.notes ?? [], customCategories: [], error: null });
     useMarksStore.setState({ scenario: SCENARIO, nodes: over.nodes ?? NODES, paths: [] });
   }
   /** A width of null leaves `trackPx` out, so the layer measures its own host. */
   const drawPile = (lookup: RecordLookup = lookup3, trackPx: number | null = TRACK) =>
-    render(<NotesLayer project={project} laneCount={3} lookup={lookup} trackPx={trackPx ?? undefined} />);
+    render(<NotesLayer project={project} lookup={lookup} trackPx={trackPx ?? undefined} />);
   const pileBtn = () => document.querySelector("[data-mark-pile]") as HTMLElement;
   const members = () => Array.from(document.querySelectorAll("button[data-mark]")) as HTMLElement[];
   const partsOf = (b: HTMLElement) => Array.from(b.querySelectorAll("[data-part]")).map((p) => p.getAttribute("data-part"));
@@ -105,7 +105,7 @@ describe("marks close together: one pile under the track", () => {
     expect(pileBtn().getAttribute("data-tip")).toBe(
       [
         "Your marks on 3 records.",
-        `Time: ${when(NOTE_TIME)} to ${when(NOTE_TIME + 140_000)}`,
+        `Time: ${moment(NOTE_TIME)} to ${moment(NOTE_TIME + 140_000)}`,
         "You marked PASS: 1",
         "You marked FAIL: 1",
         "You marked WAITING: 1",
@@ -118,7 +118,7 @@ describe("marks close together: one pile under the track", () => {
   it("the tip prints the times in the 24 hour form when the clock is set to it", () => {
     act(() => useClockForm.setState({ h24: true }));
     drawPile();
-    expect(pileBtn().getAttribute("data-tip")).toContain(`Time: ${when24(NOTE_TIME)} to ${when24(NOTE_TIME + 140_000)}`);
+    expect(pileBtn().getAttribute("data-tip")).toContain(`Time: ${moment(NOTE_TIME, "24h")} to ${moment(NOTE_TIME + 140_000, "24h")}`);
   });
 
   it("the pile shows the lens, the sign and 3, each decision's glyph once in order, and a pin", () => {
@@ -145,9 +145,9 @@ describe("marks close together: one pile under the track", () => {
     expect(m.map((b) => b.getAttribute("data-mark"))).toEqual(["stop:rec-3", "stop:rec-1", "stop:rec-2"]);
     expect(m[0].getAttribute("aria-label")).toBe("Open your mark: stop: Third Shop");
     expect(m[0].getAttribute("data-tip")).toBe(
-      ["Your mark on stop: Third Shop.", `Time: ${when(NOTE_TIME + 140_000)}`, "You marked this WAITING.", "Pinned."].join("\n"),
+      ["Your mark on stop: Third Shop.", `Time: ${moment(NOTE_TIME + 140_000)}`, "You marked this WAITING.", "Pinned."].join("\n"),
     );
-    expect(m[1].getAttribute("data-tip")).toBe(["Your mark on stop: Corner Store.", `Time: ${when(NOTE_TIME)}`, "You marked this PASS."].join("\n"));
+    expect(m[1].getAttribute("data-tip")).toBe(["Your mark on stop: Corner Store.", `Time: ${moment(NOTE_TIME)}`, "You marked this PASS."].join("\n"));
     m.forEach((b, i) => expect(topOf(b)).toBe(`calc(100% + ${15 * (i + 1)}px)`));
     fireEvent.click(pileBtn());
     expect(pileBtn().getAttribute("aria-expanded")).toBe("false");
@@ -175,7 +175,7 @@ describe("marks close together: one pile under the track", () => {
     let down = 0;
     render(
       <div data-track onMouseDown={() => (down += 1)}>
-        <NotesLayer project={project} laneCount={3} lookup={lookup4} trackPx={TRACK} />
+        <NotesLayer project={project} lookup={lookup4} trackPx={TRACK} />
       </div>,
     );
     fireEvent.click(pileBtn());
@@ -304,7 +304,7 @@ describe("marks close together: one pile under the track", () => {
       return lookup3(l);
     };
     setupPile({ notes: [free("1", 30_000)] });
-    render(<NotesLayer project={project} laneCount={3} lookup={spy} trackPx={TRACK} />);
+    render(<NotesLayer project={project} lookup={spy} trackPx={TRACK} />);
     expect(pileBtn()).not.toBeNull();
     const before = asked.mock.calls.length;
     expect(before).toBeGreaterThan(0);

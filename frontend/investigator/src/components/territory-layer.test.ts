@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createTerritoryLayer, hatchPhasePx } from "./territory-layer";
+import { createTerritoryLayer } from "./territory-layer";
 import type { Path } from "../lib/paths";
 
 // The walking-territory custom layer. These tests pin
@@ -9,9 +9,8 @@ import type { Path } from "../lib/paths";
 // proven inert until paths exist. The pixel correctness (welded hull, hatch on
 // the limb) is checked by eye on a screenshot, not by a unit test.
 
-const timeline = () => ({ minTime: 0, maxTime: 10_000, isPlaying: false });
-
 const path = (kind: string): Path => ({
+  id: `data:${kind}:`,
   kind,
   color: [1, 0.24, 0.18],
   points: [
@@ -22,7 +21,6 @@ const path = (kind: string): Path => ({
     { ts: 1000, frac: 0 },
     { ts: 2000, frac: 1 },
   ],
-  loft: false,
   territory: true,
 });
 
@@ -31,7 +29,6 @@ describe("createTerritoryLayer", () => {
     const layer = createTerritoryLayer(
       () => [],
       () => 0,
-      timeline,
     );
     expect(layer.id).toBe("territory-fill");
     expect(layer.type).toBe("custom");
@@ -42,7 +39,6 @@ describe("createTerritoryLayer", () => {
     const layer = createTerritoryLayer(
       () => [],
       () => 0,
-      timeline,
     );
     // A Proxy that throws on ANY property access would fail if render touched gl;
     // the empty-paths guard returns before any gl call.
@@ -64,7 +60,7 @@ describe("createTerritoryLayer", () => {
     let playhead = 0;
     const getPlayhead = vi.fn(() => playhead);
     const getPaths = vi.fn(() => [path("fraud")]);
-    const layer = createTerritoryLayer(getPaths, getPlayhead, timeline);
+    const layer = createTerritoryLayer(getPaths, getPlayhead);
     // A minimal gl mock that lets render run far enough to read paths + playhead,
     // then throw at the first real GL program call so we don't need a full WebGL
     // context. We only assert the getters were consulted live on each frame.
@@ -99,6 +95,7 @@ describe("createTerritoryLayer", () => {
 describe("createTerritoryLayer on a lost WebGL context", () => {
   // Three non-collinear walked nodes, so the hull has area and a live frame reaches drawArrays.
   const hullPath: Path = {
+    id: "data:fraud:",
     kind: "fraud",
     color: [1, 0.24, 0.18],
     points: [
@@ -111,7 +108,6 @@ describe("createTerritoryLayer on a lost WebGL context", () => {
       { ts: 2000, frac: 0.5 },
       { ts: 3000, frac: 1 },
     ],
-    loft: false,
     territory: true,
   };
   const args = {
@@ -168,11 +164,10 @@ describe("createTerritoryLayer on a lost WebGL context", () => {
     return { gl, calls };
   }
 
-  const makeLayer = () =>
+  const makeLayer = (playhead = 5000) =>
     createTerritoryLayer(
       () => [hullPath],
-      () => 5000,
-      timeline,
+      () => playhead,
     );
 
   it("a frame on a lost context builds no program, draws nothing and does not throw", () => {
@@ -190,30 +185,13 @@ describe("createTerritoryLayer on a lost WebGL context", () => {
     expect(calls.useProgram).toHaveBeenCalledTimes(1);
     expect(calls.drawArrays).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("hatchPhasePx (D8: the hatch drifts with the playhead, never the wall clock)", () => {
-  it("is a pure function of the playhead: same playhead, same phase", () => {
-    expect(hatchPhasePx(3_000, 0, 10_000, false)).toBe(hatchPhasePx(3_000, 0, 10_000, false));
-  });
-
-  it("moves with the playhead and reverses on rewind", () => {
-    const a = hatchPhasePx(1_000, 0, 10_000, false);
-    const b = hatchPhasePx(1_100, 0, 10_000, false);
-    expect(b).not.toBe(a);
-    expect(hatchPhasePx(1_000, 0, 10_000, false)).toBe(a);
-  });
-
-  it("stays inside one hatch period for any playhead, including before the window", () => {
-    for (const t of [-5_000, 0, 1, 4_999, 10_000, 123_456]) {
-      const ph = hatchPhasePx(t, 0, 10_000, false);
-      expect(ph).toBeGreaterThanOrEqual(0);
-      expect(ph).toBeLessThan(9);
-    }
-  });
-
-  it("is static under prefers-reduced-motion and on an empty window", () => {
-    expect(hatchPhasePx(3_000, 0, 10_000, true)).toBe(0);
-    expect(hatchPhasePx(3_000, 5, 5, false)).toBe(0);
+  it("draws the hatch at the same place whatever the time", () => {
+    const drawnAt = (playhead: number) => {
+      const { gl } = fakeGl(false);
+      makeLayer(playhead).render!(gl as never, args as never);
+      return gl.uniform1f.mock.calls.map((c: unknown[]) => c[1]);
+    };
+    expect(drawnAt(4000)).toEqual(drawnAt(9000));
   });
 });

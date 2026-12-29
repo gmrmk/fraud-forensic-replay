@@ -19,7 +19,12 @@ export type KnownMatchableField =
   | "device_fp"
   | "auth_source"
   | "session_id"
-  | "terminal_id";
+  | "terminal_id"
+  | "category"
+  | "ip_type"
+  | "payee_id"
+  | "rail"
+  | "account_id";
 
 /** A field on an entity that supports the "find related" pivot reflex: one of
  *  the seed fields above, or any field a manifest node declares `pivotable`
@@ -73,6 +78,11 @@ export const FIELD_SOURCES: Record<
   device_fp: ["login"],
   session_id: ["login", "account_event", "transfer"],
   terminal_id: ["transaction"],
+  category: ["transaction"],
+  ip_type: ["login"],
+  payee_id: ["account_event", "transfer"],
+  rail: ["transfer"],
+  account_id: ["transaction", "login", "account_event", "transfer"],
 };
 
 /** The seed row kinds that carry `field`, or undefined for a field that is not
@@ -104,7 +114,7 @@ export function withExtraTransactions(context: PivotContext, extra: Transaction[
 /** Walk the dataset; return all entities whose value at `field`
  *  exactly equals `value`, in chronological order. Pure function -
  *  no side effects, no state. Used by MatchBadge (count) and
- *  MatchesTable (list).
+ *  the open Matches (list).
  *
  *  Match rule is **strict equality** (===). No semantic similarity,
  *  no range queries - those would have surprising results given how
@@ -176,11 +186,9 @@ function matchTimestamp(m: EntityMatch): string {
   }
 }
 
-/** Median match-count across every OTHER distinct value of `field` in
- *  `context` - the "typical size of a peer group" that MatchBadge's tone rule
- *  compares a count against (baseline 0 = no established norm). Empty and
- *  missing values are not groups (a card-not-present row has no terminal). */
-export function matchBaseline(field: MatchableField, ownValue: string, context: PivotContext): number {
+/** How often each OTHER value of `field` comes up in `context`. Empty and
+ *  missing values are not values (a card-not-present row has no terminal). */
+export function otherCounts(field: MatchableField, ownValue: string, context: PivotContext): number[] {
   const sources = fieldSources(field) ?? [];
   const pools: (readonly object[])[] = [];
   if (sources.includes("transaction")) pools.push(context.transactions);
@@ -193,37 +201,15 @@ export function matchBaseline(field: MatchableField, ownValue: string, context: 
     const v = (row as Record<string, unknown>)[field];
     if (typeof v === "string" && v !== "") counts.set(v, (counts.get(v) ?? 0) + 1);
   }
-  const others = [...counts.entries()]
-    .filter(([v]) => v !== ownValue)
-    .map(([, n]) => n)
-    .sort((a, b) => a - b);
-  return others.length === 0 ? 0 : others[Math.floor(others.length / 2)];
+  counts.delete(ownValue);
+  return [...counts.values()];
 }
 
-/** Badge inputs for a session thread. count = events in THIS session
- *  (inspected entity included - consistent with every other badge).
- *  baseline = median size of the OTHER sessions in the dataset, so
- *  MatchBadge's existing tone rule (ratio >= 3 -> red) flags a
- *  multi-stage session against login-only baseline sessions with no
- *  new thresholds. Pure; data-derived; deterministic. */
-export function sessionMatchStats(
-  sessionId: string,
-  data: { logins: LoginEvent[]; accountEvents: AccountEvent[]; transfers: Transfer[] },
-): { count: number; baseline: number } {
-  const sizes = new Map<string, number>();
-  const bump = (sid: string | null | undefined) => {
-    if (!sid) return;
-    sizes.set(sid, (sizes.get(sid) ?? 0) + 1);
-  };
-  for (const l of data.logins) bump(l.session_id);
-  for (const e of data.accountEvents) bump(e.session_id);
-  for (const t of data.transfers) bump(t.session_id);
-
-  const count = sizes.get(sessionId) ?? 0;
-  const others = [...sizes.entries()]
-    .filter(([id]) => id !== sessionId)
-    .map(([, n]) => n)
-    .sort((a, b) => a - b);
-  const baseline = others.length === 0 ? 0 : others[Math.floor(others.length / 2)];
-  return { count, baseline };
+/** Whether a count is red: its value comes up `n` times and the other values of its field `others`
+ *  times. It must run ahead of every other value, or be rare beside all of them. What a third of all
+ *  events share is ordinary however the rest is spread. */
+export function standsApart(n: number, others: readonly number[]): boolean {
+  const whole = others.reduce((sum, m) => sum + m, n);
+  if (others.length === 0 || 3 * n >= whole) return false;
+  return n >= 2 * Math.max(...others) || (4 * n <= Math.min(...others) && 20 * n <= whole);
 }

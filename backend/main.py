@@ -3,7 +3,7 @@
 /api/health
 /api/transactions
 /api/logins
-/api/places - Places context layer (cache-first)
+/api/places - Places context layer (from the cache on disk)
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import Response
 
-import cases as cases_module
 import notes_routes
 import places as places_module
 import rules as rules_module
@@ -55,6 +54,24 @@ _SECURITY_HEADERS = {
 
 
 @app.middleware("http")
+async def pin_story(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """One story for each request: a switch that lands meanwhile applies from the next one.
+    A request may name the story it reads with ?scenario=, which the bank app does because its
+    customer is in one story only. The routes under /api/notes check that word themselves."""
+    named = None
+    if not request.url.path.startswith("/api/notes"):
+        named = request.query_params.get("scenario")
+    try:
+        sr.pin(named)
+    except ValueError:
+        return JSONResponse({"detail": "unknown scenario"}, status_code=404)
+    return await call_next(request)
+
+
+# Registered after pin_story, so it is the outer one and a refused story gets the headers too.
+@app.middleware("http")
 async def add_security_headers(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
@@ -72,6 +89,7 @@ BOOT_ID = uuid.uuid4().hex
 sr.init_registry(
     PROJECT_ROOT / "backend" / "scenarios", base_dir=PROJECT_ROOT, default_id="card-fraud"
 )
+sr.check_default_card()
 
 
 # --- Demo clock broker ------------------------------------------------------
@@ -119,7 +137,7 @@ def set_clock(body: ClockIn) -> dict:
 
 
 # These path operations are plain `def`, not `async def`, on purpose: they do
-# blocking I/O (SQLite reads; /api/places also touches the filesystem/HTTP).
+# blocking I/O (SQLite reads; /api/places reads files).
 # FastAPI runs sync path operations in a worker threadpool, keeping the blocking
 # work OFF the event loop. Declaring them `async def` would block the entire
 # server for the duration of each request. Do not change to `async def` without
@@ -147,28 +165,18 @@ def select_scenario(body: ScenarioSelect) -> dict:
     """Hot-swap the active scenario; repoints the DB. 400 on unknown id."""
     try:
         return sr.set_active(body.id).raw
+    except sr.PackUnavailable as e:
+        # The error names the file on disk: that is for the log, not for the page.
+        logging.getLogger(__name__).error("scenario switch refused: %s", e)
+        detail = f"scenario pack database not found or not complete (scenario {body.id!r})"
+        raise HTTPException(status_code=400, detail=detail) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-# The columns a manifest node's `scope.field` may bind against. An allow-list,
-# not because the manifest is untrusted, but so a typo or a future schema drift
-# fails loud here instead of producing a malformed (or injectable) query. The
-# scope value is ALWAYS a bound parameter; this guards only the column NAME,
-# which SQLite cannot parameterize.
-_SCOPE_FIELDS = frozenset({"card_id", "account_id"})
-
-
 @app.get("/api/entities")
-def entities(kind: str, case: str | None = None) -> list[dict]:
-    """Run the active manifest's SQL query for `kind` against the one bank DB.
-
-    Scoping is per-request (never process-global): with ?case= present and the
-    node declaring a `scope.field`, the read is bound to that case's focal value
-    (the card/account the field names), so a case view returns ONLY its subject's
-    rows. With NO ?case=, the bare query runs unscoped (the file-backed kinds and a population
-    pack read it). The manifest owns WHICH column scopes each kind; the endpoint is a dumb,
-    parameterized binder.
+def entities(kind: str) -> list[dict]:
+    """Every row of the active manifest's `kind`: its SQL query, or its file.
 
     A kind another registered scenario declares but this manifest lacks is
     absence-as-data -> 200 [] (the frontend probes behavioral kinds on every
@@ -181,7 +189,7 @@ def entities(kind: str, case: str | None = None) -> list[dict]:
         raise HTTPException(status_code=400, detail=f"unknown kind: {kind}")
     if manifest.source_for(kind) == "json":
         try:
-            return manifest.json_rows(kind)  # a file-backed kind: no SQL, no scoping
+            return manifest.json_rows(kind)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
     try:
@@ -189,24 +197,9 @@ def entities(kind: str, case: str | None = None) -> list[dict]:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    params: tuple[str, ...] = ()
-    scope_field = manifest.scope_field_for(kind)
-    if case is not None and scope_field is not None:
-        focal_value = cases_module.focal_for(case).get(scope_field)
-        if focal_value is not None:
-            if scope_field not in _SCOPE_FIELDS:
-                raise HTTPException(
-                    status_code=400, detail=f"unsupported scope field: {scope_field}"
-                )
-            # Wrap the node's own query so its WHERE/ORDER BY stay intact and the
-            # focal value is a bound parameter, never string-interpolated. The
-            # column name is allow-listed above (SQLite cannot bind identifiers).
-            query = f"SELECT * FROM ({query}) WHERE {scope_field} = ?"
-            params = (focal_value,)
-
     conn = connect()
     try:
-        return [dict(r) for r in conn.execute(query, params).fetchall()]
+        return [dict(r) for r in conn.execute(query).fetchall()]
     finally:
         conn.close()
 
@@ -226,72 +219,46 @@ def decisions() -> list[dict]:
         conn.close()
 
 
-@app.get("/api/account_events")
-def account_events(
-    account_id: str | None = None,
-    case: str | None = None,
-) -> list[dict]:
-    """Return account events for a case (or the active scenario), chronological.
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    """Whether this pack's database holds the table. Asked before the read, so that any other
+    error of the database stays an error instead of looking like an empty result."""
+    sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+    return conn.execute(sql, (name,)).fetchone() is not None
 
-    Scoping precedence mirrors /api/logins: an explicit account_id wins;
-    else ?case= resolves to the case's focal account via the cases registry;
-    else the active scenario's focal account. Absent every signal -> all rows
-    (the deliberate population read).
-    """
-    if account_id is None and case is not None:
-        account_id = cases_module.focal_for(case).get("account_id")
-    if account_id is None:
-        account_id = sr.get_active().focal.get("account_id")
+
+def _rows_with_payee(table: str) -> list[dict]:
+    """The rows of the table for the story's account, or every row where the story names none,
+    in the order of time. Each has the name and the bank of the payee it points at, or nulls.
+    The payee's risk mark stays here: it would state a conclusion.
+    `table` is one of this module's own literals, never caller input."""
+    account_id = sr.get_active().focal.get("account_id")
     conn = connect()
     try:
-        try:
-            if account_id:
-                rows = conn.execute(
-                    "SELECT * FROM account_events WHERE account_id = ? ORDER BY timestamp",
-                    (account_id,),
-                ).fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM account_events ORDER BY timestamp").fetchall()
-        except sqlite3.OperationalError:
-            # Non-Priya scenarios have no account_events table; degrade to [].
-            return []
-        return [dict(r) for r in rows]
+        if not _has_table(conn, table):
+            return []  # a story without this kind of record
+        if _has_table(conn, "payees"):
+            sql = f"SELECT x.*, p.name AS payee_name, p.bank_name AS payee_bank FROM {table} x"
+            sql += " LEFT JOIN payees p ON p.id = x.payee_id"
+        else:
+            sql = f"SELECT x.*, NULL AS payee_name, NULL AS payee_bank FROM {table} x"
+        params: tuple[str, ...] = ()
+        if account_id:
+            sql += " WHERE x.account_id = ?"
+            params = (account_id,)
+        sql += " ORDER BY x.timestamp"
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
     finally:
         conn.close()
+
+
+@app.get("/api/account_events")
+def account_events() -> list[dict]:
+    return _rows_with_payee("account_events")
 
 
 @app.get("/api/transfers")
-def transfers(
-    account_id: str | None = None,
-    case: str | None = None,
-) -> list[dict]:
-    """Return transfers for a case (or the active scenario), chronological.
-
-    Scoping precedence mirrors /api/logins: an explicit account_id wins;
-    else ?case= resolves to the case's focal account via the cases registry;
-    else the active scenario's focal account. Absent every signal -> all rows
-    (the deliberate population read).
-    """
-    if account_id is None and case is not None:
-        account_id = cases_module.focal_for(case).get("account_id")
-    if account_id is None:
-        account_id = sr.get_active().focal.get("account_id")
-    conn = connect()
-    try:
-        try:
-            if account_id:
-                rows = conn.execute(
-                    "SELECT * FROM transfers WHERE account_id = ? ORDER BY timestamp",
-                    (account_id,),
-                ).fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM transfers ORDER BY timestamp").fetchall()
-        except sqlite3.OperationalError:
-            # Non-Priya scenarios have no transfers table; degrade to [].
-            return []
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
+def transfers() -> list[dict]:
+    return _rows_with_payee("transfers")
 
 
 @app.get("/api/health")
@@ -302,20 +269,20 @@ def health() -> JSONResponse:
     boot_id knows its world is stale (the active scenario is process-global and
     resets to the default on restart).
 
-    GAP 7 - readiness: pings the DB (SELECT 1) before reporting ok. A DB that
-    cannot be opened returns 503 so a load balancer or cold-start probe sees
-    not-ready rather than a falsely-live backend. The 200 shape is unchanged:
+    GAP 7 - readiness: reads the table transactions before reporting ok. A database that
+    cannot be opened or holds no such table returns 503, so a load balancer or cold-start
+    probe sees not-ready rather than a falsely-live backend. The 200 shape is unchanged:
     {status, boot_id, scenario} with the 32-char-hex boot_id."""
     try:
         conn = connect()
         try:
-            conn.execute("SELECT 1")
+            conn.execute("SELECT 1 FROM transactions LIMIT 1")
         finally:
             conn.close()
     except (sqlite3.Error, OSError):
-        # sqlite3.Error: query/open failure; OSError: connect()'s mkdir on an
-        # unwritable data dir. Both mean not-ready -> 503, never a 500.
-        logging.getLogger(__name__).exception("health readiness ping failed")
+        # sqlite3.Error: the open or the query failed; OSError: the path could not be
+        # resolved. Both mean not-ready -> 503, never a 500.
+        logging.getLogger(__name__).exception("health readiness read failed")
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return JSONResponse(
         content={
@@ -330,10 +297,15 @@ def health() -> JSONResponse:
 # literals, no caller input. One version only: retrains coexist in ml_scores, so the join
 # is pinned to the active artifact's version (ml.scorer.active_model_version), the same one
 # rules/ml_anomaly.py reads; the version is a bound parameter.
-_TX_SELECT = "SELECT t.* FROM transactions t"
+_TX_SELECT = (
+    "SELECT t.*, c.last_four AS card_last_four FROM transactions t "
+    "LEFT JOIN cards c ON c.id = t.card_id"
+)
 _TX_SELECT_WITH_ML = (
-    "SELECT t.*, ms.score AS ml_score, ms.score_percentile AS ml_percentile, "
+    "SELECT t.*, c.last_four AS card_last_four, "
+    "ms.score AS ml_score, ms.score_percentile AS ml_percentile, "
     "ms.model_version AS ml_model_version FROM transactions t "
+    "LEFT JOIN cards c ON c.id = t.card_id "
     "LEFT JOIN ml_scores ms ON ms.entity_id = t.id "
     "AND ms.model_version = ?"
 )
@@ -349,41 +321,30 @@ _TERMINAL_ROWS_CAP = 500
 @app.get("/api/transactions")
 def transactions(
     card_id: str | None = None,
-    case: str | None = None,
     terminal_id: Annotated[str | None, Query(min_length=1)] = None,
 ) -> list[dict]:
-    """Return transactions for a case (or the active scenario), chronological.
-
-    Scoping precedence, all per-request (never process-global): an explicit
-    card_id wins; else ?case= resolves to that case's focal card via the cases
-    registry (one-bank: scoping is a filter, not an active-DB switch); else the
-    active scenario's focal card (the pre-one-bank path the current frontend
-    still uses). Absent every signal -> all rows (a deliberate portfolio read).
+    """Return the transactions of one card, chronological: the card named by card_id, else the
+    active scenario's focal card. A scenario without one answers with all rows.
 
     An explicit terminal_id is the cross-card read behind the common-point-of-purchase
     step: every card's transactions at that one terminal, with no focal-card default,
-    capped at _TERMINAL_ROWS_CAP rows. Combined with card_id/case it narrows to that
+    capped at _TERMINAL_ROWS_CAP rows. Combined with card_id it narrows to that
     card's visits. An empty terminal_id is a 422, never "every card-not-present row".
+
+    Each row carries card_last_four, the digits printed on its card (the id is not the number).
 
     Each row also carries ml_score / ml_percentile / ml_model_version (the trained
     scorecard's raw score, its 0-100 percentile among scored transactions, and the
     model version) via a LEFT JOIN on ml_scores. A pack with no ml_scores table gets
     none of the three keys; a transaction the model never scored gets them as null.
     """
-    if card_id is None and case is not None:
-        card_id = cases_module.focal_for(case).get("card_id")
     if card_id is None and terminal_id is None:
         card_id = sr.get_active().focal.get("card_id")
     conn = connect()
     try:
         # ml_scores is optional (a fresh clone or older-schema pack may lack it); an
         # explicit existence check keeps a real OperationalError loud instead of swallowed.
-        has_ml = (
-            conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ml_scores'"
-            ).fetchone()
-            is not None
-        )
+        has_ml = _has_table(conn, "ml_scores")
         # No artifact for this pack -> no ml_* keys, like a pack with no ml_scores table.
         version = None
         if has_ml:
@@ -411,18 +372,10 @@ def transactions(
 
 
 @app.get("/api/logins")
-def logins(account_id: str | None = None, case: str | None = None) -> list[dict]:
-    """Return login events for a case (or the active scenario), chronological.
-
-    Mirrors /api/transactions scoping precedence: an explicit account_id wins;
-    else ?case= resolves to the case's focal account via the cases registry;
-    else the active scenario's focal account. Same ordering as the auth layer so
-    both advance in sync.
-    """
-    if account_id is None and case is not None:
-        account_id = cases_module.focal_for(case).get("account_id")
-    if account_id is None:
-        account_id = sr.get_active().focal.get("account_id")
+def logins() -> list[dict]:
+    """Return the login events of the active scenario's focal account, chronological; all of
+    them where the scenario names none."""
+    account_id = sr.get_active().focal.get("account_id")
     conn = connect()
     try:
         if account_id:
@@ -448,16 +401,16 @@ def account() -> dict:
     """Joined customer + account + card summary for the (single) cardholder.
 
     Read-only identity/card data the customer dashboard needs. Marcus is the
-    customer-app cardholder; returns his credit_card account (case focal) + card.
+    customer-app cardholder; returns his credit_card account (the card story's focal) + card.
     """
     conn = connect()
     try:
         # Marcus is the customer-app cardholder. The one-bank DB also holds a
         # population of credit_card accounts opened earlier, so select by the
-        # case focal, never by opened_at order.
+        # story's focal, never by opened_at order.
         acct = conn.execute(
             "SELECT * FROM accounts WHERE id = ? AND type = 'credit_card'",
-            (cases_module.focal_for("marcus")["account_id"],),
+            (sr.get_active().focal.get("account_id"),),
         ).fetchone()
         if acct is None:
             # Not a 200 with an error body: the customer app reads any ok response as an account.
@@ -480,38 +433,17 @@ def account() -> dict:
 
 
 @app.get("/api/places")
-def places(
-    lat: float = 29.7770,
-    lng: float = -95.5460,
-    radius_m: int = 8000,
-) -> list[dict]:
-    """Return Places "context" POIs near (lat, lng) across all known
-    categories, from the cache on disk and from nowhere else. The running app
-    never calls the Places service: a request with no cache file answers [].
+def places() -> list[dict]:
+    """Places near the card customer's home, from the cache on disk; without its files, none.
 
-    The Places layer is read as CONTEXT, not entity data. Marcus's
-    transactions remain authoritative (they live in the DB); these POIs
-    are "what else is around" - useful for "did the fraud land at a real
-    merchant block?" investigations once Slice 7 ships Lagos.
-
-    Defaults center on Marcus's Memorial home anchor with an 8km radius -
-    that envelopes his commute, errand, and dining footprint. Slice 7
-    will pass Lagos coordinates here for the fraud-side context.
+    The Places layer is read as CONTEXT, not entity data: "what else is around". The
+    transactions remain authoritative (they live in the DB).
     """
-    out: list[dict] = []
-    for category in places_module.CATEGORY_TO_PLACES_TYPES:
-        results = places_module.search_nearby(category, lat, lng, radius_m=radius_m, fetch=False)
-        for p in results:
-            out.append(
-                {
-                    "id": p.place_id,
-                    "name": p.name,
-                    "category": category,
-                    "lat": p.lat,
-                    "lng": p.lng,
-                }
-            )
-    return out
+    return [
+        {"id": p.place_id, "name": p.name, "category": category, "lat": p.lat, "lng": p.lng}
+        for category in places_module.CATEGORIES
+        for p in places_module.cached(category)
+    ]
 
 
 # Custom notes (design section 6): the routes, the error handler, and the log guard. Last, so

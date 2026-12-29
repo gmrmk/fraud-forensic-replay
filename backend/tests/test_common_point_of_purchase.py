@@ -51,6 +51,10 @@ def _input(decision: rules_module.Decision, label: str) -> str:
     return next(i["value"] for i in decision.inputs if i["label"] == label)
 
 
+def _actual(decision: rules_module.Decision, label: str) -> str:
+    return next(t["actual"] for t in decision.thresholds if t["label"] == label)
+
+
 # --- wiring ---------------------------------------------------------------------------
 
 
@@ -73,17 +77,7 @@ def test_the_card_fraud_manifest_declares_the_rule():
 def test_manifests_declare_the_rule_under_a_registered_detector(pack):
     rule = _manifest_rule(pack)
     assert rule["detector"] in rules_module.RULE_EVALUATORS
-    assert set(rule["sop"]) >= {"what", "why", "brief"}
     assert set(rule["params"]) == {"window_days", "min_cards", "min_share"}
-    # The shown description names the signal the code reads (a chip-fallback run of >= 2 swipes
-    # <= 60 min apart); impossible-travel arcs are deliberately not part of the detector.
-    # The kept words of the standing text: the sentence that says what the code reads, nothing else
-    # (the other sentences, and the closing clause, were deleted; tests/test_rule_standing_text.py).
-    assert rule["sop"]["why"] == (
-        "The detector reads observable compromise signals only (a run of two or more "
-        "chip-fallback swipes, each within 60 minutes of the last, after the terminal visit)."
-    )
-    assert "impossible-travel" not in rule["sop"]["why"]
 
 
 # --- the focal card's decision ---------------------------------------------------------
@@ -97,10 +91,9 @@ def test_marcus_gets_exactly_one_cpp_decision_naming_the_terminal(seeded_db):
     assert d.verdict == "COMMON POINT OF PURCHASE"
     assert d.rule["kind"] == DETECTOR
     assert _input(d, "Terminal") == CPP_TERMINAL
-    assert _input(d, "Merchant").startswith("Alderlowe Fuel & Go")
-    assert _input(d, "Exposure window") == "2026-05-04 to 2026-05-13"
+    assert _input(d, "Dates of use") == "May 4 to May 13"
     # 30 ring cards visited the pump and each cashed out in a fallback run (Marcus is one).
-    assert _input(d, "Other compromised cards") == "29"
+    assert _actual(d, "Cards with this sign") == "30"
     assert 0.0 < d.severity <= 1.0
     # Matches the trigger contract: visits first, the focal card's own compromise last.
     conn = connect(seeded_db)
@@ -121,7 +114,6 @@ def test_marcus_gets_exactly_one_cpp_decision_naming_the_terminal(seeded_db):
         conn.close()
     assert (last["card_id"], last["merchant_country"]) == (MARCUS, "NG")
     assert visit_terminals == {CPP_TERMINAL}
-    assert all(e["entity_ref"] for e in d.evidence if e["label"].startswith("Card "))
 
 
 def test_card_that_never_used_a_shared_terminal_gets_none(seeded_db):
@@ -148,7 +140,7 @@ def test_card_that_never_used_a_shared_terminal_gets_none(seeded_db):
 def test_portfolio_read_names_the_terminal_once_and_no_other(seeded_db):
     decisions = _evaluate(seeded_db, None)
     assert [_input(d, "Terminal") for d in decisions] == [CPP_TERMINAL]
-    assert _input(decisions[0], "Compromised cards") == "30"
+    assert _actual(decisions[0], "Cards with this sign") == "30"
 
 
 # --- label-blindness --------------------------------------------------------------------
@@ -230,7 +222,25 @@ def test_thresholds(tmp_path, case, kwargs, fires):
     assert bool(decisions) is fires, case
     if fires:
         assert _input(decisions[0], "Terminal") == "T-SHARED"
-        assert _input(decisions[0], "Other compromised cards") == "5"
+        assert _actual(decisions[0], "Cards with this sign") == "6"
+
+
+def test_the_repeated_stripe_swipes_row_is_for_a_focal_card_only(tmp_path):
+    db = tmp_path / "lag.db"
+    _build_pack(db, compromised=6, cashout_offset=1)
+    conn = connect(db)
+    # One stripe swipe alone, two hours after the visit: the row counts to the repeated ones.
+    conn.execute(
+        "UPDATE transactions SET pos_entry_mode = 'chip_fallback_swipe', "
+        "timestamp = '2026-05-02T11:00:00+00:00' WHERE id = 'c0-b0'"
+    )
+    conn.commit()
+    conn.close()
+    label = "Repeated stripe swipes on this card"
+    (own,) = _evaluate(db, {"card_id": "c0"})
+    assert _actual(own, label) == "1 day later"
+    (portfolio,) = _evaluate(db, None)
+    assert label not in [t["label"] for t in portfolio.thresholds]
 
 
 def test_window_bound(tmp_path):

@@ -21,6 +21,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
+import { plainMarks } from "../../lib/plain-case";
 import { Panel } from "./Panel";
 import { chromeToWindowNow } from "../../store/text-size";
 
@@ -63,7 +64,8 @@ export function tip(
  *  dismissed until the map hides a tooltip once. */
 let mapDismissed = false;
 
-/** For a thing that is not an element (a mark on the map): show beside a point, or hide with null. */
+/** For a thing that is not an element (a mark on the map): show beside a point, or hide that tooltip with null.
+ *  The tooltip of an element is not the map's to hide: it may have come while the map still counted its own. */
 // eslint-disable-next-line react-refresh/only-export-components -- writes the store the layer below reads; same reason as `tip`
 export function showTipAt(
   point: { x: number; y: number } | null,
@@ -72,7 +74,8 @@ export function showTipAt(
 ): void {
   if (!point || lines.length === 0) {
     mapDismissed = false;
-    if (useTip.getState().box) useTip.setState({ box: null });
+    const { box, hoverable } = useTip.getState();
+    if (box && !hoverable) useTip.setState({ box: null });
     return;
   }
   if (mapDismissed) return;
@@ -108,6 +111,8 @@ const pileTitle = (n: number): string => `${n} marks at this place`;
 interface PileMember {
   kind: string;
   brief: string;
+  /** Words about the pile that one node carries (data-tip-note), told after the names. */
+  note: string | null;
   accent: string | null;
   x: number;
 }
@@ -129,6 +134,7 @@ function pileOf(el: Element, r: DOMRect): PileMember[] {
       kind: (other.getAttribute("data-tip") ?? "").split("\n")[0],
       brief: other.getAttribute("data-tip-node") ?? "",
       accent: other.getAttribute("data-tip-accent"),
+      note: other.getAttribute("data-tip-note"),
       x,
     });
   }
@@ -236,7 +242,7 @@ export function TipLayer() {
             : [...kinds].map(([kind, n]) => `${kind} ${n}`);
         const colours = new Set(pile.map((p) => p.accent));
         useTip.setState({
-          lines: [pileTitle(pile.length), ...named],
+          lines: [pileTitle(pile.length), ...named, ...pile.flatMap((p) => (p.note ? [p.note] : []))],
           accent: colours.size === 1 ? pile[0].accent : null,
           wide: true,
           hoverable: true,
@@ -407,6 +413,7 @@ export function TipLayer() {
   }, [box, lines, beside]);
 
   if (!box) return null;
+  const said = lines.map(plainMarks); // a person's marks are drawn as words
   return (
     <div
       ref={ref}
@@ -437,9 +444,9 @@ export function TipLayer() {
                 style={{ width: 6, height: 6, background: accent }}
               />
             ) : null}
-            <span>{lines[0]}</span>
+            <span>{said[0]}</span>
           </div>
-          {lines.slice(1).map((line, i) => (
+          {said.slice(1).map((line, i) => (
             <div
               key={i}
               data-tip-line

@@ -138,7 +138,7 @@ describe("InspectorSection fold", () => {
         x
       </InspectorSection>
     );
-    const title = screen.getByText("At this merchant");
+    const title = screen.getByText("At This Merchant");
     expect(title.querySelector("svg")).toBeNull();
     expect(title.style.color).toBe("var(--text-muted)");
   });

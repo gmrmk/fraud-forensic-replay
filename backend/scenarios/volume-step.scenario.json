@@ -1,6 +1,6 @@
 {
   "id": "volume-step",
-  "label": "Platform · daily volume and failed calls",
+  "label": "Platform, daily volume and failed calls",
   "db": "data/volume-step.db",
   "home": { "lat": 40.5, "lng": -111, "zoom": 3.5 },
   "nodes": [
@@ -32,7 +32,7 @@
       "kind": "period", "label": "Period", "palette": "#c4a1ff", "source": "json",
       "file": "data/volume-step/period.json",
       "timestamp": "timestamp",
-      "primary": "${evaluated} evaluated · ${events} acted on", "secondary": "${workspace_id}",
+      "primary": "${evaluated} evaluated, ${events} acted on", "secondary": "${workspace_id}",
       "pivotable": ["workspace_id"],
       "sections": [
         { "id": "period", "label": "Period", "fields": ["workspace_id", "evaluated", "events", "timestamp"] }
@@ -53,21 +53,21 @@
       "kind": "notice", "label": "Notice", "palette": "#8fb4c9", "source": "json",
       "file": "data/volume-step/notice.json",
       "timestamp": "timestamp",
-      "primary": "Notice · ${delivery}", "secondary": "${workspace_id}",
+      "primary": "Notice, ${delivery}", "secondary": "${workspace_id}",
       "pivotable": ["workspace_id"],
       "sections": [
         { "id": "notice", "label": "Notice", "fields": ["workspace_id", "delivery", "timestamp"] }
       ]
     },
     {
-      "kind": "signin", "label": "Sign-in", "palette": "#ff9bd2", "source": "json",
+      "kind": "signin", "label": "Login", "palette": "#ff9bd2", "source": "json",
       "file": "data/volume-step/signin.json",
       "timestamp": "timestamp",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${outcome} · ${workspace_id}", "secondary": "${network_id} · ${city}",
+      "primary": "${outcome}, ${workspace_id}", "secondary": "${network_id}, ${city}",
       "pivotable": ["workspace_id", "network_id"],
       "sections": [
-        { "id": "sign-in", "label": "Sign-in", "fields": ["workspace_id", "outcome", "method", "client", "timestamp"] },
+        { "id": "sign-in", "label": "Login", "fields": ["workspace_id", "outcome", "method", "client", "timestamp"] },
         { "id": "address", "label": "Address", "fields": ["network_id", "ip", "city", "country"] }
       ]
     },
@@ -76,7 +76,7 @@
       "file": "data/volume-step/decision.json",
       "timestamp": "decided_at",
       "coords": { "lat": "lat", "lng": "lng" },
-      "primary": "${outcome} · ${target_label}", "secondary": "${decided_by} · ${status}",
+      "primary": "${outcome}, ${target_label}", "secondary": "${decided_by}, ${status}",
       "pivotable": ["org_id"],
       "decision": { "status": "status", "outcome": "outcome", "note": "note", "actor": "decided_by", "target": "target_label", "key": "org_id", "event": "event_ids" }
     }
@@ -84,6 +84,10 @@
   "rows": { "by": "workspace_id" },
   "fields": {
     "workspace_id": { "label": "Workspace" }
+  },
+  "matches": {
+    "holders": [{ "field": "workspace_id", "one": "workspace", "many": "workspaces" }],
+    "own": ["workspace_id", "org_id"]
   },
   "arrows": [],
   "rules": []

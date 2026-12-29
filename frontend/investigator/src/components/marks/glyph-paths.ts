@@ -16,7 +16,6 @@ export const STROKE = {
   cross9: 1.6,
   lensRing9: 1,
   lensHandle9: 1.6,
-  needle9: 1,
   check12: 1.5,
   cross12: 1.5,
   lensRing12: 1.2,
@@ -36,15 +35,8 @@ export const P9 = {
   hourglass: "M1 0h7v1H1zM1 8h7v1H1zM2 1h5L4.5 4.5zM2 8h5L4.5 4.5z",
   lensRing: "M1 3.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z",
   lensHandle: "M5.3 5.3L8.5 8.5",
-  /** The pin as picked: upright, filled, no needle. This is the one `MarkGlyph` draws. */
+  /** The pin: upright and filled. */
   pinUpright: "M3 0h3v1H3zM2 1h5v3H2zM1 4h7v1H1zM4 5h1v4H4z",
-  /**
-   * The pin leaning 45 degrees, filled: head, body and collar. Kept beside the upright one as an
-   * alternative; nothing ships it. Its needle is `pinNeedle`, stroked at
-   * `STROKE.needle9`.
-   */
-  pinLeaning: "M5 1L8 4L7 5L4 2ZM4.5 2.5L6.5 4.5L5 6L3 4ZM2 3L6 7L5 8L1 4Z",
-  pinNeedle: "M3 6L0.5 8.5",
 } as const;
 
 /** The 12 unit forms (a button). The pin has none: it is drawn from `P9` at every size. */

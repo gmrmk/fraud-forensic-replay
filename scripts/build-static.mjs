@@ -101,6 +101,7 @@ const FONTS = ["Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic"];
 const RANGES = ["0-255", "256-511", "512-767", "8192-8447"];
 const required = [
   ...["ofm", "ofm@2x"].flatMap((n) => [`basemap/sprites/${n}.json`, `basemap/sprites/${n}.png`]),
+  "basemap/mapbox-gl-rtl-text.js",
   ...FONTS.flatMap((f) => RANGES.map((r) => `basemap/fonts/${f}/${r}.pbf`)),
   "data/world/world.json",
 ];

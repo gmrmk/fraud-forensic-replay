@@ -53,6 +53,11 @@ PRIYA_CUSTOMER: dict[str, object] = {
     "home_city": "Houston",
     "home_lat": 29.7405,
     "home_lng": -95.3920,
+    # Set here because the schema's defaults are another person's, and its created_at
+    # is the time of the run.
+    "dob_year": 1994,
+    "customer_since": "2022-03-02",
+    "created_at": "2022-03-02 00:00:00",
 }
 PRIYA_ACCOUNT: dict[str, object] = {
     "id": "gen-acct-priya",
@@ -69,6 +74,8 @@ PRIYA_CARD: dict[str, object] = {
     "bin": "401288",
     "last_four": "8821",
     "network": "Visa",
+    "product_type": "Visa Debit",
+    "funding_type": "debit",
 }
 
 IDENTITIES: dict[str, Identity] = {

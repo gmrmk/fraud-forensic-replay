@@ -2,7 +2,9 @@ import { useDecisionData } from "../../store/decision-data";
 import { useSelection } from "../../store/selection";
 import { useMatches } from "../../store/matches";
 import { usePivotData } from "../../store/pivot-data";
+import { actionTextColor } from "../../lib/decisions";
 import { DecisionPill } from "../DecisionPill";
+import { rowTint } from "../row-tint";
 import { InspectorSection } from "./InspectorSection";
 import type { Decision } from "../../lib/decisions";
 import type { SelectedEntity } from "../../types";
@@ -32,22 +34,21 @@ function selectedSessionId(selected: SelectedEntity | null): string | null {
 }
 
 /**
- * DECISIONS - the only decision affordance in the app (user-ratified
- * 2026-06-11: floating globe badges removed). One DecisionPill per
- * playhead-reached rule, with a ×N chip for repeat triggers; click opens the
+ * Risk Indicators - what the rules say about the case, never what an investigator decided. One row per
+ * playhead-reached rule, with ×N after its name for repeat triggers; click opens the
  * Matches window in rule mode on the group's lead decision.
  *
  * Relevance gate (2026-06-11 triage fix): the section renders only when at
  * least one decision is RELEVANT to the inspected entity - the entity is a
  * trigger, or shares a session thread with one. An ordinary baseline auth no
  * longer leads with the case verdict, so the entity's own detail (the
- * PROFILE CHANGE story) stays first. Relevant pills render full strength;
+ * change's story) stays first. Relevant rows render full strength;
  * the case's other reached decisions ride along dimmed for context.
  */
 export function DecisionsSection() {
   const reached = useDecisionData((s) => s.reached);
   const selected = useSelection((s) => s.selected);
-  const openRule = useMatches((s) => s.openRule);
+  const toggleRule = useMatches((s) => s.toggleRule);
   const logins = usePivotData((s) => s.logins);
   const accountEvents = usePivotData((s) => s.accountEvents);
   const transfers = usePivotData((s) => s.transfers);
@@ -89,26 +90,17 @@ export function DecisionsSection() {
   );
 
   return (
-    <InspectorSection title="Decisions" data-eyes="INS-03">
-      {/* One chip per line, as the board draws variant B: inline, a rule read as a divider
-          between two chips. 10 px apart, the 15.75 px chips sit 25.75 px centre to centre,
-          above the 24 px spacing WCAG 2.5.8 allows for a target under 24 px (8 px gave 23.75). */}
-      <div className="flex flex-col items-start gap-2.5 py-1">
+    <InspectorSection title="Risk Indicators" data-eyes="INS-03">
+      <div className="flex flex-col gap-2 py-0.5">
         {rows.map(([head, ...rest]) => (
-          <span key={head.rule.id} className="inline-flex items-center gap-1">
+          // A decline alone has a colour.
+          <span key={head.rule.id} className="flex" {...rowTint(head.decision === "DECLINE" ? actionTextColor(head.decision) : null)}>
             <DecisionPill
               decision={head}
               emphasized={relevance(head) === 0}
-              onClick={() => openRule(head.id)}
+              times={rest.length + 1}
+              onClick={() => toggleRule(head.id)}
             />
-            {rest.length > 0 && (
-              <span
-                className="font-mono tabular-nums"
-                style={{ fontSize: 9, color: "var(--text-muted)", letterSpacing: ".05em" }}
-              >
-                ×{rest.length + 1}
-              </span>
-            )}
           </span>
         ))}
       </div>

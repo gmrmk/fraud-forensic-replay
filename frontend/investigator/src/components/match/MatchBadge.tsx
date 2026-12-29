@@ -1,44 +1,44 @@
 /**
- * MatchBadge - renamed from PivotBadge. Click opens the workspace
- * MatchesTable for the field=value pair. Uses useMatches.open
- * instead of the old usePivotStore.openPivot.
+ * MatchBadge - the count beside an attribute. A press opens the Matches of the
+ * field=value pair in the left list, and the same press closes them.
  *
- * Color rule (unchanged from PivotBadge):
- *   red  when baseline === 0 && count > 0  (signature anomaly)
- *   red  when count / baseline >= 3.0  (sharp divergence)
- *   cyan otherwise (matches baseline within reason)
+ * Red when the value stands apart from the others of its field (lib/matches standsApart), cyan otherwise.
  *
  * Look: a plate around the count: a
  * square box, a 1 px line in the tag's own colour at 60 percent, and a fill of
  * that colour at --tag-fill. Red has bold digits and cyan a medium weight, so
- * the difference reads without colour. The plate is a look and nothing more:
- * it adds no text, title or accessible name, and the tone rule below is
- * untouched. Text, line and fill take the on-panel colours
+ * the difference reads without colour. While its Matches is open the plate is
+ * filled with that colour and the digits take the panel's. The plate adds no
+ * text, and the tone rule below is untouched. Text, line and fill take the on-panel colours
  * (`--alarm-on-panel`, `--r1-on-panel`) set inline: Tailwind's text-signal and
  * text-accent are the raw slots, which fall short of 4.5:1 in the colour-blind
- * and light cells. Stays a bespoke <button> rather than <Badge>: Badge is a
- * non-interactive <span>, and Pill emits data-active, not the data-tone /
+ * and light cells. Stays a bespoke <button>: Pill emits data-active, not the data-tone /
  * data-badge / ×count selector contract MatchBadge.test.tsx and the matches
- * workspace rely on. No hit-area pseudo-element: the Inspector's value cell is
+ * list rely on. No hit-area pseudo-element: the Inspector's value cell is
  * 19 px tall with overflow hidden, which would clip one.
  */
 import { useMatches } from "../../store/matches";
-import type { MatchableField } from "../../lib/matches";
+import { standsApart, type MatchableField } from "../../lib/matches";
+import { tip } from "../ui/Tip";
 
 interface Props {
   field: MatchableField;
   value: string;
   count: number;
-  baseline: number;
+  /** The counts of the field's other values. */
+  others: readonly number[];
 }
+
+/** Whether the open Matches is this value's: what each press that opens it shows as pressed. */
+// eslint-disable-next-line react-refresh/only-export-components -- the state of a press sits with the count that first showed it
+export const useMatchPressed = (field: MatchableField, value: string): boolean =>
+  useMatches((s) => s.active?.mode === "field" && s.active.field === field && s.active.value === value);
+
+/** The last line of a press's hover: what the next press does. */
+// eslint-disable-next-line react-refresh/only-export-components -- the same
+export const pressWords = (open: boolean): string => (open ? "Press to close the matches." : "Press to find the matches.");
 
 type Tone = "cyan" | "red";
-
-function tone(count: number, baseline: number): Tone {
-  if (baseline === 0) return count > 0 ? "red" : "cyan";
-  if (count / baseline >= 3.0) return "red";
-  return "cyan";
-}
 
 /** The plate around the count: a square box (1 px radius), a 1 px line in the tag's own colour at 60
  *  percent, and a fill of that colour at --tag-fill (theme/tokens.ts tagFillOf, a whole percent per
@@ -55,30 +55,39 @@ const PLATE: React.CSSProperties = {
 };
 
 // Red and cyan share the plate; weight tells them apart without colour.
-const TONE_PLATE: Record<Tone, React.CSSProperties> = {
-  cyan: { color: "var(--r1-on-panel)", fontWeight: 500, ...PLATE },
-  red: { color: "var(--alarm-on-panel)", fontWeight: 700, ...PLATE },
+const TONE: Record<Tone, { ink: string; weight: number }> = {
+  cyan: { ink: "var(--r1-on-panel)", weight: 500 },
+  red: { ink: "var(--alarm-on-panel)", weight: 700 },
 };
 
-export function MatchBadge({ field, value, count, baseline }: Props) {
-  const open = useMatches((s) => s.open);
+export function MatchBadge({ field, value, count, others }: Props) {
+  const toggle = useMatches((s) => s.toggle);
+  const pressed = useMatchPressed(field, value);
   if (count === 0) return null;
-  const t = tone(count, baseline);
+  const t: Tone = standsApart(count, others) ? "red" : "cyan";
+  const { ink, weight } = TONE[t];
 
   return (
     <button
       type="button"
       data-badge
       data-tone={t}
+      aria-pressed={pressed}
       onClick={(e) => {
         e.stopPropagation();
-        open(field, value);
+        toggle(field, value);
       }}
-      style={TONE_PLATE[t]}
-      className="tag-plate inline-block ml-1 font-mono text-[9px] align-middle transition hover:underline underline-offset-2 active:scale-[0.95] motion-reduce:transition-none"
+      style={{
+        ...PLATE,
+        fontWeight: weight,
+        color: pressed ? "rgb(var(--panel-base))" : ink,
+        ...(pressed && { backgroundColor: ink, borderColor: ink }),
+      }}
+      className="tag-plate inline-block ml-1 font-mono text-[10px] align-middle transition hover:underline underline-offset-2 active:scale-[0.95] motion-reduce:transition-none"
       aria-label={`Open matches for ${field}=${value} (${count} matches)`}
+      {...tip(["Records with this value", pressWords(pressed)])}
     >
-      ×{count}
+      ×{count.toLocaleString("en-US")}
     </button>
   );
 }

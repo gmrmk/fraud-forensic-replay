@@ -1,8 +1,8 @@
 /**
  * The marker lane is not built again on a tick that changes nothing it draws (T1, BACKLOG item 20).
  * The layer does not read the playhead; it rendered at every tick because TimelineShell does and
- * hands the layer a new element each time. The lane's map (one button per node) calls
- * `sessionTickState` once per node, so the spy counts the builds of the map. Rendered through the
+ * hands the layer a new element each time. A render of the layer asks for the lit set once, so the
+ * spy counts the renders that draw the lane's map (one button per node). Rendered through the
  * Timeline, as the app mounts it: the layer on its own would not show the shell's re-render.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -12,7 +12,7 @@ import { usePlayhead } from "../../store/playhead";
 import { useSchema } from "../../store/schema";
 import { useSelection } from "../../store/selection";
 import { useNavigation } from "../../store/navigation";
-import { useSessionFilter } from "../../store/session-filter";
+import { useMatches } from "../../store/matches";
 import { useClockForm } from "../../store/clock-form";
 import { useMarksStore } from "../../store/marks";
 import { usePivotData } from "../../store/pivot-data";
@@ -21,13 +21,13 @@ import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
 import type { ScenarioNode } from "../../lib/scenarios";
 
 const lane = vi.hoisted(() => ({ calls: 0 }));
-vi.mock("../../lib/session-highlight", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../lib/session-highlight")>();
+vi.mock("../../store/lit", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../store/lit")>();
   return {
     ...real,
-    sessionTickState: (...args: Parameters<typeof real.sessionTickState>) => {
+    useLitKeys: () => {
       lane.calls += 1;
-      return real.sessionTickState(...args);
+      return real.useLitKeys();
     },
   };
 });
@@ -51,7 +51,7 @@ describe("CaseTimelineLayer: the marker lane's map", () => {
     useSchema.setState({ nodes: [shipmentNode, refundNode] });
     useSelection.setState({ selected: null });
     useNavigation.setState({ panTarget: null, zoomTarget: null, pulseEntityId: null, pulseToken: 0 });
-    useSessionFilter.setState({ selectedSessionId: null });
+    useMatches.setState({ active: null });
   });
 
   it("is built for each node on the first render, and not again on twenty playhead ticks inside the window", () => {
@@ -64,11 +64,15 @@ describe("CaseTimelineLayer: the marker lane's map", () => {
     expect(lane.calls).toBe(0);
   });
 
-  it("is built again when the selected session changes", () => {
+  it("is built again when a Matches opens, and not on the ticks while it is open", () => {
     render(<Timeline transactions={[]} genericEntities={entities} />);
     lane.calls = 0;
-    act(() => useSessionFilter.setState({ selectedSessionId: "S1" }));
+    act(() => useMatches.setState({ active: { mode: "field", field: "shipment_no", value: "1" } }));
     expect(lane.calls).toBeGreaterThan(0);
+    lane.calls = 0;
+    for (let i = 1; i <= 20; i++) act(() => usePlayhead.setState({ playhead: MS0 + ((MS1 - MS0) * i) / 21 }));
+    expect(lane.calls).toBe(0);
+    act(() => useMatches.setState({ active: null }));
   });
 
   it("is built again when the visible window changes", () => {

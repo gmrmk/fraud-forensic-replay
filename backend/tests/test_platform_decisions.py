@@ -135,7 +135,6 @@ def test_the_takeover_rule_queues_the_nine_minted_keys_and_the_vpn_admin_and_not
         s = case["signin"][key["session_id"]]
         assert s["id"] == signin_id and s["seat_id"] == key["seat_id"]
         assert s["ip_type"] == "datacenter" and not _seen_before(pack["console_signin"], s)
-        assert "Key created" in {e["label"] for e in d["evidence"]}
     # A key rotated from the office on a known device, and a key the platform revoked (no
     # session at all), are not this rule's business.
     queued_ids = {d["trigger_entity_ids"][-1] for d in hits}
@@ -204,7 +203,7 @@ def test_each_decision_follows_its_events_and_sits_at_its_organisation(pack, cas
     for d in pack["decision"]:
         org = case["orgs"][d["org_id"]]
         assert (d["lat"], d["lng"]) == (org["lat"], org["lng"])
-        assert d["target_label"] == f"{org['org_name']} · {org['city']}, {org['country']}"
+        assert d["target_label"] == f"{org['org_name']}, {org['city']}, {org['country']}"
         for event_id in d["event_ids"]:
             hour = event_id in case["usage"]
             row = case["usage"][event_id] if hour else case["keys"][event_id]
@@ -235,14 +234,14 @@ def test_each_key_takeover_note_states_what_the_rows_show(queued, pack, case):
             ("AS64510", *SINGAPORE)
         }
         total = round(sum(u["spend_usd"] for u in burn), 2)
-        peak = max(
-            u["spend_usd"]
-            / _median_hour(pack, key["org_id"], _at(u["timestamp"]), burning=credential_id)
+        peak, usual = max(
+            (u["spend_usd"] / m, m)
             for u in burn
+            for m in [_median_hour(pack, key["org_id"], _at(u["timestamp"]), burning=credential_id)]
         )
         assert d["note"] == (
             f"Console takeover. New device {s['device_id']} on AS64511 (Amsterdam hosting) "
-            f"signed in to {key['seat_id']} at {_day_clock(s['timestamp'])}; API key "
+            f"logged in to {key['seat_id']} at {_day_clock(s['timestamp'])}; API key "
             f"{credential_id} created at {_clock(key['timestamp'])}. From "
             f"{_day_clock(burn[0]['timestamp'])} the key spent ${total:,.2f} in {len(burn)} hours "
             f"on AS64510 (Singapore), up to {peak:.0f} times the organisation's median hour. "
@@ -252,9 +251,10 @@ def test_each_key_takeover_note_states_what_the_rows_show(queued, pack, case):
 
         # The rule's own finding, shown beside the note, states the same run, peak and total.
         finding = {i["label"]: i["value"] for i in by_key[credential_id]["inputs"]}
-        assert finding["Run"] == f"{len(burn)} hours"
-        assert finding["Peak"] == f"{peak:.0f} times the baseline"
-        assert finding["Total"] == f"${total:,.2f}"
+        measured = {t["label"]: t["actual"] for t in by_key[credential_id]["thresholds"]}
+        assert measured["Hours in a row"] == str(len(burn))
+        assert measured["Highest hour"] == f"{peak:.0f} times the usual ${usual:,.2f}"
+        assert finding["Total spend"] == f"${total:,.2f}"
 
         # "Revoke ...": the platform revokes that key within a minute of the decision.
         lag = _at(case["revoked"][credential_id]["timestamp"]) - _at(d["decided_at"])

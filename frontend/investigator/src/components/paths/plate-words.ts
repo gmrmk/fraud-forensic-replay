@@ -1,17 +1,20 @@
 /**
- * The words of a stop plate, for the globe's plates and the Timeline's alike: the tooltip's lines and
- * the button's accessible name (the first two lines joined by a full stop). A plate for one stop reads
- * its place in the path, its record (the manifest's label for its kind, then its headline) and its time;
- * a plate that stands for several stops at one place reads the stops it stands for, then one numbered
- * line each (eight at most, then how many more).
+ * The words of a stop, for its circle on the globe and in the bar and for its block in the list: the tooltip's lines
+ * and the accessible name. For one stop: its place in the path, its record (the manifest's label for its kind, then
+ * its headline), its time, his decision, how long and how far from the stop before, his notes, the pin. For a plate
+ * that stands for several: which ones, then one numbered line each (eight at most, then how many more). The last line
+ * says what a press does.
  *
- * What this file does not do: it reads no store (the clock's form comes in as `h24`), draws nothing and
- * words no conclusion; every word is built in `lib/tooltip-words/paths`, the record's own, or a time.
+ * What this file does not do: it reads no store (the printer of a moment and the facts come in), draws nothing and
+ * words no conclusion; every word is built in `lib/tooltip-words/paths` or `lib/trail`, or is the record's or his own.
  */
 import type { PathStopView } from "../../lib/marks/select";
+import type { RecordRef } from "../../lib/marks/types";
+import { noteLabel } from "../../lib/notes/body";
 import type { ScenarioNode } from "../../lib/scenarios";
-import { moreStops, stopLine, stopTitle, timeLine } from "../../lib/tooltip-words/paths";
-import { when, when24 } from "../../lib/time-words";
+import { PATH_WORDS, fromStop, markedLine, moreStops, stopLine, stopTitle, timeLine } from "../../lib/tooltip-words/paths";
+import { PINNED, noteCount } from "../../lib/tooltip-words/your-marks";
+import { decisionWord, legOf, legWords, type StopFacts } from "../../lib/trail";
 import { stopWords } from "./path-lookup";
 
 export interface PlateWords {
@@ -21,26 +24,44 @@ export interface PlateWords {
   name: string;
 }
 
+/** How the page speaks: the manifest's kinds, the clock's form, what he put on a record. */
+export interface PlateSay {
+  nodes: readonly ScenarioNode[];
+  clock: (ms: number) => string;
+  facts: (r: RecordRef) => StopFacts;
+  /** What a press does, when it does not go to the stop. */
+  press?: string;
+}
+
 /** How many stops of a merged plate its tooltip lists. */
 const LISTED = 8;
 
-export function plateWords(
-  nums: readonly number[],
-  total: number,
-  pathName: string,
-  stops: readonly PathStopView[],
-  nodes: readonly ScenarioNode[],
-  h24: boolean,
-): PlateWords {
-  const title = stopTitle(nums, total, pathName);
-  const lines = [title];
-  if (stops.length === 1) {
-    lines.push(stopWords(stops[0], nodes));
-    const time = stops[0].info === null ? null : stops[0].info.time;
-    if (time !== null) lines.push(timeLine((h24 ? when24 : when)(time)));
-  } else {
-    for (const s of stops.slice(0, LISTED)) lines.push(stopLine(s.n, stopWords(s, nodes)));
-    if (stops.length > LISTED) lines.push(moreStops(stops.length - LISTED));
+/** `at` are the stops the plate stands for, the lowest number first; `path` holds every stop of the path in its order. */
+export function plateWords(at: readonly PathStopView[], path: { name: string; stops: readonly PathStopView[] }, say: PlateSay): PlateWords {
+  const { nodes, clock, facts } = say;
+  const title = stopTitle(at.map((s) => s.n), path.stops.length, path.name);
+  if (at.length > 1) {
+    const lines = [title, ...at.slice(0, LISTED).map((s) => stopLine(s.n, [stopWords(s, nodes), decisionWord(facts(s.record))].filter(Boolean).join(", ")))];
+    const name = lines.slice(0, 2).join(". ");
+    if (at.length > LISTED) lines.push(moreStops(at.length - LISTED));
+    return { lines: [...lines, say.press ?? PATH_WORDS.tips.goToFirst], name };
   }
-  return { lines, name: lines.slice(0, 2).join(". ") };
+  const [stop] = at;
+  const { info, n } = stop;
+  const held = facts(stop.record);
+  const record = stopWords(stop, nodes);
+  const word = decisionWord(held);
+  const before = n > 1 ? path.stops[n - 2].info : null;
+  const way = legWords(legOf(before, info));
+  const lines = [
+    title,
+    record,
+    info === null || info.time === null ? "" : timeLine(clock(info.time)),
+    word && markedLine(word),
+    way && fromStop(n - 1, way),
+    held.notes.length === 0 ? "" : `${noteCount(held.notes.length)}: ${noteLabel(held.notes[0])}`,
+    held.pinned ? `${PINNED}.` : "",
+    info === null ? "" : (say.press ?? PATH_WORDS.tips.goTo),
+  ];
+  return { lines: lines.filter(Boolean), name: [title, record, word].filter(Boolean).join(". ") };
 }

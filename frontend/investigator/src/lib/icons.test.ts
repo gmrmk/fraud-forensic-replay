@@ -21,12 +21,12 @@ const iconOf = (id: string, kind: boolean): string | undefined =>
   VOCABULARY.find((e) => e.id === id && e.kind === kind)?.icon;
 
 describe("the vocabulary", () => {
-  it("holds 220 entries, 35 kinds and 185 attributes, each id once for its flag", () => {
-    expect(VOCABULARY).toHaveLength(220);
+  it("holds 221 entries, 35 kinds and 186 attributes, each id once for its flag", () => {
+    expect(VOCABULARY).toHaveLength(221);
     expect(VOCABULARY.filter((e) => e.kind)).toHaveLength(35);
-    expect(VOCABULARY.filter((e) => !e.kind)).toHaveLength(185);
+    expect(VOCABULARY.filter((e) => !e.kind)).toHaveLength(186);
     const pairs = VOCABULARY.map((e) => `${e.kind ? "kind" : "field"}:${e.id}`);
-    expect(new Set(pairs).size).toBe(220);
+    expect(new Set(pairs).size).toBe(221);
     const kindIds = new Set(VOCABULARY.filter((e) => e.kind).map((e) => e.id));
     const both = VOCABULARY.filter((e) => !e.kind && kindIds.has(e.id)).map((e) => e.id);
     expect(both.sort()).toEqual(["decision", "note"]);
@@ -44,7 +44,7 @@ describe("the vocabulary", () => {
   });
 
   it("no two entries share an icon, and none is the fallback", () => {
-    expect(new Set(VOCABULARY.map((e) => e.icon)).size).toBe(220);
+    expect(new Set(VOCABULARY.map((e) => e.icon)).size).toBe(221);
     for (const e of VOCABULARY) expect(e.icon).not.toBe(FALLBACK_ICON);
   });
 });
@@ -60,7 +60,7 @@ describe("the icon set", () => {
   it("holds the vocabulary's icons and the fallback, and nothing else", () => {
     const want = [...VOCABULARY.map((e) => e.icon), "square-dashed"].sort();
     expect(Object.keys(ICONS).sort()).toEqual(want);
-    expect(Object.keys(ICONS)).toHaveLength(221);
+    expect(Object.keys(ICONS)).toHaveLength(222);
     expect(FALLBACK_ICON).toBe("square-dashed");
     expect(ICONS["square-dashed"].displayName).toBe("SquareDashed");
   });

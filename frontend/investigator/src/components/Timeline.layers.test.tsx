@@ -2,7 +2,7 @@
  * The Layers switches on the Timeline (C3 c, C5 b): the kinds control reads `Total Events: shown / all`
  * while a switched-off kind or value hides events of the track, stays offered when everything is hidden,
  * and the card case's today bucket counts only the transactions the switches show. The fixture pack is
- * written here, with words no pack uses; nothing here asserts a pin's win (PIN_WINS is false before item 1).
+ * written here, with words no pack uses.
  */
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +11,8 @@ import type { Entity } from "../lib/entity";
 import type { ScenarioLane, ScenarioNode } from "../lib/scenarios";
 import { useClockForm } from "../store/clock-form";
 import { useLayers } from "../store/layers";
+import { makeNode } from "../lib/notes/test-fixtures";
+import { useMarksStore } from "../store/marks";
 import { usePlayhead } from "../store/playhead";
 import { useSchema } from "../store/schema";
 import { useSelection } from "../store/selection";
@@ -46,6 +48,9 @@ const NO_TRANSACTIONS: never[] = [];
 const q = <T extends Element = HTMLElement>(c: ParentNode, sel: string): T => c.querySelector(sel) as T;
 const qa = (c: ParentNode, sel: string): HTMLElement[] => [...c.querySelectorAll<HTMLElement>(sel)];
 const draw = (list: Entity[] = ENTITIES) => render(<Timeline transactions={NO_TRANSACTIONS} genericEntities={list} />);
+/** The day's figures as the head prints them: each name with its number. */
+const day = (c: ParentNode) => qa(c, "[data-day-totals] > div").map((f) => [...f.children].map((x) => x.textContent).join(" "));
+const NONE = ["Approved today $0.00", "Authorizations 0", "Declined 0"];
 
 const reset = () => useLayers.setState({ showAuths: true, showLogins: true, hiddenKinds: [], hiddenValues: {}, collapsedLanes: [], barSize: "middle" });
 
@@ -68,18 +73,13 @@ describe("the kinds control under the Layers switches", () => {
     useLayers.setState({ hiddenKinds: ["scan"] });
     const { container } = draw();
     const control = q(container, "[data-kinds-fold]");
-    expect(control.textContent).toContain("Events: 12 / 24");
-    expect(control.textContent).not.toContain("Total");
-    // The control's name and its tooltip keep the full words.
     expect(control.getAttribute("aria-label")).toMatch(/^Total Events: 12 \/ 24\. /);
     expect(control.getAttribute("data-tip")?.split("\n")[0]).toBe("Total Events: 12 / 24");
   });
 
   it("reads today's text, with no slash, while nothing is switched off", () => {
     const { container } = draw();
-    const text = q(container, "[data-kinds-fold]").textContent ?? "";
-    expect(text).toContain("Total Events: 24");
-    expect(text).not.toContain("/");
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toMatch(/^Total Events: 24\. /);
   });
 
   it("stays on the rail with every kind switched off, and reads nothing shown out of all", () => {
@@ -87,7 +87,6 @@ describe("the kinds control under the Layers switches", () => {
     const { container } = draw();
     const control = q(container, "[data-kinds-fold]");
     expect(control).not.toBeNull();
-    expect(control.textContent).toContain("Events: 0 / 24");
     expect(control.getAttribute("aria-label")).toMatch(/^Total Events: 0 \/ 24\. /);
     // The track keeps its frame: no event dot, and the name column is still drawn.
     expect(qa(container, 'button[aria-label^="Jump to"]')).toHaveLength(0);
@@ -98,7 +97,6 @@ describe("the kinds control under the Layers switches", () => {
     useLayers.setState({ hiddenValues: { stop: ["t0"] } });
     const { container } = draw();
     const control = q(container, "[data-kinds-fold]");
-    expect(control.textContent).toContain("Events: 23 / 24");
     expect(control.getAttribute("aria-label")).toMatch(/^Total Events: 23 \/ 24\. /);
     fireEvent.click(control);
     const names = qa(container, "[data-kind-name]");
@@ -120,26 +118,43 @@ describe("the today bucket under the Layers switches", () => {
   const tx = (id: string, h: number): Transaction =>
     ({ id, timestamp: at(h), is_fraud: 0, amount: 10, merchant_name: "M", mcc: "5999", merchant_country: "US", merchant_lat: 29.7, merchant_lng: -95.3 }) as unknown as Transaction;
   const TXNS = [tx("a1", 24), tx("a2", 25), tx("a3", 26)];
-  const card = () => render(<Timeline transactions={TXNS} />);
+  const card = () => day(render(<Timeline transactions={TXNS} />).container);
 
   it("counts the transactions of the day while Authorizations is on", () => {
     useSchema.setState({ nodes: [], rows: undefined, fields: undefined, lanes: [] });
     usePlayhead.setState({ playhead: MS0 + 27 * HOUR });
-    expect(card().container.textContent).toMatch(/3 auths today/);
+    expect(card()).toEqual(["Approved today $30.00", "Authorizations 3", "Declined 0"]);
   });
 
-  it("reads 0 auths today, and keeps the readout, while Authorizations is off", () => {
+  it("leaves a declined swipe out of the sum and counts it beside the authorizations", () => {
+    useSchema.setState({ nodes: [], rows: undefined, fields: undefined, lanes: [] });
+    usePlayhead.setState({ playhead: MS0 + 27 * HOUR });
+    const declined = { ...tx("d1", 26.5), auth_response_code: "05" } as Transaction;
+    const { container } = render(<Timeline transactions={[...TXNS, declined]} />);
+    expect(day(container)).toEqual(["Approved today $30.00", "Authorizations 4", "Declined 1"]);
+  });
+
+  it("reads 0 for the day, and keeps the figures, while Authorizations is off", () => {
     useSchema.setState({ nodes: [], rows: undefined, fields: undefined, lanes: [] });
     usePlayhead.setState({ playhead: MS0 + 27 * HOUR });
     useLayers.setState({ showAuths: false });
-    const text = card().container.textContent ?? "";
-    expect(text).toMatch(/0 auths today/);
-    expect(text).toContain("$0.00");
+    expect(card()).toEqual(NONE);
+  });
+
+  it("leaves an open or a pinned swipe out of the day while Authorizations is off, as the rows and the lanes do", () => {
+    useSchema.setState({ nodes: [], rows: undefined, fields: undefined, lanes: [] });
+    usePlayhead.setState({ playhead: MS0 + 27 * HOUR });
+    useLayers.setState({ showAuths: false });
+    useSelection.setState({ selected: { kind: "auth", tx: TXNS[0] } });
+    useMarksStore.setState({ nodes: [makeNode({ record: { kind: "auth", id: "a2" }, pinned: true })] });
+    const figures = card();
+    useMarksStore.setState({ nodes: [] });
+    expect(figures).toEqual(NONE);
   });
 });
 
-// The rows' header (the fold button with the grouping's heading and the count of named rows, and the
-// Group by control) is drawn only while the rows have something to head. The card case grouped by
+// The rows' header (the fold button with the grouping's heading and the count of named rows) is
+// drawn only while the rows have something to head. The card case grouped by
 // merchant: the sign-ins carry no merchant, so they sit in an unnamed row and never in a named one.
 // With Authorizations off and nothing selected no named row is left, and the section is not drawn,
 // as the folded rows' small version is not drawn for a case with no named row (RowsSmall). The rows are
@@ -175,9 +190,9 @@ describe("the rows' header under the Layers switches", () => {
     expect(q(container, "[data-track-rows]")).toBeNull();
     expect(container.querySelectorAll('[aria-label="Merchant: 0 rows"]')).toHaveLength(0);
     expect(container.textContent).not.toMatch(/Merchant\W+0\b/);
-    // The rest of the bar stays: the kinds control reads the sign-ins over the case, and the readout stays.
-    expect(q(container, "[data-kinds-fold]").textContent).toContain("Events: 2 / 5");
-    expect(container.textContent).toMatch(/0 auths today/);
+    // The rest of the bar stays: the kinds control reads the sign-ins over the case, and the figures stay.
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toContain("Total Events: 2 / 5.");
+    expect(day(container)).toEqual(NONE);
     // The track keeps the two sign-ins as dots; with no rows section there are no copies of them.
     expect(qa(container, 'button[aria-label^="Jump to"]')).toHaveLength(2);
   });
@@ -188,7 +203,8 @@ describe("the rows' header under the Layers switches", () => {
     expect(header(container)).toBeNull();
     act(() => useLayers.setState({ showAuths: true }));
     expect(rowsButton(container).getAttribute("aria-label")).toBe(rowsCountName("Merchant", 2));
-    expect(header(container).textContent).toContain("2");
+    // Folded, the small version under the header holds the count.
+    expect(container.querySelector("[data-small-count-figure]")?.textContent).toContain("of 2");
   });
 
   it("a selected transaction of the switched-off kind holds no row: no header, no rows, and its dot stays on the track", () => {
@@ -200,7 +216,7 @@ describe("the rows' header under the Layers switches", () => {
     expect(container.querySelectorAll('[aria-label="Merchant: 1 row"]')).toHaveLength(0);
     // The selected record keeps its dot (with the two sign-ins) and its place in the control's count.
     expect(qa(container, 'button[aria-label^="Jump to"]')).toHaveLength(3);
-    expect(q(container, "[data-kinds-fold]").textContent).toContain("Events: 3 / 5");
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toContain("Total Events: 3 / 5.");
   });
 
   it("the only transaction of the case, selected, with Authorizations off: no header, no rows, and no count of 0", () => {
@@ -215,7 +231,7 @@ describe("the rows' header under the Layers switches", () => {
     // The selected record keeps its dot with the two sign-ins, and its place in the control's count: the
     // track hides nothing, so the control reads today's text with no slash.
     expect(qa(container, 'button[aria-label^="Jump to"]')).toHaveLength(3);
-    expect(q(container, "[data-kinds-fold]").textContent).toContain("Total Events: 3");
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toContain("Total Events: 3.");
   });
 
   it("a case whose events all sit in unnamed rows keeps its header while every switch is on", () => {
@@ -275,7 +291,7 @@ describe("the rows and the lanes under the track while the selected record's kin
     // The selected transaction's dot and the two sign-ins are on the track; the count reads 3 of 5.
     const track = q(container, '[role="slider"]');
     expect(qa(track, 'button[aria-label^="Jump to"]')).toHaveLength(3);
-    expect(q(container, "[data-kinds-fold]").textContent).toContain("Events: 3 / 5");
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toContain("Total Events: 3 / 5.");
   });
 
   it("Authorizations off with nothing selected leaves the same: no rows section, no lane", () => {
@@ -294,6 +310,6 @@ describe("the rows and the lanes under the track while the selected record's kin
     expect(q(container, "[data-track-header] button").getAttribute("aria-label")).toBe(rowsCountName("Merchant", 2));
     expect(lanes(container)).toHaveLength(1);
     // The selected sign-in keeps its dot: three transactions and one sign-in.
-    expect(q(container, "[data-kinds-fold]").textContent).toContain("Events: 4 / 5");
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toContain("Total Events: 4 / 5.");
   });
 });

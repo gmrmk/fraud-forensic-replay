@@ -16,17 +16,22 @@
  *
  *   node frontend/investigator/scripts/static-crawl.mjs "http://[::1]:4173/site/"
  *
- * The base URL must end with a slash (a relative-base site resolves against it).
+ * The base URL must end with a slash (a relative-base site resolves against it). The site opens as a first
+ * visitor sees it; a colour scheme after the URL (`neon`) opens it in that one instead.
+ * CRAWL_ARGS hands flags to the browser (the ones that turn the graphics card on). CRAWL_PART=2/4 crawls every fourth
+ * story from the second, so that four runs share the work; part 1 also has the legs that belong to no one story.
  * Exit 0 when every check passes, 1 otherwise.
  */
 import { chromium } from 'playwright';
 import { BAR_SIZES, MARK_RULES, expectedBar, barHeights, expectedLanes, expectedPlace, findPlace, inapplicableLegs, kindsToFetch, laneProblems, laneVerdict, markDue, markNote, passNote, placeNote, placeProblems, readDecided, stepKey, summaryLine, waitLine } from './lane-check.mjs';
-import { BAR, FOLD_BUTTON, ROW_SELECTOR, SLIDER, readBar, readControls, readDepth, readFold, readHeights, readLane, readPlace, readSmalls, stackFact, trackNodeSelector } from './bar-read.mjs';
+import { BAR, FOLD_BUTTON, ROW_SELECTOR, SLIDER, readBar, readControls, readDepth, readFold, readHeights, readLane, readPlace, readSmalls, readUnderCredit, stackFact, trackNodeSelector } from './bar-read.mjs';
 import { crawlShapes } from './shape-check.mjs';
+import { openIn } from './crawl-scheme.mjs';
 
-const BASE = process.argv[2];
-if (!BASE || !BASE.endsWith('/')) {
-  console.error('usage: static-crawl.mjs <base url ending in />');
+const [BASE, SCHEME] = process.argv.slice(2);
+const [PART, PARTS] = (process.env.CRAWL_PART ?? '1/1').split('/').map(Number);
+if (!BASE || !BASE.endsWith('/') || !(PART >= 1 && PART <= PARTS)) {
+  console.error('usage: [CRAWL_PART=1/4] static-crawl.mjs <base url ending in /> [colour scheme]');
   process.exit(1);
 }
 const ORIGIN = new URL(BASE).origin;
@@ -61,7 +66,7 @@ function watch(page, where, { tilesBlocked = false } = {}) {
   const problems = [];
   const echoes = [];
   let externalAborts = 0;
-  let ownAborts = 0;
+  const ownAborts = [];
   const external = (url) => !url.startsWith(ORIGIN);
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   page.on('console', (m) => {
@@ -86,7 +91,7 @@ function watch(page, where, { tilesBlocked = false } = {}) {
     // file of the map). That is the crawl's own move, not a failure of the site: it is counted and
     // printed. Every other failure stays a problem, and a missing file stays one through the status.
     if (errorText.includes('ERR_ABORTED')) {
-      ownAborts += 1;
+      ownAborts.push(r.url());
       return;
     }
     problems.push(`request failed: ${r.url()} (${errorText || 'no reason given'})`);
@@ -95,22 +100,28 @@ function watch(page, where, { tilesBlocked = false } = {}) {
     if (!external(r.url()) && r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
   });
   return () => {
-    // Each aborted third-party request explains one echo. Any echo beyond that is a fetch that
-    // failed for another reason (a host that is down, a refused connection) and is a failure.
-    for (const text of echoes.slice(externalAborts)) problems.push(`console error: ${text.slice(0, 200)}`);
+    // Each aborted request explains one echo: this site's by its address, a third party's by the count.
+    // Any echo beyond that is a fetch that failed for another reason (a host that is down): a failure.
+    const unmatched = [...ownAborts];
+    const unexplained = echoes.filter((text) => {
+      const i = unmatched.findIndex((url) => text.includes(url));
+      if (i >= 0) unmatched.splice(i, 1);
+      return i < 0;
+    });
+    for (const text of unexplained.slice(externalAborts)) problems.push(`console error: ${text.slice(0, 200)}`);
     for (const p of problems) fail(where, p);
-    if (ownAborts > 0) console.log(`  note  ${where}: ${ownAborts} request(s) to this site aborted by the browser, not counted as failures`);
+    if (ownAborts.length > 0) console.log(`  note  ${where}: ${ownAborts.length} request(s) to this site aborted by the browser, not counted as failures`);
   };
 }
 
 async function ready(page) {
   await page.waitForSelector('canvas.maplibregl-canvas', { timeout: READY_MS });
-  await page.waitForSelector(SLIDER, { timeout: READY_MS });
+  await page.waitForSelector(`${SLIDER}:not([aria-valuemax="0"])`, { timeout: READY_MS }); // a bar with no records yet ignores the End key, and a busy machine can fall quiet before it asks for them
   await page.waitForLoadState('networkidle', { timeout: READY_MS }).catch(() => {});
 }
 
 async function noLoadError(page, where) {
-  const banner = await page.locator('[role="alert"]', { hasText: 'load error' }).count();
+  const banner = await page.locator('[role="alert"]', { hasText: 'did not load' }).count();
   if (banner > 0) fail(where, 'a load-error banner is on screen');
 }
 
@@ -126,19 +137,7 @@ async function hasMapCredit(page, where) {
     return parts.length === 4 ? Number(parts[3]) : parts.length === 3 ? 1 : 0; // alpha
   });
   if (backing < 0.8) fail(where, `the map credit has no backing (background alpha ${backing})`);
-  const under = await credit.first().evaluate((el) => {
-    const ownText = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim() !== '');
-    const parts = [...el.children].map((c) => c.getBoundingClientRect());
-    for (const node of document.querySelectorAll('body *')) {
-      if (el.contains(node) || !ownText(node) || getComputedStyle(node).visibility === 'hidden') continue;
-      const b = node.getBoundingClientRect();
-      if (b.width === 0 || b.height === 0) continue;
-      if (parts.some((r) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top)) {
-        return node.textContent.trim().slice(0, 40);
-      }
-    }
-    return null;
-  });
+  const under = await credit.first().evaluate(readUnderCredit);
   if (under !== null) fail(where, `the map credit sits on other text ("${under}")`);
 }
 
@@ -213,7 +212,7 @@ async function crawlSwitch(browser, scenarios) {
     // The pick reloads the page, often while the map is still asking for tiles. The browser
     // aborts those requests and the map logs each one: watch() counts them as explained.
     await page.locator('button[aria-haspopup="listbox"]').click();
-    await page.locator('[role="option"]', { hasText: second.id }).click();
+    await page.locator('[role="option"]', { hasText: second.label }).click();
     await page.waitForFunction((id) => localStorage.getItem('ffr.scenario') === id, second.id, { timeout: READY_MS });
     await page.waitForFunction(
       (label) => document.body.innerText.toUpperCase().includes(label),
@@ -310,7 +309,7 @@ async function crawlShareLink(browser, scenarios, defaultId) {
       .catch(() => fail(where, `the Inspector does not show the linked record ${want.sel} (${ownValue(record)})`));
     if ((await sliderAt(page)) !== want.t) fail(where, `the playhead is at ${await sliderAt(page)}, not the linked ${want.t}`);
     if ((await page.locator('[data-mark]').count()) !== 2) fail(where, 'the two linked marks are not on the track');
-    if (!/^A to B · \S/.test((await page.locator('[data-marks-readout]').textContent().catch(() => '')) ?? '')) fail(where, 'the gap between the marks is not read out');
+    if (!/^A to B, \S/.test((await page.locator('[data-marks-readout]').textContent().catch(() => '')) ?? '')) fail(where, 'the gap between the marks is not read out');
 
     // Lift the mark under the playhead and drop it again: nothing on screen has changed, and the
     // address bar the app then writes must say what the link said, camera included.
@@ -422,12 +421,15 @@ async function laneFacts(page, expected, atPeak, atEnd, controls) {
     addControls(controls, await gatherIn(page, readControls, {}));
     await pressOnButton(page, e.id);
     await page
-      .waitForFunction(({ id, was }) => {
+      .waitForFunction(({ id, was, list }) => {
         const v = parseFloat(document.documentElement.style.getPropertyValue('--bottom-stack-h'));
+        const rows = document.querySelector('[data-track-scroller]')?.getBoundingClientRect().height ?? 0;
         const b = [...document.querySelectorAll('[data-magnitude-lane]')].find((el) => el.getAttribute('data-magnitude-lane') === id)?.querySelector('button');
-        return b?.getAttribute('aria-expanded') === 'false' && v !== was;
-      }, { id: e.id, was: before.stack }, { timeout: 5000 })
+        return b?.getAttribute('aria-expanded') === 'false' && (v !== was || rows !== list);
+      }, { id: e.id, was: before.stack, list: before.list }, { timeout: 5000 })
       .catch(() => {});
+    // The stack's height is published a frame after the rows' list has its new one.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const folded = await gatherIn(page, readFold, { id: e.id });
     // The folded lane's small version, as the page draws it now; a lane with none reads as not drawn.
     const small = (await gatherIn(page, readSmalls, {})).lanes.find((l) => l.id === e.id);
@@ -458,7 +460,7 @@ async function laneFacts(page, expected, atPeak, atEnd, controls) {
       order: peak.order,
       tabIndex: peak.tabIndex,
       focused: peak.focused,
-      fold: { expanded: folded.expanded, plotHidden: folded.plotHidden, small: folded.small, laneDrop: drop(before.height, folded.height), stackDrop: drop(before.stack, folded.stack) },
+      fold: { expanded: folded.expanded, plotHidden: folded.plotHidden, small: folded.small, laneDrop: drop(before.height, folded.height), stackDrop: drop(before.stack, folded.stack), listGain: folded.list - before.list },
       small: small ?? { drawn: false, plot: null, gap: null, readout: null },
       afterReload: { expanded: reloaded.expanded },
       unfold: { expanded: unfolded.expanded, plotHidden: unfolded.plotHidden },
@@ -518,7 +520,8 @@ async function gatherSections(browser, scenario, bar) {
 async function gatherBar(browser, scenario, theme, size, rows, opens = []) {
   const [width, height] = size.split('x').map(Number);
   const context = await browser.newContext({ viewport: { width, height } });
-  await context.addInitScript((id) => localStorage.setItem('ffr.scenario', id), scenario.id);
+  // As a visit with every lane opened: a first one in a low window has them folded, which covers less.
+  await context.addInitScript((id) => Object.assign(localStorage, { 'ffr.scenario': id, 'ffr.lanes.collapsed': '[]' }), scenario.id);
   const page = await context.newPage();
   try {
     await page.goto(`${BASE}?scenario=${scenario.id}&theme=${theme}`);
@@ -655,10 +658,9 @@ async function crawlLanes(browser, scenarios) {
         // Last, the check is shown to fail: remove the unit from the live page and expect its rule.
         const firstLane = lanes.find((l) => l.id === first.id);
         if (first.unit !== null && firstLane && failures.length === before) {
-          await page.waitForSelector(`${LANE}[data-magnitude-lane="${first.id}"] [data-magnitude-unit]`, { timeout: 5000 });
           await page.evaluate((id) => {
             const lane = [...document.querySelectorAll('[data-magnitude-lane]')].find((el) => el.getAttribute('data-magnitude-lane') === id);
-            lane?.querySelector('[data-magnitude-unit]')?.remove();
+            lane?.querySelector('button')?.removeAttribute('data-tip');
           }, first.id);
           const again = await gatherIn(page, readLane, { id: first.id });
           const seen = laneProblems({ ids, lanes: lanes.map((l) => (l === firstLane ? { ...l, nodeLabel: again.nodeLabel, label: again.label, unit: again.unit } : l)), bars, controls }, expected);
@@ -743,7 +745,7 @@ async function crawlMissingFile(browser) {
   await section(where, async () => {
     await page.goto(`${BASE}?theme=light`);
     await ready(page);
-    const banner = page.locator('[role="alert"]', { hasText: 'load error' });
+    const banner = page.locator('[role="alert"]', { hasText: 'did not load' });
     await banner.waitFor({ timeout: READY_MS });
     const onTop = await banner.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -766,21 +768,26 @@ for (const scenario of scenarios) {
   scenario.rows = manifest.rows; // present when the pack declares rows, which the bar must then draw
   scenario.cardKinds = manifest.nodes.some((n) => n.kind === 'auth' || n.kind === 'fraud');
 }
-console.log(`static-crawl: ${BASE} ships ${scenarios.map((s) => s.id).join(', ')}`);
+const mine = scenarios.filter((_, i) => i % PARTS === PART - 1);
+if (mine.length === 0) throw new Error(`part ${PART} of ${PARTS} has no story`); // a run that checks nothing may not pass
+console.log(`static-crawl: ${BASE} ships ${scenarios.map((s) => s.id).join(', ')}; this run crawls ${mine.map((s) => s.id).join(', ')}`);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: (process.env.CRAWL_ARGS ?? '').split(' ').filter(Boolean) });
+if (SCHEME) await openIn(browser, BASE, SCHEME, READY_MS);
 try {
-  for (const scenario of scenarios) {
+  for (const scenario of mine) {
     for (const theme of ['light', 'dark']) await crawlScenario(browser, scenario, theme);
   }
-  await crawlSwitch(browser, scenarios);
-  await crawlShareLink(browser, scenarios, index.default);
-  await crawlShapes(browser, scenarios, { BASE, READY_MS, SLIDER, fail, section, watch, ready, linkOf, waitingLegs });
-  await crawlLanes(browser, scenarios);
-  await crawlCustomerAlone(browser);
-  await crawlCustomerFollows(browser);
-  await crawlWithoutTiles(browser);
-  await crawlMissingFile(browser);
+  await crawlShapes(browser, mine, { BASE, READY_MS, SLIDER, fail, section, watch, ready, linkOf, waitingLegs, pair: PART === 1 ? scenarios : [] });
+  await crawlLanes(browser, mine);
+  if (PART === 1) {
+    await crawlSwitch(browser, scenarios);
+    await crawlShareLink(browser, scenarios, index.default);
+    await crawlCustomerAlone(browser);
+    await crawlCustomerFollows(browser);
+    await crawlWithoutTiles(browser);
+    await crawlMissingFile(browser);
+  }
 } finally {
   await browser.close();
 }

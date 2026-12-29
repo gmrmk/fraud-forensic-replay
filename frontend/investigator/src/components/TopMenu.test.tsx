@@ -14,13 +14,13 @@ function Child() {
   );
 }
 
-function renderOne(width: "wide" | "narrow" = "wide") {
+function renderOne() {
   render(
     <>
       <button type="button" data-testid="elsewhere">
         elsewhere
       </button>
-      <TopMenu label="Layers" width={width}>
+      <TopMenu label="Layers">
         <Child />
       </TopMenu>
     </>,
@@ -86,20 +86,9 @@ describe("TopMenu", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("wide gives the panel 256px", () => {
-    const wideTrigger = renderOne("wide");
-    fireEvent.click(wideTrigger);
-    const widePanel = screen.getByRole("dialog").firstElementChild as HTMLElement;
-    expect(widePanel.className).toContain("w-[256px]");
-    expect(widePanel.className).not.toContain("w-[176px]");
-  });
-
-  it("narrow gives the panel 176px", () => {
-    const trigger = renderOne("narrow");
-    fireEvent.click(trigger);
-    const panel = screen.getByRole("dialog").firstElementChild as HTMLElement;
-    expect(panel.className).toContain("w-[176px]");
-    expect(panel.className).not.toContain("w-[256px]");
+  it("gives the panel 256px", () => {
+    fireEvent.click(renderOne());
+    expect((screen.getByRole("dialog").firstElementChild as HTMLElement).className).toContain("w-[256px]");
   });
 
   it("underlines the trigger's label while the menu is open, and not when it is closed", () => {
@@ -124,7 +113,7 @@ describe("TopMenu", () => {
       fireEvent.click(renderOne());
       const dialog = screen.getByRole("dialog");
       const panel = dialog.firstElementChild as HTMLElement;
-      // The scroller is the Panel's div child (the Panel's first child is its grain span).
+      // The scroller is the Panel's div child.
       const scroller = Array.from(panel.children).find((el) => el.tagName === "DIV") as HTMLElement;
       return { dialog, panel, scroller };
     };
@@ -152,7 +141,7 @@ describe("TopMenu", () => {
     // .foot-cue rule only when the menu asks for it, and none of the other menus changes.
     it("with footCue the scroller carries foot-cue, beside the classes it already holds", () => {
       render(
-        <TopMenu label="Notes" width="wide" footCue>
+        <TopMenu label="Notes" footCue>
           <Child />
         </TopMenu>,
       );
@@ -190,7 +179,7 @@ describe("TopMenu", () => {
         <button type="button" data-testid="stopper" onPointerDown={(e) => e.stopPropagation()}>
           stopper
         </button>
-        <TopMenu label="Layers" width="wide">
+        <TopMenu label="Layers">
           <Child />
         </TopMenu>
       </>,
@@ -223,7 +212,7 @@ describe("TopMenu", () => {
           <button type="button" data-testid="elsewhere">
             elsewhere
           </button>
-          <TopMenu label="Layers" width="wide">
+          <TopMenu label="Layers">
             <button type="button" data-testid="row-a">
               a
             </button>
@@ -284,10 +273,10 @@ describe("TopMenu", () => {
   it("opening a second menu leaves only the second open", () => {
     render(
       <>
-        <TopMenu label="Layers" width="wide">
+        <TopMenu label="Layers">
           <Child />
         </TopMenu>
-        <TopMenu label="Paths" width="narrow">
+        <TopMenu label="Paths">
           <span>path row</span>
         </TopMenu>
       </>,

@@ -1,17 +1,12 @@
 # backend/generators/concordia/pack_writer.py
 """Writes a frozen scenario pack DB: fresh schema (db.init_db), the fixed identity
-parents (FK requires them first), the generated transactions + logins, and the
-impossible-travel arcs recomputed by REUSING backend/arcs.detect_arcs. The arc
-dicts carry richer fields than the arcs table, so we map points -> points_json
-and keep only the 5 table columns."""
+parents (FK requires them first), then the generated transactions + logins."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 
-import arcs as arcs_mod  # backend flat module (pyproj)
 import db  # backend flat module
 
 from . import identity, places
@@ -60,6 +55,19 @@ def write_pack(
 ) -> None:
     transfers = transfers or []
     account_events = account_events or []
+    # A checking account is drawn down by card payments and transfers alike, so its
+    # balance is known only here, over both. Other account types keep what they were given.
+    if ident.account["type"] == "checking":
+        balance = float(ident.account["opening_balance"])
+        moves = sorted(
+            [*transactions, *transfers], key=lambda r: (str(r["timestamp"]), str(r["id"]))
+        )
+        for move in moves:
+            # A declined card payment and a blocked transfer move no money.
+            if move.get("auth_response_code", "00") == "00" and move.get("status") != "blocked":
+                balance = round(balance - float(move["amount"]), 2)  # type: ignore[arg-type]
+            if "card_id" in move:
+                move["balance_after"] = balance
     # A freeze yields a fresh pack: delete any prior pack at this path so re-running
     # the generator never collides with the fixed-id identity rows (init_db is
     # schema-idempotent but not data-idempotent - it would not clear stale rows).
@@ -80,18 +88,6 @@ def write_pack(
             _insert(conn, "transfers", tr)
         for ae in account_events:
             _insert(conn, "account_events", ae)
-        for arc in arcs_mod.detect_arcs(transactions):
-            _insert(
-                conn,
-                "arcs",
-                {
-                    "id": arc["id"],
-                    "kind": arc["kind"],
-                    "severity": arc["severity"],
-                    "is_hero": 1 if arc["is_hero"] else 0,
-                    "points_json": json.dumps([[lng, lat] for lng, lat in arc["points"]]),
-                },
-            )
         conn.commit()
     finally:
         conn.close()

@@ -1,4 +1,4 @@
-// The Inspector's Shared values section (components/inspector/SharedValuesSection.tsx). The fixture is a
+// The Inspector's Shared Values section (components/inspector/SharedValuesSection.tsx). The fixture is a
 // small pack of three timed kinds and a decision kind, built by manifestRowToEntity from manifest nodes,
 // so the section reads everything it prints from the nodes and the loaded rows. It does not test which rows
 // exist for a record (lib/shared-values.test.ts) or the section's place in the body
@@ -10,7 +10,7 @@ import { manifestRowToEntity } from "../../lib/adapters/manifest-row";
 import type { Entity } from "../../lib/entity";
 import type { ScenarioNode } from "../../lib/scenarios";
 import { sectionFoldName, sharedRowName, sharedRowWords, sharedDecisionWords } from "../../lib/tooltip-words/inspector";
-import { when } from "../../lib/time-words";
+import { moment } from "../../lib/time-words";
 import { useClockForm } from "../../store/clock-form";
 import { useLayers } from "../../store/layers";
 import { useMatches } from "../../store/matches";
@@ -79,7 +79,7 @@ describe("SharedValuesSection", () => {
 
   it("titles the section and gives one button for each row", () => {
     render(<SharedValuesSection entity={N4} />);
-    expect(screen.getByText("Shared values")).toBeInTheDocument();
+    expect(screen.getByText("Shared Values")).toBeInTheDocument();
     // principal/principal_id, network_seen/principal_id, request_sample/principal_id,
     // request_sample/network_id, then the decision.
     expect(rowButtons()).toHaveLength(5);
@@ -101,13 +101,17 @@ describe("SharedValuesSection", () => {
     expect(decision.getAttribute("data-tip")).toBe(
       sharedDecisionWords("Decision", "Event Ids", "nw-0004", "dc-1", at(14)).join("\n"),
     );
-    expect(decision.getAttribute("data-tip")).toContain(`Time ${when(at(14))}`);
+    expect(decision.getAttribute("data-tip")).toContain(`Time ${moment(at(14))}`);
   });
 
   it("opens Matches for the field and the value when a pivot row is pressed", () => {
     render(<SharedValuesSection entity={N4} />);
     fireEvent.click(screen.getByRole("button", { name: sharedRowName("Request", "Network ID", 1, 2) }));
     expect(useMatches.getState().active).toMatchObject({ mode: "field", field: "network_id", value: "net-1" });
+    const row = screen.getByRole("button", { name: sharedRowName("Request", "Network ID", 1, 2) });
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(row);
+    expect(useMatches.getState().active).toBeNull();
   });
 
   it("selects the decision when a decision row is pressed", () => {
@@ -208,8 +212,7 @@ describe("SharedValuesSection", () => {
 });
 
 // The Layers switches (C3 c, C5 b): a row counts like a Layers row, by the one function, so a switched-off
-// kind reads 0 of its total and a switched-off value lowers only its own records. Nothing here asserts a
-// pin's win (PIN_WINS is false before item 1).
+// kind reads 0 of its total and a switched-off value lowers only its own records.
 describe("SharedValuesSection under the Layers switches", () => {
   beforeEach(() => {
     useLayers.setState({ hiddenKinds: [], hiddenValues: {} });
@@ -242,7 +245,7 @@ describe("SharedValuesSection under the Layers switches", () => {
   it("keeps the folded line's figure on the switches too", () => {
     useLayers.setState({ hiddenKinds: ["principal"] });
     render(<SharedValuesSection entity={N4} />);
-    fireEvent.click(screen.getByRole("button", { name: "Fold the Shared values section" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fold the Shared Values section" }));
     expect(screen.getByText("Key or seat Principal ID 0 / 1")).toBeInTheDocument();
   });
 });
@@ -254,17 +257,17 @@ describe("SharedValuesSection fold", () => {
   it("folds to its first row's text, and no row button is left", () => {
     render(<SharedValuesSection entity={N4} />);
     expect(rowButtons()).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", { name: sectionFoldName("Shared values", true) }));
+    fireEvent.click(screen.getByRole("button", { name: sectionFoldName("Shared Values", true) }));
     const line = screen.getByText(FIRST);
     expect(line.getAttribute("data-tip")).toBe(FIRST);
     expect(screen.queryByRole("button", { name: sharedRowName("Network seen", "Principal ID", 1, 2) })).toBeNull();
-    expect(screen.getByRole("button", { name: sectionFoldName("Shared values", false) })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: sectionFoldName("Shared Values", false) })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("opens again to every row", () => {
     render(<SharedValuesSection entity={N4} />);
-    fireEvent.click(screen.getByRole("button", { name: "Fold the Shared values section" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open the Shared values section" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fold the Shared Values section" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open the Shared Values section" }));
     expect(rowButtons()).toHaveLength(5);
     expect(screen.queryByText(FIRST)).toBeNull();
   });
@@ -277,7 +280,7 @@ describe("SharedValuesSection fold", () => {
     load([own, member]);
     usePlayhead.setState({ playhead: at(12), minTime: at(8), maxTime: at(20) });
     render(<SharedValuesSection entity={own} />);
-    fireEvent.click(screen.getByRole("button", { name: "Fold the Shared values section" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fold the Shared Values section" }));
     expect(screen.getByText("Network seen Principal ID 0 / 1")).toBeInTheDocument();
     act(() => usePlayhead.setState({ playhead: at(16) }));
     expect(screen.getByText("Network seen Principal ID 1 / 1")).toBeInTheDocument();

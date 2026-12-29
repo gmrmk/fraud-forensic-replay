@@ -9,15 +9,15 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEPTH_MAX_LINES } from "../bar-metrics";
-import { laneDepthBlockName, laneDepthTexts, laneDepthWords, laneLineWords } from "./lane-depth";
+import { laneDepthBlockName, laneDepthWords, laneLineWords } from "./lane-depth";
 
-/** A title line (a name) and a value line (a label, a middle dot and a value, or a label, "in all"
- *  and a value) are labels, not sentences. The rest of a tooltip is sentences, one to a line or
+/** A title line (a name) and a value line ("By", a field's label, a comma and a count, or a label,
+ *  "in all" and a value) are labels, not sentences. The rest of a tooltip is sentences, one to a line or
  *  several to a line. */
 const sentencesOf = (lines: readonly string[]): string[] =>
   lines
     .slice(1)
-    .filter((line) => !line.includes(" · ") && !line.includes(" in all: "))
+    .filter((line) => !/^By .+, \d+$/.test(line) && !line.includes(" in all: "))
     .flatMap((line) => line.split(/(?<=\.)\s+/))
     .filter((s) => s.trim() !== "");
 
@@ -39,19 +39,9 @@ function problems(sentence: string): string[] {
 const FIELD = "Carrier";
 const LANE = "Weight";
 
-describe("laneDepthTexts", () => {
-  it("prints the quantity's label, and a second line with the field's label and the count", () => {
-    expect(laneDepthTexts(LANE, FIELD, 6)).toEqual({ first: "Weight", second: "By Carrier · 6" });
-  });
-
-  it("prints the whole count, not the number of lines the block shows", () => {
-    expect(laneDepthTexts(LANE, FIELD, 8).second).toBe("By Carrier · 8");
-  });
-});
-
 describe("laneDepthWords", () => {
   it("opens with the title: the field's label and the count", () => {
-    expect(laneDepthWords(FIELD, 6, undefined, false)[0]).toBe("By Carrier · 6");
+    expect(laneDepthWords(FIELD, 6, undefined, false)[0]).toBe("By Carrier, 6");
   });
 
   it("says what a line shows, from the field's label", () => {

@@ -11,7 +11,6 @@
 import { SMALL_PLOT_PX } from "./bar-metrics-small";
 import { houstonDayKey } from "./houston-day";
 import type { RowTick } from "./row-ticks";
-import { formatStep } from "./timeline-lanes";
 import type { TrackSet } from "./tracks";
 
 const HOUR = 3_600_000;
@@ -187,11 +186,4 @@ export function barHeightPx(n: number, top: number): number {
 /** The number at the line: out of all the named rows, or the soloed row's own count alone. */
 export function countFigureText(n: number, named: number, soloed: boolean): string {
   return soloed ? String(n) : `${n} of ${named}`;
-}
-
-/** The name cell's range, "Active / 1H · 0 to 24"; the page draws it in capitals. The step is left
- *  out when it is not a whole unit. */
-export function countLabelText(step: number, top: number, soloed: boolean): string {
-  const unit = formatStep(step);
-  return `${soloed ? "Events" : "Active"}${unit ? ` / ${unit}` : ""} · 0 to ${top}`;
 }

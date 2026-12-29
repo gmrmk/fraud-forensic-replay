@@ -10,12 +10,11 @@ import { paletteForKind } from "../../lib/entity-palette";
 import type { RecordRef, SetDisposition } from "../../lib/marks/types";
 import type { NoteErrorCode } from "../../lib/notes/types";
 import type { ScenarioNode } from "../../lib/scenarios";
-import { MID, STATUS } from "../../lib/tooltip-words/record-window";
+import { STATUS } from "../../lib/tooltip-words/record-window";
 import { usePivotData } from "../../store/pivot-data";
 import type { Place, SelectedEntity } from "../../types";
 import { lookupFromContext, type RecordInfo, type RecordLookup } from "../notes/record-lookup";
 
-export { MID };
 
 /** The kind's own label from the story's manifest, or the kind itself when no node has it. */
 export function kindLabelOf(kind: string, nodes: readonly ScenarioNode[]): string {

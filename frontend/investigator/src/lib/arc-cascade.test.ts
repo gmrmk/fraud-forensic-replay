@@ -17,12 +17,26 @@ describe("cascadeDrawFrac", () => {
     expect(cascadeDrawFrac(4000, nodes)).toBe(1);
     expect(cascadeDrawFrac(9999, nodes)).toBe(1);
   });
-  it("interpolates linearly in time between nodes", () => {
-    expect(cascadeDrawFrac(1500, nodes)).toBeCloseTo(0.25, 5); // halfway 0→0.5
-    expect(cascadeDrawFrac(3000, nodes)).toBeCloseTo(0.75, 5); // halfway 0.5→1
+  it("stays at the event before until the next one happens", () => {
+    expect(cascadeDrawFrac(1500, nodes)).toBe(0);
+    expect(cascadeDrawFrac(3999, nodes)).toBe(0.5);
   });
-  it("is monotonic - rewinding lowers the fraction", () => {
-    expect(cascadeDrawFrac(3000, nodes)).toBeGreaterThan(cascadeDrawFrac(2500, nodes));
+  it("is an event's share at the moment of that event", () => {
+    expect(cascadeDrawFrac(2000, nodes)).toBe(0.5);
+  });
+  it("lowers on rewind only when an event is passed", () => {
+    expect(cascadeDrawFrac(2500, nodes)).toBe(cascadeDrawFrac(3000, nodes));
+    expect(cascadeDrawFrac(1999, nodes)).toBeLessThan(cascadeDrawFrac(2000, nodes));
+  });
+  it("counts the later of two events at one moment", () => {
+    const tied: PathNode[] = [
+      { ts: 1000, frac: 0 },
+      { ts: 2000, frac: 0.3 },
+      { ts: 2000, frac: 0.6 },
+      { ts: 4000, frac: 1 },
+    ];
+    expect(cascadeDrawFrac(2000, tied)).toBe(0.6);
+    expect(cascadeDrawFrac(2500, tied)).toBe(0.6);
   });
   it("handles empty + single-node inputs", () => {
     expect(cascadeDrawFrac(100, [])).toBe(0);

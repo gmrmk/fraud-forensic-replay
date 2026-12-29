@@ -17,21 +17,22 @@
  *   aria-valuenow                  components/timeline/TimelineShell.tsx:344
  *   data-timeline-axis             components/timeline/TimelineShell.tsx:288
  *   data-stack-lines               components/timeline/TimelineShell.tsx:360
- *   data-case-strip                components/timeline/CaseStrip.tsx:62
+ *   data-day-chart                 components/timeline/DayChart.tsx:31
  *   data-bar-fold                  components/timeline/head/BarFold.tsx:48
  *   data-magnitude-lane            components/timeline/MagnitudeLane.tsx:228
- *   data-magnitude-node / -label / -unit   components/timeline/MagnitudeLane.tsx:247 / :255 / :263
+ *   data-magnitude-node / -label   components/timeline/MagnitudeLane.tsx:247 / :255
+ *   data-tip                       components/ui/Tip.tsx:56, on the lane's button (its words name the unit)
  *   data-magnitude-plot            components/timeline/MagnitudeLane.tsx:307
  *   data-bar-piece                 components/timeline/MagnitudeLane.tsx:120
- *   data-lane-figure, -value       components/timeline/head/LaneFigure.tsx:82-83
- *   data-lane-small / -name / -words / -range / -plot   components/timeline/LaneSmall.tsx:169 / :173 / :184 / :191 / :198
- *   data-rows-small / -open / -label / -plot / data-small-count-figure   components/timeline/rows/RowsSmall.tsx:215 / :220 / :258 / :272 / :158
- *   data-track-rows, data-track-plot   components/timeline/rows/TrackRows.tsx:359 / :65
+ *   data-lane-figure, -value       components/timeline/head/LaneFigure.tsx:71
+ *   data-lane-small / -name / -words / -plot   components/timeline/LaneSmall.tsx:169 / :173 / :184 / :198
+ *   data-rows-small / -open / -plot / data-small-count-figure   components/timeline/rows/RowsSmall.tsx:185 / :190 / :225 / :144
+ *   data-track-rows, data-track-plot, data-track-scroller   components/timeline/rows/TrackRows.tsx:359 / :65 / :372
  *   data-track-header              components/timeline/rows/TrackHeader.tsx:31
  *   data-lane-lines-toggle / -line-row / -line-plot / data-line-piece   components/timeline/LaneLines.tsx:208 / :140 / :165 / :103
  *   data-kinds-fold / data-kind-line / data-kind-plot   components/timeline/KindLines.tsx:47 / :107 / :124
  *   data-testid="globe-map", data-selected-point   components/GlobeMap.tsx:791 / :424
- *   data-map-credit                components/MapCredit.tsx:17
+ *   data-map-credit                components/MapCredit.tsx:16
  *   aria-label="Inspector"         components/Inspector.tsx:36
  *   --bottom-stack-h               App.tsx:159
  *   aria-controls, aria-expanded   BarFold.tsx:50 and :49, KindLines.tsx:49 and :48, LaneLines.tsx:210 and :209
@@ -40,9 +41,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import readSource from "../../scripts/bar-read.mjs?raw";
 import crawlSource from "../../scripts/static-crawl.mjs?raw";
 import shellSource from "../components/timeline/TimelineShell.tsx?raw";
-import caseStripSource from "../components/timeline/CaseStrip.tsx?raw";
 import barFoldSource from "../components/timeline/head/BarFold.tsx?raw";
 import magnitudeSource from "../components/timeline/MagnitudeLane.tsx?raw";
+import tipSource from "../components/ui/Tip.tsx?raw";
 import laneFigureSource from "../components/timeline/head/LaneFigure.tsx?raw";
 import laneSmallSource from "../components/timeline/LaneSmall.tsx?raw";
 import rowsSmallSource from "../components/timeline/rows/RowsSmall.tsx?raw";
@@ -54,8 +55,9 @@ import globeSource from "../components/GlobeMap.tsx?raw";
 import creditSource from "../components/MapCredit.tsx?raw";
 import inspectorSource from "../components/Inspector.tsx?raw";
 import appSource from "../App.tsx?raw";
+import dayChartSource from "../components/timeline/DayChart.tsx?raw";
 import { codeOf, holdsToken } from "./code-text";
-import { BAR, FOLD_BUTTON, SLIDER, readBar, readControls, readDepth, readFold, readHeights, readLane, readSmalls, stackFact } from "../../scripts/bar-read.mjs";
+import { BAR, FOLD_BUTTON, SLIDER, readBar, readControls, readDepth, readFold, readHeights, readLane, readSmalls, readUnderCredit, stackFact } from "../../scripts/bar-read.mjs";
 
 type Box = { left?: number; top?: number; width?: number; height?: number };
 const boxes = new Map<Element, Required<Box>>();
@@ -99,12 +101,14 @@ function page(): void {
         <div role="slider" aria-label="Playhead position" aria-valuenow="1000"></div>
         <div data-track-rows>
           <div data-track-header><button type="button" aria-expanded="true" aria-controls="rows-list">Merchant</button></div>
-          <div id="rows-list" role="tree"><div data-track-row><div data-track-plot></div></div></div>
+          <div id="rows-list" role="tree"><div data-track-scroller><div data-track-row><div data-track-plot></div></div></div></div>
         </div>
         <div data-magnitude-lane="k1" role="group">
           <!-- tabindex="0": the app draws none; a button in a browser has tabIndex 0 and happy-dom's reads -1, so the fixture stands it in -->
-          <button type="button" tabindex="0" aria-expanded="true" aria-controls="plot-k1">
-            <span data-magnitude-node>Node</span><span data-magnitude-label>Qty</span><span data-magnitude-unit>U</span>
+          <button type="button" tabindex="0" aria-expanded="true" aria-controls="plot-k1" data-tip="Node, Qty
+The unit is U.
+The plot runs from 0 to 9.">
+            <span data-magnitude-node>Node</span><span data-magnitude-label>Qty</span>
           </button>
           <div id="plot-k1" data-magnitude-plot>
             <div data-lane-figure="k1" data-lane-figure-value="7"></div>
@@ -125,7 +129,6 @@ function page(): void {
               <button type="button" data-lane-small-name aria-expanded="false" aria-controls="plot-k2">
                 <span aria-hidden="true" style="padding-right:0px;border-right-width:0px">&#9656;</span><span id="k2-name" style="padding-right:0px;border-right-width:0px">Second</span><span data-lane-small-words style="padding-right:0px;border-right-width:0px">It is folded.</span>
               </button>
-              <div data-lane-small-range style="padding-right:0px;border-right-width:0px">U / 1H</div>
             </div>
             <div id="plot-k2" data-lane-small-plot><div data-lane-figure="k2" data-lane-figure-value="5"></div></div>
           </div>
@@ -142,7 +145,6 @@ function page(): void {
             <button type="button" data-small-open aria-expanded="false">
               <span aria-hidden="true">&#9656;</span><span id="rows-name">Merchant</span><span id="rows-count" aria-hidden="true" style="padding-right:0px;border-right-width:0px"> 3</span>
             </button>
-            <div data-small-label style="padding-right:12px;border-right-width:0px">0 to 5</div>
           </div>
           <div data-small-plot><div data-small-count-figure></div></div>
         </div>
@@ -150,12 +152,11 @@ function page(): void {
           <div data-lane-small="k3">
             <div>
               <button type="button" data-lane-small-name aria-expanded="false"><span aria-hidden="true" style="padding-right:0px;border-right-width:0px">&#9656;</span><span id="k3-words" data-lane-small-words style="padding-right:0px;border-right-width:0px">It is folded.</span><span id="k3-name" style="padding-right:0px;border-right-width:0px">Third</span></button>
-              <div data-lane-small-range style="padding-right:0px;border-right-width:0px">U</div>
             </div>
             <div data-lane-small-plot></div>
           </div>
         </div>
-        <div data-case-strip></div>
+        <div data-day-chart></div>
         <div data-timeline-axis></div>
       </div>
     </div>`;
@@ -164,6 +165,7 @@ function page(): void {
   put(SLIDER_AS_DRAWN, { left: 100, width: 400, height: 32 });
   put("[data-eyes]", { left: 0, top: 500, width: 1440, height: 380 });
   put("[data-track-plot]", { left: 100, width: 400 });
+  put("[data-track-scroller]", { height: 156 });
   put("[data-magnitude-lane=k1]", { height: 120 });
   put("[data-magnitude-lane=k2]", { height: 49 });
   put("[data-magnitude-plot]", { left: 100, top: 100, width: 400, height: 24 });
@@ -178,8 +180,6 @@ function page(): void {
   put("[data-lane-small=k2] [data-lane-small-plot]", { left: 100, width: 400 });
   put("#k2-name", { left: 0, width: 90 });
   textEnd("#k2-name", 80);
-  put("[data-lane-small=k2] [data-lane-small-range]", { left: 0, width: 95 });
-  textEnd("[data-lane-small=k2] [data-lane-small-range]", 70);
   put("[data-lane-small=k3] [data-lane-small-plot]", { left: 100, width: 400 });
   // The name's text runs to 84 in a box that ends at 82: the box is the nearer end.
   put("#k3-name", { left: 0, width: 82 });
@@ -187,18 +187,14 @@ function page(): void {
   // The screen-reader words come before the name here and end nearer the plot: a name taken from them would read a gap of 5.
   put("#k3-words", { left: 0, width: 99 });
   textEnd("#k3-words", 95);
-  put("[data-lane-small=k3] [data-lane-small-range]", { left: 0, width: 95 });
-  textEnd("[data-lane-small=k3] [data-lane-small-range]", 90);
   put("[data-small-plot]", { left: 100, width: 400 });
-  put("[data-small-label]", { left: 0, width: 100 });
-  textEnd("[data-small-label]", 60);
   put("#rows-count", { left: 0, width: 95 });
   textEnd("#rows-count", 70);
   // happy-dom does not match `:scope > ...`: the one selector the rows' reader asks it for is answered here.
   const open = document.querySelector("[data-small-open]") as HTMLElement;
   const ask = open.querySelector.bind(open);
   open.querySelector = ((selector: string) => (selector === ":scope > span:last-child" ? open.lastElementChild : ask(selector))) as typeof open.querySelector;
-  put("[data-case-strip]", { left: 100, width: 400 });
+  put("[data-day-chart]", { left: 100, width: 400 });
   put("[data-testid=globe-map]", { width: 1440, height: 900 });
   put("aside[aria-label=Inspector]", { left: 1100, top: 80, width: 330, height: 400 });
   put("#log", { left: 10, top: 80, width: 300, height: 200 });
@@ -314,20 +310,25 @@ describe("readLane", () => {
 
 describe("readFold", () => {
   it("gives the open lane's state, its height and the stack's height", () => {
-    expect(readFold({ id: "k1" })).toEqual({ expanded: true, plotHidden: false, small: false, height: 120, stack: 320 });
+    expect(readFold({ id: "k1" })).toEqual({ expanded: true, plotHidden: false, small: false, height: 120, stack: 320, list: 156 });
   });
 
   it("says the plot is not drawn when it is hidden, and when the small version's plot stands in its place", () => {
     (document.querySelector("[data-magnitude-plot]") as HTMLElement).hidden = true;
     expect(readFold({ id: "k1" }).plotHidden).toBe(true);
     // The folded lane's one button is its small version's name, and reads as folded.
-    expect(readFold({ id: "k2" })).toEqual({ expanded: false, plotHidden: true, small: true, height: 49, stack: 320 });
+    expect(readFold({ id: "k2" })).toEqual({ expanded: false, plotHidden: true, small: true, height: 49, stack: 320, list: 156 });
   });
 
   it("reads null for a lane that is not there, and for a stack that is not a number", () => {
     noStack();
-    expect(readFold({ id: "nobody" })).toEqual({ expanded: null, plotHidden: null, small: null, height: null, stack: null });
+    expect(readFold({ id: "nobody" })).toEqual({ expanded: null, plotHidden: null, small: null, height: null, stack: null, list: 156 });
     expect(readFold({ id: "k1" }).stack).toBeNull();
+  });
+
+  it("gives 0 for the rows' list on a page that draws none", () => {
+    document.querySelector("[data-track-scroller]")?.remove();
+    expect(readFold({ id: "k1" }).list).toBe(0);
   });
 
   it("reads an open lane that holds a plot and no small version as shown, and a lane with neither as unknown", () => {
@@ -342,15 +343,15 @@ describe("readSmalls", () => {
   it("gives each lane's small version in document order, with its plot, its gap and the number at the line", () => {
     const got = read();
     expect(got.lanes.map((l: { id: string }) => l.id)).toEqual(["k2", "k3"]);
-    // k2: the name ends at 80 and the range at 70; the plot starts at 100, so the nearer end gives 20.
+    // k2: the name ends at 80 and the plot starts at 100.
     expect(got.lanes[0]).toEqual({ id: "k2", drawn: true, plot: { left: 100, width: 400 }, gap: 20, readout: { at: 1000, empty: false, value: 5 } });
-    // k3: the name ends at 84 (box 90 less 8 of padding is 82, the nearer), the range at 60.
-    expect(got.lanes[1]).toEqual({ id: "k3", drawn: true, plot: { left: 100, width: 400 }, gap: 10, readout: { at: 1000, empty: true, value: null } });
+    // k3: the name's text runs to 84 and its box ends at 82, the nearer end.
+    expect(got.lanes[1]).toEqual({ id: "k3", drawn: true, plot: { left: 100, width: 400 }, gap: 18, readout: { at: 1000, empty: true, value: null } });
   });
 
   it("gives the rows' small version: after the rows, the header's state, the plot, the gap and the count's figure", () => {
     const got = read();
-    // The label ends at 60, and its box (100 wide) less 12 of padding is 88; the count's span ends at 70 within a box of 95 less 8.
+    // The button's last span ends at 70.
     expect(got.rows).toEqual({ drawn: true, after: true, expanded: true, plot: { left: 100, width: 400 }, track: { left: 100, width: 400 }, gap: 30, figure: true });
   });
 
@@ -359,7 +360,7 @@ describe("readSmalls", () => {
     expect(got.strip).toEqual({ left: 100, width: 400 });
     expect(got.stackDrawn).toBe(true);
     document.querySelector("[data-stack-lines]")?.remove();
-    document.querySelector("[data-case-strip]")?.remove();
+    document.querySelector("[data-day-chart]")?.remove();
     expect(read()).toMatchObject({ strip: null, stackDrawn: false });
   });
 
@@ -383,8 +384,6 @@ describe("readSmalls", () => {
     // The hidden mark comes first and the words last, so a name read from either would end at 0, not at 80.
     const got = read();
     expect(got.lanes[0].gap).toBe(20);
-    document.querySelector("[data-lane-small=k2] [data-lane-small-range]")?.remove();
-    expect(read().lanes[0].gap).toBe(20);
   });
 
   it("puts the rows' small version before the rows when the page draws it so", () => {
@@ -455,11 +454,70 @@ describe("readBar", () => {
 describe("stackFact", () => {
   it("gathers the small versions into the fact of the line for each section", () => {
     const smalls = readSmalls({ slider: SLIDER_AS_DRAWN, scope: "[data-stack-lines]" });
-    const fact = stackFact(smalls, 380, { stackGone: true, smalls: 0, panel: 44 });
+    const fact = stackFact(smalls, 380, { stackGone: true, smalls: 0, panel: 60 });
     expect(fact.drawn).toBe(true);
     expect(fact.rows).toBe(0);
     expect(fact.lanes).toEqual(["k3"]);
-    expect(fact.oneLine).toEqual({ stackGone: true, smalls: 0, panel: 44, stackPanel: 380 });
+    expect(fact.oneLine).toEqual({ stackGone: true, smalls: 0, panel: 60, stackPanel: 380 });
+  });
+});
+
+describe("readUnderCredit", () => {
+  // The credit's own words lie over x 1300 to 1430, y 880 to 892. happy-dom expands no overflow shorthand,
+  // so each axis is written out.
+  const CLIPPED = "overflow-x:hidden;overflow-y:auto";
+  function draw(rowStyle = "", listStyle = CLIPPED): void {
+    document.body.innerHTML = `
+      <div data-map-credit><span>OpenStreetMap contributors</span></div>
+      <div id="list" style="${listStyle}"><div id="row" style="${rowStyle}">A row of the list, longer than forty characters</div></div>`;
+    put("[data-map-credit] span", { left: 1300, top: 880, width: 130, height: 12 });
+    put("#row", { left: 1290, top: 878, width: 200, height: 20 });
+    put("#list", { left: 1290, top: 100, width: 200, height: 700 });
+  }
+  const read = () => readUnderCredit(document.querySelector("[data-map-credit]")!);
+  const found = "A row of the list, longer than forty cha";
+
+  it("does not report a text that its scroller has cut off before the credit", () => {
+    draw();
+    expect(read()).toBeNull();
+  });
+
+  it("reports the same text inside the scroller's box, cut to 40 characters", () => {
+    draw();
+    put("#list", { left: 1290, top: 100, width: 200, height: 800 });
+    expect(read()).toBe(found);
+  });
+
+  it("cuts along either axis", () => {
+    draw("", "overflow-x:clip");
+    put("#list", { left: 0, top: 0, width: 1295, height: 900 });
+    expect(read()).toBeNull();
+    draw("", "overflow-y:scroll");
+    expect(read()).toBeNull();
+    draw("", "overflow-x:visible;overflow-y:visible");
+    expect(read()).toBe(found);
+  });
+
+  it("reports a fixed text inside an ancestor that cuts, for nothing above a fixed element cuts it", () => {
+    draw("position:fixed");
+    expect(read()).toBe(found);
+    // The same holds for a text whose parent is the fixed one.
+    draw();
+    document.getElementById("list")!.setAttribute("style", "position:fixed");
+    const outer = document.createElement("div");
+    outer.setAttribute("style", CLIPPED);
+    document.getElementById("list")!.before(outer);
+    outer.append(document.getElementById("list")!);
+    put("div[style]", { width: 10, height: 10 });
+    expect(read()).toBe(found);
+  });
+
+  it("does not report a hidden text, the credit's own words or a text beside it", () => {
+    draw("visibility:hidden", "");
+    expect(read()).toBeNull();
+    draw("", "");
+    put("#row", { left: 1000, top: 878, width: 200, height: 20 });
+    expect(read()).toBeNull();
   });
 });
 
@@ -481,15 +539,6 @@ const calls: Record<keyof typeof readers, Array<(fn: Reader) => unknown>> = {
   readSmalls: [
     (fn) => fn({ slider: SLIDER_AS_DRAWN } as never),
     (fn) => fn({ slider: SLIDER_AS_DRAWN, scope: "[data-stack-lines]" } as never),
-    // The rows' label ends nearer the plot than the count of the open button does, so the label sets the gap.
-    (fn) => {
-      textEnd("[data-small-label]", 75);
-      try {
-        return fn({ slider: SLIDER_AS_DRAWN } as never);
-      } finally {
-        textEnd("[data-small-label]", 60);
-      }
-    },
   ],
 };
 
@@ -524,12 +573,12 @@ describe("each name the readers hold, against the component that draws it", () =
     "data-timeline-axis": shellSource,
     "data-stack-lines": shellSource,
     "aria-valuenow": shellSource,
-    "data-case-strip": caseStripSource,
+    "data-day-chart": dayChartSource,
     "data-bar-fold": barFoldSource,
     "data-magnitude-lane": magnitudeSource,
     "data-magnitude-node": magnitudeSource,
     "data-magnitude-label": magnitudeSource,
-    "data-magnitude-unit": magnitudeSource,
+    "data-tip": tipSource,
     "data-magnitude-plot": magnitudeSource,
     "data-bar-piece": magnitudeSource,
     "data-lane-figure": laneFigureSource,
@@ -537,15 +586,14 @@ describe("each name the readers hold, against the component that draws it", () =
     "data-lane-small": laneSmallSource,
     "data-lane-small-name": laneSmallSource,
     "data-lane-small-words": laneSmallSource,
-    "data-lane-small-range": laneSmallSource,
     "data-lane-small-plot": laneSmallSource,
     "data-rows-small": rowsSmallSource,
     "data-small-open": rowsSmallSource,
-    "data-small-label": rowsSmallSource,
     "data-small-plot": rowsSmallSource,
     "data-small-count-figure": rowsSmallSource,
     "data-track-rows": trackRowsSource,
     "data-track-plot": trackRowsSource,
+    "data-track-scroller": trackRowsSource,
     "data-track-header": trackHeaderSource,
     "data-lane-lines-toggle": laneLinesSource,
     "data-lane-line-row": laneLinesSource,

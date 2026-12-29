@@ -39,11 +39,10 @@ TIMED = {
 }
 PLACED = ["org", "run_start", "run_end", "key_reach", "signin", "decision"]  # declare coords
 HOP_KEYS = ("seconds_since_previous", "km_from_previous")  # key_reach is the path kind
-MIDDOT = chr(0xB7)  # the one character the templates join their parts with
 SIGNIN_SECTIONS = [
     {
         "id": "sign-in",
-        "label": "Sign-in",
+        "label": "Login",
         "fields": ["workspace_id", "outcome", "method", "client", "timestamp"],
     },
     {"id": "address", "label": "Address", "fields": ["network_id", "ip", "city", "country"]},
@@ -70,7 +69,7 @@ def client():
 
 
 def test_the_manifest_declares_seven_file_backed_kinds_and_no_rule(manifest):
-    assert manifest.id == PACK_ID and manifest.label == "Platform · runs and a shared key"
+    assert manifest.id == PACK_ID and manifest.label == "Platform, runs and a shared key"
     assert manifest.kinds == list(sk.KINDS)
     assert all(n["source"] == "json" for n in manifest.nodes)
     assert manifest.db_path.exists()
@@ -179,12 +178,12 @@ def test_a_run_start_a_run_end_and_a_key_reach_show_their_place_in_an_address_se
 def test_the_signin_node_sits_before_the_decision_and_draws_two_sections(manifest):
     node = manifest._node("signin")
     assert [n["kind"] for n in manifest.nodes][-2:] == ["signin", "decision"]
-    assert node["label"] == "Sign-in" and node["palette"] == "#ff9bd2"
+    assert node["label"] == "Login" and node["palette"] == "#ff9bd2"
     assert node["file"] == "data/agent-runs-shared-key/signin.json"
     assert node["sections"] == SIGNIN_SECTIONS
     assert node["pivotable"] == ["workspace_id", "network_id"]
-    assert node["primary"] == f"${{outcome}} {MIDDOT} ${{workspace_id}}"
-    assert node["secondary"] == f"${{network_id}} {MIDDOT} ${{city}}"
+    assert node["primary"] == "${outcome}, ${workspace_id}"
+    assert node["secondary"] == "${network_id}, ${city}"
     assert "filter" not in node, "only key-many-networks declares a filter"
 
 
@@ -280,7 +279,7 @@ def test_the_endpoint_serves_the_root_keys_unchanged_and_the_rows(client):
     raw = _raw(PACK_ID)
     assert client.post("/api/scenario/select", json={"id": PACK_ID}).status_code == 200
     served = client.get("/api/scenario").json()
-    assert served["label"] == "Platform · runs and a shared key" and served["home"]["zoom"] == 2.6
+    assert served["label"] == "Platform, runs and a shared key" and served["home"]["zoom"] == 2.6
     for key in ("rows", "fields", "lanes"):
         assert served.get(key) == raw.get(key), key
     built = sk.generate()

@@ -66,7 +66,7 @@ export function buildLaneLines(
 }
 
 /** The height the open block of lines takes: one step for each line it shows, at most DEPTH_MAX_LINES,
- *  and nothing while the lines are closed. The rows' list takes this as its `depthPx`. */
+ *  and nothing while the lines are closed. The rows' list gives up this height. */
 export function laneLinesPx(count: number, open: boolean): number {
   return open ? Math.min(Math.max(0, count), DEPTH_MAX_LINES) * LANE_LINE_PX : 0;
 }

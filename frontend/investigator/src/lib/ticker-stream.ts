@@ -9,7 +9,7 @@
  *
  * Template contract: node.primary/node.secondary are ${field} TEMPLATE
  * strings, exactly as the shipped manifests declare them - e.g.
- * "$${amount} · ${merchant_name}" or "${mcc} · ${merchant_country}".
+ * "$${amount} at ${merchant_name}" or "${mcc}, ${merchant_country}".
  * Each ${field} placeholder resolves against the raw row; literal text
  * (separators, currency symbols) passes through verbatim, so the
  * template owns the "$" in "$${amount}" (the priya-ato transfer node's
@@ -21,7 +21,9 @@
  * - A kind present in byKind that no node declares is skipped.
  * - A null/missing row field resolves to "" inside its template slot.
  */
+import { saidField } from "./plain-case";
 import type { ScenarioNode } from "./scenarios";
+import { money } from "./time-words";
 
 export interface TickerItem {
   id: string;
@@ -47,21 +49,30 @@ const MONEY_FIELD_PATTERN = /amount|spend|price|value/i;
 function resolveField(field: string, raw: Record<string, unknown>): string {
   const v = raw[field];
   if (MONEY_FIELD_PATTERN.test(field) && typeof v === "number" && Number.isFinite(v)) {
-    return v.toFixed(2);
+    return money(v);
   }
   return String(v ?? "");
 }
 
 /** Resolve a manifest ${field} template against a raw row. A template
- *  with no placeholders renders verbatim; an absent template -> "". */
+ *  with no placeholders renders verbatim; an absent template -> "". A comma that an empty field
+ *  leaves at the start, at the end or beside another comma is dropped. */
 export function resolveTemplate(
   template: string | undefined,
   raw: Record<string, unknown>,
 ): string {
   if (!template) return "";
-  return template.replace(PLACEHOLDER_PATTERN, (_match, field: string) =>
-    resolveField(field, raw),
-  );
+  return template
+    .replace(PLACEHOLDER_PATTERN, (_match, field: string) => resolveField(field, raw))
+    .replace(/(?:, )+(?=,|$)/g, "")
+    .replace(/^(?:, )+/, "");
+}
+
+/** A row's two lines, by its node's templates. */
+export function linesOf(node: ScenarioNode, raw: Record<string, unknown>): { primary: string; secondary: string } {
+  const d = node.decision;
+  const row = d ? Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, saidField(key, value, d)])) : raw;
+  return { primary: resolveTemplate(node.primary, row), secondary: resolveTemplate(node.secondary, row) };
 }
 
 /**
@@ -89,8 +100,7 @@ export function buildTickerStream(
         kind: node.kind,
         node,
         ts: String(raw[node.timestamp as string]),
-        primary: resolveTemplate(node.primary, raw),
-        secondary: resolveTemplate(node.secondary, raw),
+        ...linesOf(node, raw),
         raw,
       });
     });

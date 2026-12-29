@@ -1,6 +1,7 @@
 // frontend/investigator/src/store/layers.test.ts
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { PIN_WINS, initialCollapsedLanes, useLayers } from "./layers";
+import type { ScenarioNode } from "../lib/scenarios";
+import { applyLayerTokens, initialCollapsedLanes, layerTokens, useLayers } from "./layers";
 
 describe("useLayers pathKinds", () => {
   beforeEach(() => useLayers.setState({ pathKinds: { fraud: true, auth: false, login: false } }));
@@ -39,9 +40,8 @@ describe("useLayers collapsedLanes", () => {
     vi.restoreAllMocks();
   });
 
-  it("starts empty", () => {
-    expect(useLayers.getInitialState().collapsedLanes).toEqual([]);
-    expect(useLayers.getState().collapsedLanes).toEqual([]);
+  it("starts with nothing said, so that the window's height decides", () => {
+    expect(useLayers.getInitialState().collapsedLanes).toBeNull();
   });
 
   it("toggleLane adds, then removes, and writes the storage key each time", () => {
@@ -58,7 +58,7 @@ describe("useLayers collapsedLanes", () => {
     expect(localStorage.getItem(KEY)).toBe("[]");
   });
 
-  it("initialCollapsedLanes reads a saved list, and gives [] for a throwing or malformed storage", () => {
+  it("initialCollapsedLanes reads a saved list, null when there is none or the storage throws, and [] for a malformed one", () => {
     expect(initialCollapsedLanes({ getItem: () => '["parcel"]' })).toEqual(["parcel"]);
     expect(
       initialCollapsedLanes({
@@ -66,9 +66,10 @@ describe("useLayers collapsedLanes", () => {
           throw new Error("blocked");
         },
       }),
-    ).toEqual([]);
+    ).toBeNull();
     expect(initialCollapsedLanes({ getItem: () => '{"parcel":true}' })).toEqual([]);
-    expect(initialCollapsedLanes({ getItem: () => null })).toEqual([]);
+    expect(initialCollapsedLanes({ getItem: () => null })).toBeNull();
+    expect(initialCollapsedLanes({ getItem: () => "[]" })).toEqual([]);
   });
 
   it("initialCollapsedLanes reads localStorage by default", () => {
@@ -77,7 +78,7 @@ describe("useLayers collapsedLanes", () => {
   });
 
   // Each pins a wrong version that once survived.
-  it("initialCollapsedLanes gives [] when touching localStorage itself throws", () => {
+  it("initialCollapsedLanes gives null when touching localStorage itself throws", () => {
     const own = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
@@ -86,7 +87,7 @@ describe("useLayers collapsedLanes", () => {
       },
     });
     try {
-      expect(initialCollapsedLanes()).toEqual([]);
+      expect(initialCollapsedLanes()).toBeNull();
     } finally {
       if (own) Object.defineProperty(globalThis, "localStorage", own);
       else delete (globalThis as { localStorage?: Storage }).localStorage;
@@ -283,8 +284,36 @@ describe("useLayers: the switches of the investigator's marks", () => {
     expect(removeItem).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
   });
+});
 
-  it("PIN_WINS is false until the layers piece's item 1 commit sets it", () => {
-    expect(PIN_WINS).toBe(false);
+describe("the switches of Layers as a share link names them", () => {
+  const DEFAULTS = { showAuths: true, showLogins: true, showPlaces: false, showTimezone: false, hiddenKinds: [], hiddenValues: {} };
+  const nodes = [{ kind: "signin", filter: { field: "network_type", label: "Network" } }, { kind: "key_event" }] as unknown as ScenarioNode[];
+  beforeEach(() => useLayers.setState(DEFAULTS));
+  afterEach(() => useLayers.setState(DEFAULTS));
+
+  it("names nothing at the defaults", () => {
+    expect(layerTokens(useLayers.getState())).toEqual({ off: [], on: [] });
+  });
+
+  it("names every switch that is off its default, and the names bring the same switches back", () => {
+    const s = useLayers.getState();
+    s.toggleAuths();
+    s.toggleLogins();
+    s.togglePlaces();
+    s.toggleTimezone();
+    s.toggleKind("key_event");
+    s.toggleValue("signin", "vpn");
+    const names = layerTokens(useLayers.getState());
+    expect(names).toEqual({ off: ["auths", "logins", "key_event", "signin:vpn"], on: ["places", "zones"] });
+    useLayers.setState(DEFAULTS);
+    applyLayerTokens(names, nodes);
+    expect(layerTokens(useLayers.getState())).toEqual(names);
+  });
+
+  it("ignores a kind the story does not declare, a value of a kind with no filter and an unknown word", () => {
+    const off = ["nobody", "nobody:x", "toString", "key_event:x", "key_event", "key_event", "signin:a:b", "signin:a:b"];
+    applyLayerTokens({ off, on: ["everything"] }, nodes);
+    expect(useLayers.getState()).toMatchObject({ ...DEFAULTS, hiddenKinds: ["key_event"], hiddenValues: { signin: ["a:b"] } });
   });
 });

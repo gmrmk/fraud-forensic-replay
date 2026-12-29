@@ -30,11 +30,10 @@ PACK_ID = "seats-two-networks"
 LABEL_KEY = re.compile(r"fraud|label|truth|verdict|^is_", re.IGNORECASE)
 PLACED = ["org", "switch_sample", "reset", "signin", "decision"]  # the nodes that declare coords
 HOP_KEYS = ("seconds_since_previous", "km_from_previous")  # the sign-in is the path kind
-MIDDOT = chr(0xB7)  # the one character the templates join their parts with
 SIGNIN_SECTIONS = [
     {
         "id": "sign-in",
-        "label": "Sign-in",
+        "label": "Login",
         "fields": [
             "seat_id",
             "org_id",
@@ -74,7 +73,7 @@ def _raw() -> dict:
 
 
 def test_the_manifest_declares_nine_file_backed_kinds_and_no_rule_and_no_arrow(manifest):
-    assert manifest.id == PACK_ID and manifest.label == "Platform · seats on two networks"
+    assert manifest.id == PACK_ID and manifest.label == "Platform, seats on two networks"
     assert manifest.kinds == list(sp.KINDS)
     assert all(n["source"] == "json" for n in manifest.nodes)
     assert manifest.db_path.exists() and manifest.db_path.name == "seats-two-networks.db"
@@ -108,12 +107,12 @@ def test_the_network_change_and_the_reset_show_their_place_in_an_address_section
 def test_the_signin_node_sits_before_the_decision_and_draws_two_sections(manifest):
     node = manifest._node("signin")
     assert [n["kind"] for n in manifest.nodes][-2:] == ["signin", "decision"]
-    assert node["label"] == "Sign-in" and node["palette"] == "#ffd166"
+    assert node["label"] == "Login" and node["palette"] == "#ffd166"
     assert node["file"] == "data/seats-two-networks/signin.json"
     assert node["sections"] == SIGNIN_SECTIONS
     assert node["pivotable"] == ["seat_id", "org_id", "network_id"]
-    assert node["primary"] == f"${{outcome}} {MIDDOT} ${{seat_id}}"
-    assert node["secondary"] == f"${{network_id}} {MIDDOT} ${{city}}"
+    assert node["primary"] == "${outcome}, ${seat_id}"
+    assert node["secondary"] == "${network_id}, ${city}"
     assert "filter" not in node, "only key-many-networks declares a filter"
     # One line for each seat, through its sign-ins; no other node declares a path.
     assert (node["path"], node["pathBy"], node["territory"]) == (True, "seat_id", False)
@@ -263,7 +262,7 @@ def test_the_declared_rows_and_words_hold_on_the_rows_the_endpoint_serves(client
 def test_the_pack_serves_its_rows_through_the_api(client, pack):
     assert client.post("/api/scenario/select", json={"id": PACK_ID}).status_code == 200
     served = client.get("/api/scenario").json()
-    assert served["label"] == "Platform · seats on two networks"
+    assert served["label"] == "Platform, seats on two networks"
     assert served["home"]["zoom"] == 3
     for kind in sp.KINDS:
         assert client.get("/api/entities", params={"kind": kind}).json() == pack[kind], kind

@@ -16,6 +16,8 @@ import {
   nameChars,
   rowStops,
   rowListHeight,
+  standingPx,
+  type Standing,
   rowsCountName,
   rowTicks,
   shortNumber,
@@ -40,12 +42,11 @@ describe("rowTicks", () => {
   });
 
   it("gives a sign-in on a new device its ring and the field line behind it", () => {
-    const login = { id: "l1", timestamp: new Date(T0).toISOString(), outcome: "challenge_failed", device_trust: "new", session_id: "sess-1" } as unknown as LoginEvent;
+    const login = { id: "l1", timestamp: new Date(T0).toISOString(), outcome: "challenge_failed", device_trust: "new" } as unknown as LoginEvent;
     const events: CaseStepEvent[] = [{ id: "l1", t: T0, match: { kind: "login", login } }];
     const [tick] = rowTicks(events);
     expect(tick.newDevice).toBe(true);
     expect(tick.challengeVar).toBe("alarm");
-    expect(tick.session).toBe("sess-1");
     expect(tick.facts).toEqual(["Device trust: new", "Outcome: challenge failed"]);
   });
 
@@ -64,15 +65,18 @@ describe("rowTicks", () => {
   });
 });
 
-describe("rowListHeight", () => {
-  const at = (innerHeight: number, named: number, rest = 0, depthPx = 0) => rowListHeight({ innerHeight, named, rest, depthPx });
+/** A bar with nothing but its head, rail, track, rows header and hours. */
+const PLAIN: Standing = { tall: true, chart: false, circles: false, lanes: 0, foldedLanes: 0 };
 
-  it("gives 204 px at 900 high for 30 rows, as the K0 rule does", () => {
+describe("rowListHeight", () => {
+  const at = (innerHeight: number, named: number, rest = 0, depthPx = 0) =>
+    rowListHeight({ innerHeight, named, rest, besidePx: standingPx(PLAIN) + depthPx });
+
+  it("gives 204 px at 900 high for 30 rows of a bar with no lane, no chart and no circles", () => {
     expect(at(900, 30)).toBe(204);
   });
 
-  it("is the same list when depthPx is 0 and a smaller one as the depth lines take px", () => {
-    expect(at(900, 30, 0, 0)).toBe(at(900, 30));
+  it("gets smaller as the depth lines take px", () => {
     expect(at(900, 30, 0, 48)).toBeLessThan(at(900, 30));
   });
 
@@ -85,6 +89,7 @@ describe("rowListHeight", () => {
   it("counts the rest rows against the share", () => {
     expect(at(900, 30, 3)).toBeLessThan(at(900, 30, 0));
     expect(at(900, 30, 1)).toBe(at(900, 30, 0) - ROW);
+    expect(at(900, 30, 3)).toBeLessThan(at(900, 30, 1));
   });
 
   it("takes the whole list when every named row fits", () => {
@@ -94,8 +99,8 @@ describe("rowListHeight", () => {
 
   it("reads the owner's share, 0.42, from the metrics module", () => {
     expect(OPEN_BAR_SHARE).toBe(0.42);
-    // At 1000 high the share is 420 px, less the chrome (176 + the rail's 10 net of the margin).
-    const room = 1000 * OPEN_BAR_SHARE - (176 + (HEAD_RAIL - 8));
+    // At 1000 high the share is 420 px, less what stands round the list and the list's own half row.
+    const room = 1000 * OPEN_BAR_SHARE - standingPx(PLAIN) - ROW / 2;
     expect(at(1000, 99)).toBe(Math.floor(room / ROW) * ROW + ROW / 2);
   });
 
@@ -104,6 +109,33 @@ describe("rowListHeight", () => {
     expect(source).toMatch(/import\s*\{[^}]*\bOPEN_BAR_SHARE\b[^}]*\}\s*from\s*"\.\/bar-metrics"/);
     expect(source).not.toMatch(/(?<![\d.])0?\.42(?!\d)/);
     expect(source).toMatch(/innerHeight\s*\*\s*OPEN_BAR_SHARE/);
+  });
+});
+
+describe("what stands in the open bar besides the rows' list", () => {
+  // The card story's bar as the browser draws it, less its list and its rows at the foot: two lanes and the days.
+  const card = { ...PLAIN, chart: true, lanes: 2 };
+
+  it("is a sum of the parts that are there, each as high as the browser draws it", () => {
+    expect(standingPx(PLAIN)).toBe(167);
+    expect(HEAD_RAIL).toBe(18);
+    expect(standingPx(card)).toBe(315);
+    expect(standingPx({ ...card, circles: true })).toBe(337);
+    expect(standingPx({ ...card, tall: false })).toBe(285);
+    expect(standingPx({ ...card, foldedLanes: 1 })).toBe(315 - 24);
+  });
+
+  it("keeps the open bar within 0.42 of the window wherever the list's floor leaves that room", () => {
+    for (let innerHeight = 600; innerHeight <= 1600; innerHeight += 7) {
+      for (const rest of [0, 1, 3]) {
+        for (const stands of [PLAIN, card, { ...card, circles: true }]) {
+          const list = rowListHeight({ innerHeight, named: 30, rest, besidePx: standingPx(stands) });
+          const panel = standingPx(stands) + list + (rest ? rest * ROW + 1 : 0);
+          if (list > LIST_FLOOR_ROWS * ROW) expect(panel, `${innerHeight} ${rest}`).toBeLessThanOrEqual(innerHeight * OPEN_BAR_SHARE);
+          else expect(list).toBe(LIST_FLOOR_ROWS * ROW);
+        }
+      }
+    }
   });
 });
 

@@ -1,8 +1,6 @@
 /** Types for shape-check.mjs, so a test under src/ can import the reader and the rules with `tsc -b` clean. */
 
 export const SHAPE_ATTR: string;
-export const WORLD_ATTR: string;
-export const SWITCH_ATTR: string;
 export const MAP_BOX: string;
 export const MAP_KEY: string;
 
@@ -15,6 +13,8 @@ export interface ShapeRead {
   world: [number, number] | number[] | null;
   /** The map element's width in pixels, or null when there is no map element. */
   width: number | null;
+  /** The two sides of the room between the panels, in pixels from the map's left side; null with no map element. */
+  room: number[] | null;
   /** The shape a press of the button goes to, or null when there is no button. */
   next: string | null;
   /** The stored choice, null when none, or "blocked" when the storage throws. */
@@ -26,7 +26,6 @@ export interface Place {
   lng: number;
   lat: number;
 }
-export function readPlaces(args: { nodes: readonly { kind: string; coords?: { lat: string; lng: string } }[] }): Promise<Place[]>;
 
 export interface ShapeProblem {
   rule: string;
@@ -35,7 +34,9 @@ export interface ShapeProblem {
 export function markProblems(read: ShapeRead, want: Shape): ShapeProblem[];
 export function switchProblems(read: ShapeRead): ShapeProblem[];
 export function worldZoom(px: number): number;
-export function pressProblems(before: { lng: number; zoom: number }, after: ShapeRead): ShapeProblem[];
+export function pressProblems(before: { zoom: number }, after: ShapeRead): ShapeProblem[];
+export function recordsInRoom(read: ShapeRead, places: Pick<Place, "lng">[]): number;
+export function storyProblems(read: ShapeRead, places: Pick<Place, "lng">[]): ShapeProblem[];
 export function angleBetween(a: Place, b: Place): number;
 export function capsuleVerdict(counts: { flat: number; globe: number; far: boolean }): { problem?: string; note?: string };
 export function resetProblems(

@@ -11,16 +11,23 @@ import { usePivotStore } from "../../store/pivot";
 import { usePlayhead } from "../../store/playhead";
 import { useSelection } from "../../store/selection";
 import { useDecisionData } from "../../store/decision-data";
+import { useMarksStore } from "../../store/marks";
 import { useMatches } from "../../store/matches";
 import { useSolo } from "../../store/solo";
+import { useRowsOnGlobe } from "../paths/custom-path-map";
+import { rowsOf } from "../paths/disc-rows";
+import { usePathSession } from "../paths/path-session";
+import { IDA, item, stop } from "../paths/test-support";
+import { useTagMenu } from "../../store/tag-menu";
 import type { Decision } from "../../lib/decisions";
 
-const live = vi.hoisted(() => ({ markers: [] as { el: HTMLElement; opts: Record<string, unknown>; lngLat: [number, number] | null }[] }));
+const live = vi.hoisted(() => ({ markers: [] as { el: HTMLElement; opts: Record<string, unknown>; lngLat: [number, number] | null; offset: [number, number] }[] }));
 
 vi.mock("maplibre-gl", () => {
   class Marker {
-    el: HTMLElement; opts: Record<string, unknown>; lngLat: [number, number] | null = null;
-    constructor(opts: { element: HTMLElement }) { this.el = opts.element; this.opts = opts; }
+    el: HTMLElement; opts: Record<string, unknown>; lngLat: [number, number] | null = null; offset: [number, number];
+    constructor(opts: { element: HTMLElement; offset: [number, number] }) { this.el = opts.element; this.opts = opts; this.offset = opts.offset; }
+    setOffset(offset: [number, number]) { this.offset = offset; return this; }
     setLngLat(ll: [number, number]) { this.lngLat = ll; return this; }
     addTo(map: { getCanvasContainer(): HTMLElement }) { map.getCanvasContainer().appendChild(this.el); live.markers.push(this); return this; }
     remove() { this.el.remove(); live.markers = live.markers.filter((m) => m !== this); return this; }
@@ -34,7 +41,10 @@ function fakeMap(projection: { type: string } = { type: "globe" }) {
   document.body.appendChild(container);
   const map = {
     getCanvasContainer: () => container,
-    project: ([lng, lat]: [number, number]) => ({ x: lng * 10, y: -lat * 10 }),
+    project: (p: [number, number] | { lng: number; lat: number }) => {
+      const [lng, lat] = Array.isArray(p) ? p : [p.lng, p.lat];
+      return { x: lng * 10, y: -lat * 10 };
+    },
     getCenter: () => ({ lng: -60, lat: 30 }),
     getProjection: () => projection,
     on: vi.fn(), off: vi.fn(),
@@ -51,7 +61,7 @@ const rec = (id: string, acct: string, gadget: string) =>
 /** A rule decision that queued `event` (its landing trigger). */
 const queued = (event: string): Decision => ({
   id: `q-${event}`, rule: { id: "rule-x", label: "rule-x", kind: "k" }, subjectPathKind: "login_like",
-  triggerEntityIds: ["s0", event], inputs: [], thresholds: [], verdict: "V", decision: "FLAG", evidence: [], severity: 0.9,
+  triggerEntityIds: ["s0", event], inputs: [], thresholds: [], verdict: "V", decision: "FLAG", severity: 0.9,
 });
 
 const d1 = dec("d1", "FAIL", "ATO", "a1", T("09:40"), 36.6, -93.2, "r1");
@@ -162,6 +172,41 @@ describe("GlobeBadgeLayer", () => {
 
 });
 
+// While Matches or a path is open, the words of a badge outside it are grey, and none is weak.
+describe("GlobeBadgeLayer while Matches or a path is open", () => {
+  const open = (...stops: { kind: string; id: string }[]) => act(() => {
+    useMarksStore.setState({ paths: [{ id: "path-1", scenario: "s", seq: 1, name: "One", stops }] });
+    usePathSession.setState({ picked: "path-1" });
+  });
+  const weak = () => live.markers.filter((m) => {
+    const badge = m.el.querySelector("[data-verdict-capsule], [data-queue-flag]") as HTMLElement;
+    const grey = badge.hasAttribute("data-outside");
+    // No plate is weaker than another, and a grey one has neither a coloured word nor an outline.
+    expect(badge.style.opacity === "0.45", m.el.innerHTML).toBe(false);
+    if (grey) expect([badge.style.boxShadow, ...[...badge.querySelectorAll<HTMLElement>("[style]")].map((w) => w.style.color)].join("")).toMatch(/^(var\(--text-muted\))+$/);
+    return grey;
+  }).map((m) => m.el.getAttribute("aria-label")!.match(/Host a\d|queued r\d/)![0]).sort();
+  afterEach(() => act(() => {
+    usePathSession.setState({ picked: null });
+    useMarksStore.setState({ paths: [] });
+  }));
+
+  it("keeps the capsule of a record that is lit and weakens the others and their flags", () => {
+    render(<GlobeBadgeLayer map={fm.map} />);
+    expect(weak()).toEqual([]);
+    open({ kind: "login_like", id: "r1" });
+    expect(weak()).toEqual(["Host a2", "Host a3", "queued r2"]);
+    act(() => usePathSession.setState({ picked: null }));
+    expect(weak()).toEqual([]);
+  });
+
+  it("keeps a capsule whose decision is itself in the set, and the flag of a lit event", () => {
+    render(<GlobeBadgeLayer map={fm.map} />);
+    open({ kind: "verdict_export", id: "d3" }, { kind: "login_like", id: "r2" });
+    expect(weak()).toEqual(["Host a1", "Host a2"]);
+  });
+});
+
 // On the flat map nothing lies on a far side, so the test for one is skipped. From the stand-in's
 // centre at 60 W, 30 N, a place at 120 E, 30 N lies over the pole, 120 degrees away.
 describe("GlobeBadgeLayer on the flat map", () => {
@@ -202,8 +247,7 @@ describe("GlobeBadgeLayer on the flat map", () => {
 });
 
 // The Layers switches (C3 c, C5 b): the data's capsules and flags follow the one function. A switched-off
-// kind or status value draws no capsule; a switched-off event kind flies no flag. Nothing here asserts a
-// pin's win (PIN_WINS is false before item 1).
+// kind or status value draws no capsule; a switched-off event kind flies no flag.
 describe("GlobeBadgeLayer: the Layers switches", () => {
   const filteredVerdict = { ...verdictNode, filter: { field: "state", label: "Status" } };
   const words = (c: HTMLElement) => capsules(c).map((el) => [...el.querySelectorAll("[data-tone]")].map((s) => `${s.getAttribute("data-tone")}:${s.firstChild?.textContent}`).join("|")).sort();
@@ -303,5 +347,108 @@ describe("GlobeBadgeLayer: a solo", () => {
     expect(capsules(fm.container)).toHaveLength(1);
     act(() => useSolo.setState({ solo: null }));
     expect(capsules(fm.container)).toHaveLength(3);
+  });
+});
+
+// A later decision on an event closes the earlier one: only the decision that stands draws.
+describe("GlobeBadgeLayer: a closed decision", () => {
+  const closerNode = { ...verdictNode, kind: "verdict_closing" };
+  const held = dec("h1", "WAITING", "WAITING", "a1", T("09:40"), 36.6, -93.2, "r1");
+  const closing = manifestRowToEntity(closerNode, {
+    id: "c1", state: "FAIL", finding: "FRAUD", memo: "m", who: "investigator", subject: "Host a1", acct: "a1", worked: "r1", when: T("10:00"), y: 36.6, x: -93.2,
+  });
+  // Every segment of every capsule: two decisions at one place share a capsule.
+  const drawn = (c: HTMLElement) => capsules(c).flatMap((el) => [...el.querySelectorAll("[data-tone]")].map((s) => s.firstChild?.textContent));
+  const flags = () => screen.queryByRole("button", { name: /queued r1/ });
+
+  beforeEach(() => {
+    useSchema.setState({ nodes: [{ ...verdictNode, filter: { field: "state", label: "Status" } }, closerNode, recordNode] });
+    usePivotData.setState({ entities: [held, closing, r1] });
+    useDecisionData.setState({ reached: [queued("r1")] });
+    useLayers.setState({ hiddenKinds: [], hiddenValues: {} });
+  });
+  afterEach(() => {
+    useLayers.setState({ hiddenKinds: [], hiddenValues: {} });
+  });
+
+  it("draws no tag for the closed decision, and rewinding brings it back", () => {
+    render(<GlobeBadgeLayer map={fm.map} />);
+    expect(drawn(fm.container)).toEqual(["FRAUD"]);
+    expect(flags()).toBeNull();
+    at("09:50");
+    expect(drawn(fm.container)).toEqual(["WAITING"]);
+    expect(flags()).toBeNull();
+    at("09:00"); // no decision yet, so the event is still queued
+    expect(flags()).not.toBeNull();
+  });
+
+  it("hiding the closing decision's kind does not bring the closed one back", () => {
+    useLayers.setState({ hiddenKinds: ["verdict_closing"] });
+    render(<GlobeBadgeLayer map={fm.map} />);
+    expect(drawn(fm.container)).toEqual([]);
+    expect(flags()).toBeNull();
+  });
+
+  it("hiding the closing decision's status does not bring the closed one back", () => {
+    useSchema.setState({ nodes: [verdictNode, { ...closerNode, filter: { field: "state", label: "Status" } }, recordNode] });
+    useLayers.setState({ hiddenValues: { verdict_closing: ["FAIL"] } });
+    render(<GlobeBadgeLayer map={fm.map} />);
+    expect(drawn(fm.container)).toEqual([]);
+    expect(flags()).toBeNull();
+  });
+});
+
+// A circle of the investigator's path stands on the point a capsule hangs under.
+describe("GlobeBadgeLayer: a capsule at a place with a circle", () => {
+  const at = (lng: number, lat: number) => ({ at: { lng, lat } });
+  /** Two stops at d1's place, the line to the right, and one where no capsule is. */
+  const circles = () => rowsOf([item(IDA, "Path 1", [stop(1, at(-93.2, 36.6)), stop(2, at(-93.2, 36.6)), stop(3, at(-40, 10))])], ([lng, lat]) => ({ x: lng * 10, y: -lat * 10, far: false }));
+  const offsets = () => Object.fromEntries(live.markers.map((m) => [m.el.getAttribute("aria-label")!.match(/Host a\d|queued r\d/)![0], m.offset]));
+
+  beforeEach(() => useRowsOnGlobe.setState({ rows: [] }));
+  afterEach(() => act(() => useRowsOnGlobe.setState({ rows: [] })));
+
+  it("hangs under the circle and its sign, the others stay, and it comes back up when the circle goes", () => {
+    render(<GlobeBadgeLayer map={fm.map} />);
+    const before = { "Host a1": [0, 7], "Host a2": [0, 7], "Host a3": [0, 7], "queued r2": [0, -2] };
+    expect(offsets()).toEqual(before);
+    const markers = [...live.markers];
+    act(() => useRowsOnGlobe.setState({ rows: circles() }));
+    expect(offsets()).toEqual({ ...before, "Host a1": [0, 21] });
+    act(() => useRowsOnGlobe.setState({ rows: [] }));
+    expect(offsets()).toEqual(before);
+    // The same markers all along, so a capsule that has the focus keeps it.
+    expect(live.markers).toEqual(markers);
+  });
+
+  it("a right press opens the menu on the record the decision landed on, and on a flag the event that waits", () => {
+    render(<GlobeBadgeLayer map={fm.map} />);
+    const press = (name: RegExp) => {
+      const button = screen.getByRole("button", { name });
+      const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      act(() => void button.dispatchEvent(e));
+      return { prevented: e.defaultPrevented, records: useTagMenu.getState().req?.records, own: useTagMenu.getState().req?.opener === button };
+    };
+    expect(press(/ATO decision for Host a1/)).toEqual({ prevented: true, records: [{ kind: "login_like", id: "r1" }], own: true });
+    expect(press(/queued r2/)).toEqual({ prevented: true, records: [{ kind: "login_like", id: "r2" }], own: true });
+    // d2 names no event: the decision itself is the record.
+    expect(press(/ATO decision for Host a2/).records).toEqual([{ kind: "verdict_export", id: "d2" }]);
+  });
+
+  it("a right press on a pile opens the menu on each record once", () => {
+    // d6 still stands for r2, and it lands on r3 as d7 does.
+    usePivotData.setState({ entities: [d1, dec("d5", "PASS", "PASSED", "a1", T("09:44"), 36.6, -93.2, "r1"), dec("d6", "PASS", "PASSED", "a2", T("09:45"), 36.6, -93.2, ["r2", "r3"]), dec("d7", "PASS", "PASSED", "a2", T("09:46"), 36.6, -93.2, "r3"), r1, r2, rec("r3", "a2", "G1")] });
+    render(<GlobeBadgeLayer map={fm.map} />);
+    act(() => void screen.getByRole("button", { name: /at this place/ }).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    expect(useTagMenu.getState().req?.records.map((r) => r.id).sort()).toEqual(["r1", "r3"]);
+  });
+
+  it("leaves the browser's own menu for a decision whose events have not loaded", () => {
+    useTagMenu.setState({ req: null });
+    usePivotData.setState({ entities: [d1] });
+    render(<GlobeBadgeLayer map={fm.map} />);
+    const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    act(() => void screen.getByRole("button", { name: /ATO decision/ }).dispatchEvent(e));
+    expect([e.defaultPrevented, useTagMenu.getState().req]).toEqual([false, null]);
   });
 });

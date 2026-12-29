@@ -2,19 +2,15 @@ import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
 import { MapCredit } from "./MapCredit";
 
-const HREFS = [
-  "https://openfreemap.org",
-  "https://www.openmaptiles.org/",
-  "https://www.openstreetmap.org/copyright",
-];
+const HREFS = ["https://www.openmaptiles.org/", "https://www.openstreetmap.org/copyright"];
 
 describe("MapCredit", () => {
-  it("renders the three credit links with their hrefs, opening in a new tab", () => {
+  it("shows only the two names the tile and data terms ask for, each a link opening in a new tab", () => {
     const { container } = render(<MapCredit />);
     const links = Array.from(container.querySelectorAll("a"));
     expect(links.map((a) => a.getAttribute("href"))).toEqual(HREFS);
     for (const a of links) expect(a.getAttribute("target")).toBe("_blank");
-    expect(container.querySelector("[data-map-credit]")?.textContent).toContain("OpenStreetMap");
+    expect(container.querySelector("[data-map-credit]")?.textContent).toBe("©OpenMapTiles©OpenStreetMap");
   });
 
   // The credit takes the muted grey, and the copyright mark alone takes the body text colour.

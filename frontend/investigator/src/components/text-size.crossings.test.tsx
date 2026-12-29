@@ -50,7 +50,6 @@ describe("each chrome root takes the zoom class", () => {
     ["App.tsx", 1], // the top row (title card and menu group, one root)
     ["components/Inspector.tsx", 1],
     ["components/NarrativeLog.tsx", 1],
-    ["components/match/MatchesTable.tsx", 2],
     ["components/DataErrors.tsx", 1],
     ["components/StalenessBanner.tsx", 1],
   ];
@@ -67,7 +66,6 @@ describe("a viewport length in the chrome goes through --vh-c, and the stack thr
     "components/NarrativeLog.tsx",
     "components/ThemeSwitcher.tsx",
     "components/TopMenu.tsx",
-    "components/match/MatchesTable.tsx",
     "components/pivot/WindowFrame.tsx",
   ];
   for (const file of chrome) {

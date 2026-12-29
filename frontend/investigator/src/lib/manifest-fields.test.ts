@@ -6,8 +6,8 @@ import { plainNode, verdictNode } from "./verdict-fixtures";
 const AUTH_NODE: ScenarioNode = {
   kind: "auth", label: "Authorization", palette: "#00e5ff", source: "sql",
   coords: { lat: "merchant_lat", lng: "merchant_lng" }, timestamp: "timestamp",
-  primary: "$${amount} · ${merchant_name}",
-  secondary: "${mcc} · ${merchant_country}",
+  primary: "$${amount} at ${merchant_name}",
+  secondary: "${mcc}, ${merchant_country}",
   pivotable: ["acquirer", "pos_entry_mode", "merchant_country", "mcc", "merchant_name", "card_id"],
 };
 
@@ -15,7 +15,7 @@ const LOGIN_NODE: ScenarioNode = {
   kind: "login", label: "Login", palette: "#ff5ce8", source: "sql",
   coords: { lat: "ip_lat", lng: "ip_lng" }, timestamp: "timestamp",
   primary: "${device_fp}",
-  secondary: "${outcome} · ${ip_type}",
+  secondary: "${outcome}, ${ip_type}",
   pivotable: ["ip_asn", "device_fp"],
 };
 
@@ -28,7 +28,7 @@ const AE_NODE: ScenarioNode = {
 };
 describe("parseTemplateFields", () => {
   it("extracts field names from a compound template", () => {
-    expect(parseTemplateFields("$${amount} · ${merchant_name}")).toEqual(["amount", "merchant_name"]);
+    expect(parseTemplateFields("$${amount} at ${merchant_name}")).toEqual(["amount", "merchant_name"]);
   });
   it("handles a single-field template", () => {
     expect(parseTemplateFields("${device_fp}")).toEqual(["device_fp"]);
@@ -83,7 +83,7 @@ describe("formatFieldValue", () => {
     expect(formatFieldValue("risk_score", 750)).toBe("750");
   });
   it("renders an ISO datetime string in Houston time", () => {
-    expect(formatFieldValue("changed_at", "2026-06-08T09:04:17-05:00")).toBe("Mon Jun 8 · 9:04a");
+    expect(formatFieldValue("changed_at", "2026-06-08T09:04:17-05:00")).toBe("Mon, Jun 8 at 9:04 AM");
     expect(formatFieldValue("ip_asn", "AS64511 Cloud host")).toBe("AS64511 Cloud host");
   });
   it("renders a list as its values, each formatted, separated by commas", () => {
@@ -218,7 +218,7 @@ describe("sections", () => {
   it("keeps the declared order and includes the timestamp when a section names it", () => {
     const e = sectionEntries(fields, node, ["device_id", "ip_type", "timestamp", "ip_asn"]);
     expect(e.map((x) => x.key)).toEqual(["device_id", "ip_type", "timestamp", "ip_asn"]);
-    expect(e[2].value).toBe("Mon Jun 8 · 9:04a"); // Houston time, the timeline's style
+    expect(e[2].value).toBe("Mon, Jun 8 at 9:04 AM"); // Houston time, the timeline's style
     expect(e[2].raw).toBe("2026-06-08T09:04:17-05:00"); // raw kept for the title and the pivot
     expect(e[0].fieldClass).toBe("pivotable");
     expect(e[1].fieldClass).toBe("text");
@@ -278,6 +278,15 @@ describe("the decision status field", () => {
   it("is untouched on a node with no decision mapping", () => {
     expect(keysOf({ state: "PASS", finding: "PASSED" }, plainNode)).toContain("state");
   });
+
+  it("is said as a word, and so is the outcome, in the list and in a section; another kind's row keeps its text", () => {
+    const row = { id: "d1", memo: "NOTE IN CAPITALS", state: "FAIL", finding: "KEY TAKEOVER" };
+    const read = (entries: { key: string; value: string; raw: unknown }[]) => entries.map((e) => [e.key, e.value, e.raw]);
+    const said = [["finding", "Key takeover", "Key takeover"], ["state", "Fail", "Fail"], ["memo", "NOTE IN CAPITALS", "NOTE IN CAPITALS"]];
+    expect(read(buildFieldEntries(row, verdictNode))).toEqual(expect.arrayContaining(said));
+    expect(read(sectionEntries(row, verdictNode, ["finding", "state", "memo"]))).toEqual(said);
+    expect(read(sectionEntries(row, plainNode, ["finding"]))).toEqual([["finding", "KEY TAKEOVER", "KEY TAKEOVER"]]);
+  });
 });
 
 // The printed label of a field: displayLabel is the one place that keeps an initialism in capitals. Every
@@ -292,6 +301,9 @@ describe("displayLabel", () => {
     expect(displayLabel(labelForField("payee_id"))).toBe("Payee ID");
     expect(displayLabel(labelForField("two_fa_used"))).toBe("2FA Used");
     expect(displayLabel(labelForField("principal_id"))).toBe("Principal ID");
+    expect(displayLabel(labelForField("signins_total"))).toBe("Logins Total");
+    expect(displayLabel(labelForField("first_signin_on"))).toBe("First Login On");
+    expect(displayLabel("Single sign-on")).toBe("Single sign-on");
   });
 
   it("changes a label that holds no initialism by its separators only", () => {

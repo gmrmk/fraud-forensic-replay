@@ -1,15 +1,4 @@
-"""Tests for /api/account_events focal-override (TDD - RED first).
-
-Per-request scoping precedence mirrors /api/logins:
-  explicit ?account_id= wins;
-  else ?case= resolves via cases registry;
-  else manifest focal account_id;
-  else all rows (unscoped).
-
-An explicit ?card_id= on /api/account_events is intentionally NOT supported
-(account_events scope only by account_id; the endpoint accepts only account_id
-and case, not card_id).
-"""
+"""/api/account_events: the rows of the story's account, or every row where the story names none."""
 
 from __future__ import annotations
 
@@ -65,24 +54,20 @@ def ae_db(tmp_path, monkeypatch):
     return db
 
 
-def test_account_events_scoped_by_explicit_account_id(ae_db) -> None:
-    """?account_id=X returns only X's events; manifest focal is irrelevant."""
-    client = TestClient(main.app)
-    rows = client.get(f"/api/account_events?account_id={_PRIYA_ACCT}").json()
-    assert all(r["account_id"] == _PRIYA_ACCT for r in rows), "leak: foreign account_id returned"
-    assert len(rows) == 1
+def test_account_events_hold_the_storys_account_alone(ae_db, monkeypatch) -> None:
+    """The active manifest's focal account decides, and a value in the address does not."""
 
+    class _Focal:
+        focal = {"account_id": _PRIYA_ACCT}
 
-def test_account_events_missing_account_id_returns_empty(ae_db) -> None:
-    """?account_id=nonexistent returns [] (not 404, not all rows)."""
+    monkeypatch.setattr(main.sr, "get_active", lambda: _Focal())
     client = TestClient(main.app)
-    rows = client.get("/api/account_events?account_id=nonexistent").json()
-    assert rows == []
+    for url in ("/api/account_events", f"/api/account_events?account_id={_OTHER_ACCT}"):
+        assert [r["account_id"] for r in client.get(url).json()] == [_PRIYA_ACCT]
 
 
 def test_account_events_unscoped_returns_all_rows(ae_db, monkeypatch) -> None:
-    """Omitting ?account_id and ?case and when manifest focal has no account_id
-    returns all rows -- the deliberate population read must not break."""
+    """A manifest whose focal has no account_id returns all rows."""
 
     class _NoFocalManifest:
         focal: dict = {}
@@ -92,28 +77,6 @@ def test_account_events_unscoped_returns_all_rows(ae_db, monkeypatch) -> None:
     client = TestClient(main.app)
     rows = client.get("/api/account_events").json()
     assert len(rows) == 2, f"expected 2 rows (both accounts), got {len(rows)}"
-
-
-def test_account_events_case_param_scopes_to_focal(ae_db, monkeypatch) -> None:
-    """?case=priya resolves via cases registry to gen-acct-priya and scopes rows."""
-    import cases as cases_module
-
-    monkeypatch.setattr(cases_module, "focal_for", lambda cid: {"account_id": _PRIYA_ACCT})
-    client = TestClient(main.app)
-    rows = client.get("/api/account_events?case=priya").json()
-    assert all(r["account_id"] == _PRIYA_ACCT for r in rows)
-    assert len(rows) == 1
-
-
-def test_account_events_explicit_account_id_wins_over_case(ae_db, monkeypatch) -> None:
-    """Explicit ?account_id= beats ?case= (the same precedence as /api/logins)."""
-    import cases as cases_module
-
-    monkeypatch.setattr(cases_module, "focal_for", lambda cid: {"account_id": "should-not-be-used"})
-    client = TestClient(main.app)
-    rows = client.get(f"/api/account_events?account_id={_OTHER_ACCT}&case=priya").json()
-    assert all(r["account_id"] == _OTHER_ACCT for r in rows)
-    assert len(rows) == 1
 
 
 def test_account_events_chronological(ae_db) -> None:

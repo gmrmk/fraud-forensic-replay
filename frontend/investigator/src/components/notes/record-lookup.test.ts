@@ -3,7 +3,7 @@
  * press), what it refuses, and that it walks a context's lists once and answers each record once.
  */
 import { describe, it, expect } from "vitest";
-import { lookupFromContext } from "./record-lookup";
+import { longNameOf, lookupFromContext } from "./record-lookup";
 import { drawRecordOf } from "../../lib/marks/draw";
 import type { Entity } from "../../lib/entity";
 import type { PivotContext } from "../../lib/matches";
@@ -45,6 +45,41 @@ describe("lookupFromContext: time, draw and match", () => {
     expect(lookup({ kind: "signin", id: "si-1" })?.time).toBe(Date.parse(NOW));
     expect(lookup({ kind: "org", id: "org-1" })?.time).toBeNull();
     expect(lookup({ kind: "place", id: "pl-1" })?.time).toBeNull();
+  });
+
+  it("names a sign-in by its device, as the list on the left does, and by its address when it has none", () => {
+    const device = { ...login("lg-2"), device_fp: "iPhone 14" } as LoginEvent;
+    const named = lookupFromContext({ ...CTX, logins: [...CTX.logins, device] });
+    expect(named({ kind: "login", id: "lg-2" })?.headline).toBe("iPhone 14");
+    expect(named({ kind: "login", id: "lg-1" })?.headline).toBe("192.0.2.1");
+  });
+
+  it("names an account change and a transfer in plain words, as the Inspector does, never by a code", () => {
+    const change = { ...event("ae-2"), kind: "profile_change", field: "phone_number" } as AccountEvent;
+    const wire = { ...transfer("tf-2"), amount: 4200 } as Transfer;
+    const stopped = { ...transfer("tf-3"), amount: 3800, status: "blocked" } as unknown as Transfer;
+    const named = lookupFromContext({ ...CTX, accountEvents: [event("ae-1"), change], transfers: [wire, stopped] });
+    expect(named({ kind: "account_event", id: "ae-1" })?.headline).toBe("Payee added");
+    expect(named({ kind: "account_event", id: "ae-2" })?.headline).toBe("Phone number changed");
+    expect(named({ kind: "transfer", id: "tf-2" })?.headline).toBe("Wire $4,200.00");
+    expect(named({ kind: "transfer", id: "tf-3" })?.headline).toBe("Wire $3,800.00 blocked");
+    // The head of a menu or a card says the same words.
+    expect(longNameOf({ kind: "account_event", event: change })).toBe("Phone number changed");
+  });
+
+  it("names a change of the profile that names no field", () => {
+    const change = { ...event("ae-3"), kind: "profile_change" } as AccountEvent;
+    expect(longNameOf({ kind: "account_event", event: change })).toBe("Profile changed");
+  });
+
+  it("gives the long name: the amount and the shop,the word when no money moved, the address of a sign-in without a device", () => {
+    const swipe = { ...tx("tx-9", 1), amount: 1240 } as Transaction;
+    const wire = { ...transfer("tf-9"), amount: 3800, status: "blocked" } as unknown as Transfer;
+    expect(longNameOf({ kind: "fraud", tx: swipe })).toBe("$1,240.00 at Corner Store");
+    expect(longNameOf({ kind: "fraud", tx: { ...swipe, auth_response_code: "51" } as Transaction })).toBe("$1,240.00 declined at Corner Store");
+    expect(longNameOf({ kind: "transfer", transfer: wire })).toBe("Wire $3,800.00 blocked");
+    expect(longNameOf({ kind: "login", login: login("lg-1") })).toBe("192.0.2.1");
+    expect(longNameOf({ kind: "entity", entity: CTX.entities![0] })).toBe("Label si-1");
   });
 
   it("gives the record as the one function reads it", () => {

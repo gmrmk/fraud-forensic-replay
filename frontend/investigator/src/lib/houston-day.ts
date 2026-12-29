@@ -34,24 +34,16 @@ export function houstonDayKey(ms: number): string {
  *  zone-less time is left alone: reading it as the runner's local time would be a guess. */
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
-const dateTimeFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: HOU_TZ,
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-});
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
 
-/** An ISO datetime in the timeline's Houston style ("Mon Jun 8 · 9:04a"); any other string,
- *  or an impossible date, comes back unchanged. */
-export function formatHoustonDateTime(value: string): string {
-  if (!ISO_DATETIME.test(value)) return value;
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) return value;
-  const parts = dateTimeFormatter.formatToParts(new Date(ms));
-  const get = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((p) => p.type === type)?.value ?? "";
-  return `${get("weekday")} ${get("month")} ${get("day")} · ${get("hour")}:${get("minute")}${get("dayPeriod").charAt(0).toLowerCase()}`;
+/** A stored day that has no time, as "Feb 11, 2024"; any other string, or an impossible day, comes back unchanged. */
+export function dayWords(value: string): string {
+  const ms = ISO_DAY.test(value) ? Date.parse(value) : NaN;
+  return Number.isNaN(ms) ? value : dayFormatter.format(ms);
+}
+
+/** Whether a stored value is a time with its zone, and one that exists. */
+export function isMoment(value: string): boolean {
+  return ISO_DATETIME.test(value) && !Number.isNaN(Date.parse(value));
 }

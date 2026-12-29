@@ -70,7 +70,7 @@ describe("Timeline: N opens a draft at the playhead", () => {
     useSchema.setState({ nodes: [node] });
     useSelection.setState({ selected: null });
     usePivotStore.setState({ windows: [], nextZ: 20 });
-    useNotesStore.setState({ backing: fakeBacking(), scenario: SCENARIO, notes: [], customCategories: [], skipped: 0, error: null });
+    useNotesStore.setState({ backing: fakeBacking(), scenario: SCENARIO, notes: [], customCategories: [], error: null });
   });
 
   it("opens a draft window at the playhead's time, rounded to a millisecond, with no link when nothing is selected", () => {
@@ -198,10 +198,10 @@ describe("Timeline: N opens a draft at the playhead", () => {
       useSelection.setState({ selected: { kind: "entity", entity: stop } });
       const context = { transactions: [], logins: [], places: [], entities: [stop] };
       pressN(rectOf(100, 640, 900, 680), MS0 + 43_200_000);
-      render(<PivotWindowsLayer map={null} decisions={[]} context={context} />);
+      render(<PivotWindowsLayer map={null} context={context} />);
       expect(usePivotStore.getState().windows).toHaveLength(1);
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Save the note." }));
+        fireEvent.click(screen.getByRole("button", { name: "Save note" }));
       });
       expect(usePivotStore.getState().windows).toHaveLength(0);
       expect(useNotesStore.getState().notes).toHaveLength(1);
@@ -213,9 +213,9 @@ describe("Timeline: N opens a draft at the playhead", () => {
       pressN(rectOf(100, 640, 900, 680), MS0 + 43_200_000);
       const win = usePivotStore.getState().windows[0];
       expect(win.kind === "note" && win.seed?.link).toBeNull();
-      render(<PivotWindowsLayer map={null} decisions={[]} context={context} />);
+      render(<PivotWindowsLayer map={null} context={context} />);
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Save the note." }));
+        fireEvent.click(screen.getByRole("button", { name: "Save note" }));
       });
       expect(usePivotStore.getState().windows).toHaveLength(0);
       expect(useNotesStore.getState().notes).toHaveLength(1);
@@ -226,11 +226,11 @@ describe("Timeline: N opens a draft at the playhead", () => {
     it("a Save the backend refuses keeps the window and moves no focus", async () => {
       const context = { transactions: [], logins: [], places: [], entities: [stop] };
       pressN(rectOf(100, 640, 900, 680), MS0 + 43_200_000);
-      render(<PivotWindowsLayer map={null} decisions={[]} context={context} />);
+      render(<PivotWindowsLayer map={null} context={context} />);
       useNotesStore.setState({ backing: { ...fakeBacking(), create: async () => { throw new Error("down"); } } });
       (document.activeElement as HTMLElement | null)?.blur();
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Save the note." }));
+        fireEvent.click(screen.getByRole("button", { name: "Save note" }));
       });
       expect(usePivotStore.getState().windows).toHaveLength(1);
       expect(useNotesStore.getState().notes).toEqual([]);

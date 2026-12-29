@@ -10,8 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlobeMap } from "./GlobeMap";
 import { HOME_MOVE } from "../hooks/useBarPadding";
 import globeSource from "./GlobeMap.tsx?raw";
+import { usePathSession } from "./paths/path-session";
+import { useDataPaths } from "../store/data-paths";
 import { useLayers } from "../store/layers";
 import { useMapMode } from "../store/map-mode";
+import { useMarksStore } from "../store/marks";
+import type { Path } from "../store/paths";
 import { useSelection } from "../store/selection";
 import { useTheme } from "../store/theme";
 import type { LoginEvent, Transaction } from "../types";
@@ -34,9 +38,12 @@ interface Fake {
   styles: { projection?: unknown }[];
 }
 // `link` is the opening link's camera; a case that builds the map at a link's camera fills it.
+type Lines = { coloured: { id: string }[]; grey: { id: string }[] };
 const registry = vi.hoisted(() => ({
   maps: [] as unknown[],
   shown: [] as unknown[][],
+  rebuilt: [] as unknown[],
+  lines: null as { current: Lines } | null,
   link: {} as { center?: [number, number]; zoom?: number },
 }));
 const fakes = (): Fake[] => registry.maps as Fake[];
@@ -69,7 +76,7 @@ vi.mock("maplibre-gl", () => {
         ({ left, top, right: left + 1280, bottom: top + 720, width: 1280, height: 720, x: left, y: top }) as DOMRect;
       o.container.getBoundingClientRect = box(10, 20);
       this.canvas = document.createElement("canvas");
-      Object.defineProperty(this.canvas, "clientHeight", { value: 720 });
+      Object.defineProperties(this.canvas, { clientHeight: { value: 720 }, clientWidth: { value: 1280 } });
       this.canvas.getBoundingClientRect = box(10, 20);
       registry.maps.push(this);
     }
@@ -105,6 +112,9 @@ vi.mock("maplibre-gl", () => {
     }
     getCanvas() {
       return this.canvas;
+    }
+    getContainer() {
+      return this.container;
     }
     getZoom() {
       return this.zoom;
@@ -160,14 +170,18 @@ vi.mock("./useRadarPulse", () => ({ useRadarPulse: () => {} }));
 vi.mock("./useBloomPulse", () => ({ useBloomPulse: () => {} }));
 vi.mock("./useTimezoneOverlay", () => ({ useTimezoneOverlay: () => {} }));
 vi.mock("./verdict/GlobeBadgeLayer", () => ({ GlobeBadgeLayer: () => null }));
+vi.mock("./paths/CustomPathGlobeLayer", () => ({ CustomPathGlobeLayer: () => null }));
 vi.mock("../hooks/useLabelCap", () => ({ useLabelCap: () => <T>(run: () => T) => run() }));
 vi.mock("../lib/globe/eyesHarness", () => ({ wireEyesHarness: () => {} }));
 vi.mock("../lib/globe/generic-markers", async (orig) => ({ ...(await orig<object>()), bindGenericMarkers: () => () => {} }));
 vi.mock("../lib/globe/autoPitch", async (orig) => ({ ...(await orig<object>()), wireAutoPitch: () => () => {} }));
 vi.mock("../lib/globe/setupLayers", async (orig) => ({
   ...(await orig<object>()),
-  setupLayers: () => () => {},
-  repopulateGlobeSources: () => {},
+  setupLayers: (_map: unknown, deps: { linesRef: { current: Lines } }) => {
+    registry.lines = deps.linesRef;
+    return () => {};
+  },
+  repopulateGlobeSources: (_map: unknown, data: { lit?: ReadonlySet<string> | null }) => void registry.rebuilt.push(data.lit),
 }));
 vi.mock("./ui/Tip", () => ({
   showTipAt: (...a: unknown[]) => registry.shown.push(a),
@@ -187,7 +201,7 @@ const tx = (id: string, fraud: boolean, lat: number, lng: number): Transaction =
   }) as unknown as Transaction;
 
 type Home = { lat: number; lng: number; zoom: number };
-type Props = { transactions: Transaction[]; logins: LoginEvent[]; scenarioHome: Home };
+type Props = { transactions: Transaction[]; logins: LoginEvent[]; paths: Path[]; scenarioHome: Home };
 const WORLD: Home = { lat: 20, lng: -40, zoom: 2 };
 const CITY: Home = { lat: 29.76, lng: -95.37, zoom: 4.2 };
 // One empty list serves every render.
@@ -220,6 +234,9 @@ const ids = (call: unknown[]): string[] =>
 beforeEach(() => {
   registry.maps.length = 0;
   registry.shown.length = 0;
+  registry.rebuilt.length = 0;
+  usePathSession.setState({ picked: null, hidden: [] });
+  useMarksStore.setState({ paths: [] });
   delete registry.link.center;
   delete registry.link.zoom;
   useSelection.getState().clear();
@@ -256,6 +273,54 @@ describe("GlobeMap takes the soloed arrays", () => {
     expect(map.sources.get("ml-fraud")!.setData).toHaveBeenCalledTimes(1);
     expect(ids(map.sources.get("ml-fraud")!.setData.mock.calls[0])).toEqual([]);
     expect(map.sources.get("ml-logins")!.setData).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GlobeMap greys what is outside the open set", () => {
+  const a = tx("a", true, 6.45, 3.4);
+  const b = tx("b", true, 6.5, 3.5);
+  const own = { id: "path-own", scenario: "s", seq: 1, name: "Own", stops: [{ kind: "auth", id: "b" }] };
+  const open = () => {
+    useMarksStore.setState({ paths: [own] });
+    usePathSession.setState({ picked: own.id });
+  };
+  const last = (map: Fake, id: string) => map.sources.get(id)!.setData.mock.calls.at(-1)!;
+
+  it("sends each record's dim while a path is picked, and rings the lit fraud alone", () => {
+    const { map } = mount({ transactions: [a, b] });
+    act(open);
+    const features = (last(map, "ml-auths")[0] as GeoJSON.FeatureCollection).features;
+    expect(features.map((f) => [f.properties?.id, f.properties?.dim])).toEqual([["a", 1], ["b", 0]]);
+    expect(ids(last(map, "ml-fraud"))).toEqual(["b"]);
+    act(() => usePathSession.setState({ picked: null }));
+    expect((last(map, "ml-auths")[0] as GeoJSON.FeatureCollection).features.map((f) => f.properties?.dim)).toEqual([0, 0]);
+    expect(ids(last(map, "ml-fraud"))).toEqual(["a", "b"]);
+  });
+
+  // A path of the data is picked: the ink line of the investigator's own layer stands for it.
+  it("greys the story's lines, and draws the picked one in neither way", () => {
+    const line = (id: string) => ({ id, kind: "fraud", color: [1, 0, 0], points: [], nodes: [], territory: false }) as unknown as Path;
+    const paths = [line("data:fraud:"), line("data:auth:")];
+    const shown = () => [registry.lines!.current.coloured.map((p) => p.id), registry.lines!.current.grey.map((p) => p.id)];
+    const { again } = mount({ transactions: [a, b], paths });
+    expect(shown()).toEqual([["data:fraud:", "data:auth:"], []]);
+    act(open);
+    expect(shown()).toEqual([[], ["data:fraud:", "data:auth:"]]);
+    const fraud = { id: "data:fraud:", scenario: "s", seq: 0, name: "Fraud", stops: [{ kind: "auth", id: "b" }], kind: "fraud", countries: [], miles: 1 };
+    useDataPaths.setState({ paths: [fraud] });
+    useLayers.setState((s) => ({ pathKinds: { ...s.pathKinds, fraud: true } }));
+    act(() => usePathSession.setState({ picked: fraud.id }));
+    again({ transactions: [a, b], paths });
+    expect(shown()).toEqual([[], ["data:auth:"]]);
+    useDataPaths.setState({ paths: [] });
+  });
+
+  it("hands the rebuild after a theme switch the set that is open then", () => {
+    const { map } = mount({ transactions: [a, b] });
+    act(open);
+    act(() => useTheme.setState({ theme: "light" }));
+    act(() => map.fire("style.load"));
+    expect(registry.rebuilt.at(-1)).toEqual(new Set(["auth:b"]));
   });
 });
 
@@ -311,6 +376,23 @@ describe("GlobeMap mounts the camera's room", () => {
     act(() => map.jumpTo({ center: [CITY.lng, CITY.lat], zoom: CITY.zoom }, { [HOME_MOVE]: true }));
     expect(map.getZoom()).toBe(CITY.zoom);
     expect(map.zooms).toEqual([]);
+  });
+
+  it("stands the flat map's story beside the list on the left, and gives the room back on the globe", () => {
+    const app = document.createElement("div");
+    const row = document.createElement("div");
+    row.className = "top-row";
+    const list = document.createElement("aside");
+    list.getBoundingClientRect = () => ({ left: 10, top: 90, right: 410, bottom: 500, width: 400, height: 410 }) as DOMRect;
+    app.append(row, list);
+    document.body.append(app);
+    useMapMode.setState({ shape: "flat" });
+    // The two places lie at 540 and 740 px, and the middle between the list and the right edge at 840.
+    const { map } = mount({ transactions: [tx("a", false, 6, -10), tx("b", false, 6, 10)] });
+    expect(map.padding).toMatchObject({ left: 400, right: 0 });
+    act(() => useMapMode.setState({ shape: "globe" }));
+    expect(map.padding).toMatchObject({ left: 0, right: 0 });
+    app.remove();
   });
 
   it("uses no timer", () => {
@@ -410,6 +492,13 @@ describe("GlobeMap builds the map in the store's shape and applies a change of i
     const { map } = build();
     expect(map.options.style.projection).toEqual(FLAT);
     expect(map.options.renderWorldCopies).toBe(false);
+  });
+
+  it("listens for the map's failed requests while the map lives, to ask them again", () => {
+    const { map, view } = build();
+    expect(map.handlers.get("error")).toHaveLength(1);
+    view.unmount();
+    expect(map.handlers.get("error")).toHaveLength(0);
   });
 
   it("builds a second map in the store's shape, as the rebuild after a lost context does", () => {

@@ -1,15 +1,18 @@
 /**
  * The investigator's paths on the Timeline's track: one dashed neutral line through the stops in their
- * order and a numbered square plate for each stop inside the visible window, the first plate carrying
- * the lens. Plates of one path that would touch on the track join into one plate that reads their numbers
- * (the track's measured width is the one new input; see `joinTimelinePlates`). It mounts in the Timeline
+ * order and a numbered circle (StopDisc) for each stop inside the visible window. Circles of one path that
+ * would touch on the track join into one pill that reads their numbers
+ * (the track's measured width is the one new input; see `joinTimelinePlates`). A press goes to the stop, a right
+ * press asks for the menu, and the pointed or selected stop has a second ring. It mounts in the Timeline
  * layer, so it draws only where the track is drawn (not while the bar is folded) and only on the track;
- * the open bar's rows do not carry it.
+ * the open bar's rows do not carry it. The path whose circles stand over the chart by day (DayStops) is
+ * left out here, line and circles. A picked path of the data is drawn as a saved one is; while Matches is
+ * open only a path being drawn is drawn.
  *
  * The line is an svg of `<line>` elements placed in percent (an svg `points` list cannot take percent),
  * one for each stretch between two stops, clipped by the svg's own box where a stop lies outside the
  * window. It runs over a casing: an unbroken, wider line of the same stretch in the Timeline panel's own
- * glass tint, drawn first for every path, so the dashes read against the tint and not against the lane
+ * colour, drawn first for every path, so the dashes read against the tint and not against the lane
  * line or a dot's glow under them. Where the line passes a data dot that is not one of its stops it leaves
  * a gap of 4 px radius (the casing too): an svg mask in user space (a white rectangle over the whole box
  * and one black circle for each dot), since a mask in the default bounding-box units would mask a
@@ -21,8 +24,8 @@
  * context; path strength is put on each line and plate, never on the wrapper. The wrapper takes no
  * pointer, so a plate is never part of a dot's pile (the tooltip layer gathers siblings).
  *
- * The playhead is read only as which stops are after it (`aheadKey`): a plate dims at 0.45 and the line
- * stays whole. A stop is drawn only when its record is found, shown and timed. A stop of a magnitude kind
+ * The playhead is read only as which stops are after it (`aheadKey`): their circles are hollow and dashed and
+ * the line stays whole. A stop is drawn only when its record is found, shown and timed. A stop of a magnitude kind
  * (drawn as a lane under the track, with no dots) and a stop whose kind has no lane take the track's
  * middle.
  *
@@ -30,31 +33,33 @@
  * nothing for a path with no stop in view.
  */
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { StopDisc } from "./StopDisc";
 import { StopPlate } from "./StopPlate";
 import {
-  AHEAD_OPACITY,
   DRAFT_ID,
-  LINE,
-  PLATE,
   aheadKey,
   drawnPaths,
-  gapDots,
-  joinTimelinePlates,
-  stopKeysOf,
-  timelineGeometry,
   type DrawnStops,
-  type TimelinePath,
 } from "./path-geometry";
 import { plateWords } from "./plate-words";
+import { TRACK_LINE, TRACK_PLATE, gapDots, joinTimelinePlates, stopKeysOf, timelineGeometry, type TimelinePath } from "./track-geometry";
 import { plateLabel } from "../../lib/tooltip-words/paths";
 import { pathStops } from "../../lib/marks/select";
+import { isDataPathId } from "../../lib/data-paths";
 import { useCaseLookup, useMarksStore, useShowInputs } from "../../store/marks";
-import { useClockForm } from "../../store/clock-form";
-import { useNavigation } from "../../store/navigation";
+import { useMatches } from "../../store/matches";
+import { useMoment } from "../../hooks/useMoment";
+import { goToStop } from "../../lib/go-to-stop";
+import { recordKey } from "../../lib/marks/types";
+import { selectionId } from "../../lib/case-events";
 import { usePlayhead } from "../../store/playhead";
 import { useSchema } from "../../store/schema";
+import { useSelection } from "../../store/selection";
+import { openTagMenuFrom } from "../../store/tag-menu";
 import { tip } from "../ui/Tip";
-import { usePathSession } from "./path-session";
+import { usePathSession, usePickedPath } from "./path-session";
+import { useStopFacts } from "./stop-facts";
+import { useDayRowPath } from "../timeline/day-stops";
 
 interface Props {
   /** The visible window's start (ms) and width (ms): the Timeline layer's own. */
@@ -83,16 +88,27 @@ export function CustomPathTimeline({ windowMin, span, lanes, kindFor, ticks, tra
   const draft = usePathSession((s) => s.draft);
   const hidden = usePathSession((s) => s.hidden);
   const chosen = usePathSession((s) => s.chosen);
+  const picked = usePickedPath();
+  const resting = useMatches((s) => s.active !== null);
   const lookup = useCaseLookup();
   const show = useShowInputs();
   const nodes = useSchema((s) => s.nodes);
-  const h24 = useClockForm((s) => s.h24);
+  const clock = useMoment();
+  const facts = useStopFacts();
+  const pointed = usePathSession((s) => s.pointed);
+  const point = usePathSession((s) => s.point);
+  const selected = useSelection((s) => selectionId(s.selected));
   // An id for the masks: only letters, digits, underscore and hyphen, whatever form `useId` gives.
   const maskBase = `cpm${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
 
+  // The path whose circles stand over the chart by day has neither line nor circles here.
+  const overChart = useDayRowPath();
   const items = useMemo<DrawnStops[]>(
-    () => drawnPaths(saved, hidden, draft, chosen, scenario ?? "").map((d) => ({ ...d, stops: pathStops(d.path, lookup, show) })),
-    [saved, hidden, draft, chosen, scenario, lookup, show],
+    () =>
+      drawnPaths(saved, hidden, draft, chosen, scenario ?? "", { picked, resting })
+        .filter((d) => d.path.id !== overChart)
+        .map((d) => ({ ...d, stops: pathStops(d.path, lookup, show) })),
+    [saved, hidden, draft, chosen, scenario, picked, resting, lookup, show, overChart],
   );
 
   // The playhead, read only as which stops are after it: a string that changes at a crossing.
@@ -161,7 +177,7 @@ export function CustomPathTimeline({ windowMin, span, lanes, kindFor, ticks, tra
           ))}
         </defs>
         {/* Every casing before any dash, so one path's casing never covers another path's dashes. The
-            casing has the dash line's ends, mask and strength; its tint is the Timeline panel's own glass. */}
+            casing has the dash line's ends, mask and strength; its colour is the Timeline panel's own. */}
         {paths.map((p, i) =>
           p.points.slice(1).map((to, j) => {
             const from = p.points[j];
@@ -172,8 +188,8 @@ export function CustomPathTimeline({ windowMin, span, lanes, kindFor, ticks, tra
                 y1={percent(from.y)}
                 x2={percent(to.x)}
                 y2={percent(to.y)}
-                stroke="rgb(var(--glass-tint))"
-                strokeWidth={LINE.timeline.casingWidth}
+                stroke="rgb(var(--panel-base))"
+                strokeWidth={TRACK_LINE.casingWidth}
                 strokeLinecap="butt"
                 opacity={p.op}
                 mask={`url(#${maskBase}-${i})`}
@@ -193,8 +209,8 @@ export function CustomPathTimeline({ windowMin, span, lanes, kindFor, ticks, tra
                 x2={percent(to.x)}
                 y2={percent(to.y)}
                 stroke="rgb(var(--text-rgb) / 0.85)"
-                strokeWidth={LINE.timeline.width}
-                strokeDasharray={LINE.timeline.dash}
+                strokeWidth={TRACK_LINE.width}
+                strokeDasharray={TRACK_LINE.dash}
                 strokeLinecap="butt"
                 opacity={p.op}
                 mask={`url(#${maskBase}-${i})`}
@@ -204,14 +220,16 @@ export function CustomPathTimeline({ windowMin, span, lanes, kindFor, ticks, tra
           }),
         )}
       </svg>
-      {groups.flatMap((g) =>
+      {groups.flatMap((g, i) =>
         g.map((pl) => {
-          const words = plateWords(pl.nums, pl.total, pl.pathName, pl.stops, nodes, h24);
-          // Dimmed only when every stop in the plate is after the playhead.
-          const dim = (pl.pathId === DRAFT_ID ? 1 : pl.op) * (pl.stops.every((s) => isAheadOf(s, playhead)) ? AHEAD_OPACITY : 1);
-          // The plate's right edge hangs `nudge` px left of its first stop's point and a joined plate reaches
-          // `grow` px further right, so a single plate's left is `calc(x% - 3px)` as it always was.
-          const dx = pl.grow - PLATE.timeline.nudge;
+          const words = plateWords(pl.stops, { name: pl.pathName, stops: items[i].stops }, { nodes, clock, facts });
+          const op = pl.pathId === DRAFT_ID ? 1 : pl.op;
+          const opacity = op === 1 ? undefined : op;
+          const later = pl.stops.every((s) => isAheadOf(s, playhead));
+          const on = pl.stops.some((s) => recordKey(s.record) === pointed || s.record.id === selected);
+          // The plate's right edge hangs `nudge` px left of its first stop's point and a pill reaches `grow` px
+          // further right, so a single circle's left is `calc(x% - 3px)`.
+          const dx = pl.grow - TRACK_PLATE.nudge;
           return (
             <button
               type="button"
@@ -219,25 +237,35 @@ export function CustomPathTimeline({ windowMin, span, lanes, kindFor, ticks, tra
               data-path-plate={pl.key}
               aria-label={words.name}
               {...tip(words.lines)}
-              // A press on a plate is not a press on the track: it must not seek or start a scrub.
+              // A press on a circle is not a press on the track: it must not seek or start a scrub.
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
+                // A press on a circle of a saved path makes that one the path the list shows.
+                if (pl.pathId !== DRAFT_ID && !isDataPathId(pl.pathId)) usePathSession.getState().show(pl.pathId);
                 // The press goes to the lowest-numbered stop in the plate, as the globe's merged plate does.
                 const first = pl.stops[0].info;
-                if (first !== null) useNavigation.getState().navigate(first.match);
+                if (first !== null) goToStop(first);
               }}
-              className="pointer-events-auto absolute m-0 block cursor-pointer border-0 bg-transparent p-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-signal"
+              onContextMenu={(e) => openTagMenuFrom(e, pl.stops.map((s) => s.record), "tick")}
+              onPointerEnter={() => point(recordKey(pl.stops[0].record))}
+              onPointerLeave={() => point(null)}
+              // An outline, not a ring: the circle's own casing would cover a ring.
+              className="pointer-events-auto absolute m-0 flex cursor-pointer rounded-full border-0 bg-transparent p-0 outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-signal"
               style={{
-                // The plate's bottom-right corner is `nudge` px up and left of the dot's centre; a second
-                // path's plate for the same dot steps further up (offsetY is 0 or negative).
+                // The bottom-right corner is `nudge` px up and left of the dot's centre; a second path's circle
+                // for the same dot steps further up (offsetY is 0 or negative). `below` is the same, downwards.
                 left: `calc(${percent(pl.x)} ${dx < 0 ? "-" : "+"} ${num(Math.abs(dx))}px)`,
-                top: `calc(${percent(pl.y)} - ${PLATE.timeline.nudge - pl.offsetY}px)`,
-                transform: "translate(-100%, -100%)",
+                top: `calc(${percent(pl.y)} ${pl.below ? "+" : "-"} ${TRACK_PLATE.nudge - pl.offsetY}px)`,
+                transform: `translate(-100%, ${pl.below ? "0" : "-100%"})`,
                 zIndex: 4,
               }}
             >
-              <StopPlate label={plateLabel(pl.nums)} lens={pl.lens} size="timeline" opacity={dim === 1 ? undefined : dim} />
+              {pl.stops.length === 1 ? (
+                <StopDisc n={pl.nums[0]} facts={facts(pl.stops[0].record)} size="track" later={later} on={on} opacity={opacity} />
+              ) : (
+                <StopPlate label={plateLabel(pl.nums)} size="timeline" later={later} on={on} opacity={opacity} />
+              )}
             </button>
           );
         }),
@@ -272,7 +300,7 @@ function PathMask({
       <rect x="0" y="0" width="100%" height="100%" fill="white" />
       {gaps.map((g, i) => (
         // Keyed by position: two dots at one time on one lane make two equal points.
-        <circle key={i} cx={percent(g.x)} cy={percent(g.y)} r={LINE.timeline.gapRadius} fill="black" />
+        <circle key={i} cx={percent(g.x)} cy={percent(g.y)} r={TRACK_LINE.gapRadius} fill="black" />
       ))}
     </mask>
   );

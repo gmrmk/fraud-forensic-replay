@@ -18,11 +18,15 @@ import { useSelection } from "../../store/selection";
 import { useSolo } from "../../store/solo";
 import { useTrackBy } from "../../store/track-by";
 import { Timeline } from "../Timeline";
+import { makePath } from "../../lib/notes/test-fixtures";
+import { rowListHeight, standingPx } from "../../lib/row-ticks";
+import { useMarksStore } from "../../store/marks";
+import { usePivotData } from "../../store/pivot-data";
 
 // The render counters: each wraps a function that only a memoised part calls while it draws, so a
 // count that does not move while the playhead ticks is a part that was not drawn again. The
 // figures at the line legitimately follow the playhead and are not counted.
-const counts = vi.hoisted(() => ({ bars: 0, laneLine: 0, kindLine: 0, laneSmall: 0 }));
+const counts = vi.hoisted(() => ({ bars: 0, laneLine: 0, kindLine: 0, laneName: 0 }));
 vi.mock("../../lib/tooltip-words/rows-small", async (orig) => {
   const real = await orig<typeof import("../../lib/tooltip-words/rows-small")>();
   return { ...real, countBarWords: (...a: Parameters<typeof real.countBarWords>) => (counts.bars++, real.countBarWords(...a)) };
@@ -35,9 +39,9 @@ vi.mock("../../lib/tooltip-words/kinds", async (orig) => {
   const real = await orig<typeof import("../../lib/tooltip-words/kinds")>();
   return { ...real, kindLineWords: (...a: Parameters<typeof real.kindLineWords>) => (counts.kindLine++, real.kindLineWords(...a)) };
 });
-vi.mock("../../lib/tooltip-words/lane-small", async (orig) => {
-  const real = await orig<typeof import("../../lib/tooltip-words/lane-small")>();
-  return { ...real, laneSmallWords: (...a: Parameters<typeof real.laneSmallWords>) => (counts.laneSmall++, real.laneSmallWords(...a)) };
+vi.mock("../../lib/tooltip-words/lane", async (orig) => {
+  const real = await orig<typeof import("../../lib/tooltip-words/lane")>();
+  return { ...real, laneFoldWords: (...a: Parameters<typeof real.laneFoldWords>) => (counts.laneName++, real.laneFoldWords(...a)) };
 });
 
 // ---- the fixture pack -----------------------------------------------------------------------------
@@ -106,6 +110,50 @@ afterEach(() => {
   useSchema.setState({ rows: undefined, fields: undefined, lanes: undefined });
   useSolo.setState({ solo: null });
   useLayers.setState({ collapsedLanes: [], barSize: "middle" });
+});
+
+describe("the open bar's height counts what stands in it", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("min-height"), addEventListener: () => {}, removeEventListener: () => {} }));
+    useLayers.setState({ barSize: "open" });
+    usePivotData.setState({ entities: ENTITIES });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useMarksStore.setState({ scenario: null, paths: [] });
+    usePivotData.setState({ entities: [] });
+  });
+
+  const showPath = () => useMarksStore.setState({ scenario: "card-fraud", paths: [makePath({ stops: [{ kind: "stop", id: "s0" }, { kind: "stop", id: "s1" }] })] });
+  const listPx = (c: HTMLElement) => Number.parseFloat(scroller(c).style.maxHeight);
+  const stands = { tall: true, chart: true, circles: false, lanes: 1, foldedLanes: 0 };
+  const want = (over: Partial<typeof stands>) => rowListHeight({ innerHeight: 900, named: 12, rest: 0, besidePx: standingPx({ ...stands, ...over }) });
+
+  it("takes the head, the chart and the lanes off the list, and a folded lane gives its room back", () => {
+    const { container } = draw();
+    expect(listPx(container)).toBe(want({}));
+    act(() => useLayers.setState({ collapsedLanes: ["load"] }));
+    expect(listPx(container)).toBe(want({ foldedLanes: 1 }));
+  });
+
+  it("takes the row of circles off the list while a path is shown", () => {
+    const { container } = draw();
+    expect(q(container, "[data-day-stops]")).toBeNull();
+    act(showPath);
+    expect(q(container, "[data-day-stops]")).not.toBeNull();
+    expect(listPx(container)).toBe(want({ circles: true }));
+  });
+
+  it("keeps the chart's room under the circles when the Timeline is zoomed within one day, so the bar keeps its height", () => {
+    showPath();
+    const { container } = draw();
+    const before = listPx(container);
+    act(() => usePlayhead.setState({ windowMin: MS0 + HOUR, windowMax: MS0 + 2 * HOUR }));
+    // One day is no chart, as without a path; the room stays.
+    expect(q(container, "[data-day-chart]")).toBeNull();
+    expect(q(container, "[data-day-room]")).not.toBeNull();
+    expect(listPx(container)).toBe(before);
+  });
 });
 
 describe("the five picks are mounted", () => {
@@ -183,7 +231,7 @@ describe("the five picks are mounted", () => {
     expect(useLayers.getState().barSize).toBe("line");
     expect(q(container, "[data-bar-stack]")).toBeNull();
     expect(q(container, "[data-rows-small]")).toBeNull();
-    expect(q(container, "[data-case-strip]")).not.toBeNull();
+    expect(q(container, '[role="slider"] [data-day-chart]')).not.toBeNull();
     expect(foldButton(container)).toBe(button);
     expect(document.activeElement).toBe(button);
     fireEvent.click(button);
@@ -197,7 +245,7 @@ describe("the five picks are mounted", () => {
     useLayers.setState({ barSize: "line" });
     const { container } = draw();
     expect(q(container, "[data-bar-stack]")).toBeNull();
-    expect(q(container, "[data-case-strip]")).not.toBeNull();
+    expect(q(container, '[role="slider"] [data-day-chart]')).not.toBeNull();
   });
 
   it("call 15: a pack with no rows and no lane folds straight to one line", () => {
@@ -206,7 +254,7 @@ describe("the five picks are mounted", () => {
     fireEvent.click(foldButton(container));
     expect(useLayers.getState().barSize).toBe("line");
     expect(q(container, "[data-bar-stack]")).toBeNull();
-    expect(q(container, "[data-case-strip]")).not.toBeNull();
+    expect(q(container, '[role="slider"] [data-day-chart]')).not.toBeNull();
   });
 
   it("call 15: a press on the rows' button in the stack opens the bar with the rows open and moves the focus to the rows' control", () => {
@@ -267,7 +315,7 @@ describe("the five picks are mounted", () => {
     expect(control).not.toBeNull();
     expect(control.getAttribute("aria-expanded")).toBe("false");
     expect(control.hasAttribute("aria-controls")).toBe(false);
-    expect(control.textContent).toContain("24");
+    expect(control.getAttribute("aria-label")).toContain("Total Events: 24.");
     expect(q(container, "[data-kind-lines]")).toBeNull();
     fireEvent.click(control);
     expect(control.getAttribute("aria-expanded")).toBe("true");
@@ -290,7 +338,7 @@ describe("the five picks are mounted", () => {
     const lines = qa(container, "[data-kind-line]");
     expect(lines).toHaveLength(2);
     expect(lines.map((l) => Number(q(l, "[data-kind-count]").textContent))).toEqual([1, 1]);
-    expect(q(container, "[data-kinds-fold]").textContent).toContain("2");
+    expect(q(container, "[data-kinds-fold]").getAttribute("aria-label")).toContain("Total Events: 2.");
   });
 
   it("call 17: every copy in a kind line is out of the Tab order and has an original on the track", () => {
@@ -308,7 +356,7 @@ describe("the five picks are mounted", () => {
 describe("a depth that is not drawn takes no room (r3 R3)", () => {
   const listPx = (c: HTMLElement): number => parseFloat(scroller(c).style.maxHeight);
 
-  it("with the lane folded and the rows open, the list is as tall as with the depth closed", () => {
+  it("with the lane folded and the rows open, the list has the depth's room back and the folded lane's", () => {
     useLayers.setState({ barSize: "open" });
     const { container } = draw();
     const closed = listPx(container);
@@ -317,9 +365,9 @@ describe("a depth that is not drawn takes no room (r3 R3)", () => {
     fireEvent.click(q(container, "[data-lane-lines-toggle]"));
     const withLines = listPx(container);
     expect(withLines).toBeLessThan(closed);
-    // Fold the lane: its lines leave and the list takes its room back.
+    // Fold the lane: its lines leave and the list takes their room back, and the 24 px the folded lane is lower.
     fireEvent.click(laneButton(container));
-    expect(listPx(container)).toBe(closed);
+    expect(listPx(container)).toBe(closed + 24);
     // Open it again: the lines are still open and the list gives the room up again.
     fireEvent.click(q(container, '[data-lane-small="load"] [data-lane-small-name]'));
     expect(listPx(container)).toBe(withLines);
@@ -363,21 +411,21 @@ describe("what a tick of the playhead draws again (section 8)", () => {
     useLayers.setState({ collapsedLanes: ["load"] });
     const { container } = draw();
     expect(q(container, '[data-lane-small="load"]')).not.toBeNull();
-    const before = counts.laneSmall;
+    const before = counts.laneName;
     expect(before).toBeGreaterThan(0);
     tick60();
-    expect(counts.laneSmall).toBe(before);
+    expect(counts.laneName).toBe(before);
   });
 
   it("the stack's strips are drawn 0 times after the first draw", () => {
     const { container } = draw();
     fireEvent.click(foldButton(container));
     expect(q(container, "[data-bar-stack]")).not.toBeNull();
-    const before = { bars: counts.bars, small: counts.laneSmall };
+    const before = { bars: counts.bars, small: counts.laneName };
     expect(before.bars).toBeGreaterThan(0);
     expect(before.small).toBeGreaterThan(0);
     tick60();
     expect(counts.bars).toBe(before.bars);
-    expect(counts.laneSmall).toBe(before.small);
+    expect(counts.laneName).toBe(before.small);
   });
 });

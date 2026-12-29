@@ -9,8 +9,8 @@ target-version = "py312"
 extend-exclude = [".venv", "generators"]
 
 [tool.ruff.lint]
-# E/F: pyflakes+pycodestyle · I: import order · B: bugbears (real footguns) ·
-# UP: py-version upgrades · SIM: simplifications.
+# E/F: pyflakes+pycodestyle, I: import order, B: bugbears (real footguns),
+# UP: py-version upgrades, SIM: simplifications.
 select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
@@ -28,7 +28,7 @@ python_version = "3.12"
 warn_redundant_casts = true
 warn_unused_ignores = true
 check_untyped_defs = true
-ignore_missing_imports = true   # pyproj / httpx ship without type stubs
+ignore_missing_imports = true   # sklearn and joblib ship without type stubs, concordia is not installed here
 exclude = '(^|/)(\.venv|generators)/'
 # pytest.ini sets pythonpath=. (backend/), so mypy sees tests/_rule_fixtures.py
 # as both "_rule_fixtures" (top-level) and "tests._rule_fixtures" (package path).

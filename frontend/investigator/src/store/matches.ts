@@ -1,69 +1,48 @@
-/**
- * useMatches - single active match set (or null).
- *
- * Replaces usePivotStore for the Spec 2 redesign. parentKind is
- * inferred from useSelection at open() time per the established
- * selection-driven-inference pattern (see prior session's pivot-
- * palette fix). Drives MatchesTable rendering.
- */
+/** The one open Matches: a value or a rule, or null. The left list, the strip and the globe read it. */
 import { create } from "zustand";
-import { useSelection } from "./selection";
-import { useSessionFilter } from "./session-filter";
-import { fieldSources, type MatchableField } from "../lib/matches";
-import type { EntityKind } from "../lib/entity";
+import { useLeftList } from "./left-list";
+import { useTerminalRows } from "../components/match/terminal-rows";
+import type { MatchableField } from "../lib/matches";
 
-/** Two breakout modes, one window (user-ratified 2026-06-11): field mode lists
- *  entities matching field=value (the ×N badge path); rule mode stacks the
- *  rule's authored brief card above the decision's matched events (the
- *  DecisionPill path). */
+/** Field mode lists the records with field=value (a press on a count); rule mode shows the rule,
+ *  what it read and the decision's events (a press on a risk indicator). */
 export type ActiveMatch =
-  | { mode: "field"; field: MatchableField; value: string; parentKind: EntityKind }
+  | { mode: "field"; field: MatchableField; value: string }
   | { mode: "rule"; decisionId: string };
 
 export interface MatchesState {
   active: ActiveMatch | null;
   open: (field: MatchableField, value: string) => void;
   openRule: (decisionId: string) => void;
+  /** As `open` and `openRule`, but the press on what is already open closes it. */
+  toggle: (field: MatchableField, value: string) => void;
+  toggleRule: (decisionId: string) => void;
   close: () => void;
 }
 
-/** One-thread invariant: the session FILTER is on
- *  IFF this window is open in field mode on session_id. The open window IS the
- *  filter's indicator and clear affordance (the timeline chip is gone), so the
- *  filter can never be stranded on-screen without a way out. Every transition
- *  through this store re-syncs the filter to hold the invariant. */
-function syncSessionFilter(next: ActiveMatch | null): void {
-  const sf = useSessionFilter.getState();
-  if (next?.mode === "field" && next.field === "session_id") {
-    if (sf.selectedSessionId !== next.value) sf.toggleSession(next.value);
-  } else if (sf.selectedSessionId !== null) {
-    sf.clearSession();
-  }
-}
-
-export const useMatches = create<MatchesState>((set) => ({
+export const useMatches = create<MatchesState>((set, get) => ({
   active: null,
   open: (field, value) => {
-    const selected = useSelection.getState().selected;
-    // When no entity is selected, infer a palette kind from the field's
-    // source registry rather than hard-coding "auth". Login-only fields
-    // (ip_asn, device_fp) open with the login palette; all others
-    // default to "auth" (the transaction palette - neutral for mixed
-    // fields like session_id). Hard-coding "auth" when the field is
-    // login-only mislabels the Matches window chrome.
-    const parentKind: EntityKind =
-      (selected?.kind === "entity" ? selected.entity.kind : selected?.kind) ??
-      (fieldSources(field)?.every((s) => s === "login") ? "login" : "auth");
-    const next: ActiveMatch = { mode: "field", field, value, parentKind };
-    syncSessionFilter(next);
+    const next: ActiveMatch = { mode: "field", field, value };
+    // A folded list would hide what was just opened.
+    useLeftList.getState().setFolded(false);
+    // The case holds only its own card's visits to a terminal, so the other cards' rows are asked for.
+    if (field === "terminal_id") useTerminalRows.getState().load(value);
     set({ active: next });
   },
   openRule: (decisionId) => {
-    syncSessionFilter(null);
+    useLeftList.getState().setFolded(false);
     set({ active: { mode: "rule", decisionId } });
   },
-  close: () => {
-    syncSessionFilter(null);
-    set({ active: null });
+  toggle: (field, value) => {
+    const a = get().active;
+    if (a?.mode === "field" && a.field === field && a.value === value) get().close();
+    else get().open(field, value);
   },
+  toggleRule: (decisionId) => {
+    const a = get().active;
+    if (a?.mode === "rule" && a.decisionId === decisionId) get().close();
+    else get().openRule(decisionId);
+  },
+  close: () => set({ active: null }),
 }));

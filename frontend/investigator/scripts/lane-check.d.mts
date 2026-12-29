@@ -96,6 +96,8 @@ export interface LaneFacts {
     small: boolean | null;
     laneDrop: number | null;
     stackDrop: number | null;
+    /** What the open rows' list grew by: the open bar keeps to its share, so the rows take the room a folded lane gives. */
+    listGain: number | null;
   } | null;
   /** The folded lane's small version, read after the fold. */
   small: SmallLaneFact | null;
@@ -204,7 +206,6 @@ export const LABEL_GAP_PX: number;
 export const ONE_LINE_PX: number;
 export function laneNodes(nodes: readonly LaneNode[]): LaneNode[];
 export function declaredLanes(declared: unknown, nodes: readonly LaneNode[], taken?: readonly string[]): ValidLane[];
-export function bucketsOf(rows: readonly LaneRow[], node: LaneNode, step?: number, aggregate?: 'sum' | 'max'): Bucket[];
 export function stepOf(buckets: readonly Bucket[]): number;
 export function expectedReadout(buckets: readonly Bucket[], step: number, at: number): Readout;
 export function expectedLanes(

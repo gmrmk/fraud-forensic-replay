@@ -203,20 +203,20 @@ addCssAliases(
 );
 
 describe("the generator's custom properties, by class", () => {
-  it("every emitted property has one class in all twelve cells", () => {
+  it("every emitted property has one class in every cell", () => {
     expect(split, `classes change between cells: ${split.join(", ")}`).toEqual([]);
   });
 
   it("holds both classes, and the families the source relies on", () => {
     const count = (c: Cls): number => [...names.values()].filter((v) => v === c).length;
-    expect(count("triplet")).toBeGreaterThan(20);
+    expect(count("triplet")).toBeGreaterThan(15);
     expect(count("colour")).toBeGreaterThan(20);
-    for (const n of ["--r1-rgb", "--alarm-rgb", "--panel-base", "--glass-tint", "--edge-light"]) expect(names.get(n)).toBe("triplet");
+    for (const n of ["--r1-rgb", "--alarm-rgb", "--panel-base", "--edge-light"]) expect(names.get(n)).toBe("triplet");
     for (const n of ["--r0", "--r4", "--alarm", "--r1-on-panel", "--r1-on-inspector", "--caption-on-glass", "--text-faint-on-panel"]) {
       expect(names.get(n)).toBe("colour");
     }
     expect(names.get("--kind-token")).toBe("colour"); // an index.css alias of --r1-on-panel
-    expect(names.get("--glass-fill")).toBe("other"); // a number is neither class
+    expect(names.get("--panel-hairline")).toBe("other"); // a number is neither class
   });
 });
 

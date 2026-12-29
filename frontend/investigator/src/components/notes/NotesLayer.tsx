@@ -20,7 +20,9 @@
  * through the model's hooks, so notes and marks stay out of eventTicks, counts, prominence, step keys,
  * rows, solo and day density. A press on a record's mark opens that record's window (beside the click
  * when the record has no place) and moves neither the playhead nor the selection; a press on a diamond
- * opens the note, as before.
+ * opens the note, as before. A right-click on a record's plate (a single mark, or a member of an unfolded
+ * pile) opens the record's menu (`store/tag-menu.ts`), and one on a pile's own plate opens it on all the
+ * pile's records; a diamond has no menu.
  *
  * WHY UNDER THE EDGE. A note is made at the playhead and the playhead comes back to it, so the
  * mark stands where the playhead's line stands. Inside the track, or centred on its edge, it sat
@@ -37,7 +39,7 @@
  * The diamond's fill is the fixed table's value for the note's slot (`colourCss`); a value the table
  * does not know draws the neutral grey. The same table value is the tooltip's accent.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { tip } from "../ui/Tip";
 import { GLYPH_PATHS } from "../marks/glyph-paths";
 import { DIAMOND_PX, NOTE_EDGE_PX, ROW_STEP_PX } from "../marks/geometry";
@@ -51,11 +53,11 @@ import { openSavedNote, windowPlaceNear } from "./open-note";
 import type { RecordLookup } from "./record-lookup";
 import { openRecordWindow } from "../../store/marks";
 import { useNotesStore } from "../../store/notes";
-import { useClockForm } from "../../store/clock-form";
+import { useMoment } from "../../hooks/useMoment";
+import { openTagMenuFrom } from "../../store/tag-menu";
 import { colourCss } from "../../lib/notes/colours";
 import { sortNotes } from "../../lib/notes/order";
 import { markName, markTip, pileName, pileTip } from "../../lib/tooltip-words/marks";
-import { when, when24 } from "../../lib/time-words";
 import type { TimelineProjector } from "../../lib/timeline-projector";
 import type { Note } from "../../lib/notes/types";
 
@@ -93,18 +95,19 @@ interface DiamondProps {
   note: Note;
   pct: number;
   lookup: RecordLookup | null;
-  h24: boolean;
+  /** Prints a moment. */
+  clock: (ms: number) => string;
   /** A linked note carried by no record mark: a plain diamond, with none of the note's own PASS or FAIL. */
   plain: boolean;
   /** 1 when a plate of the first row would touch the diamond: it hangs one row (`ROW_STEP_PX`) lower. */
   row: 0 | 1;
 }
 
-const Diamond = memo(function Diamond({ note, pct, lookup, h24, plain, row }: DiamondProps) {
+const Diamond = memo(function Diamond({ note, pct, lookup, clock, plain, row }: DiamondProps) {
   const fill = colourCss(note.colour) ?? FALLBACK;
   // A linked note shows no PASS or FAIL of its own, in its drawing or in its words.
   const shown = plain ? { ...note, decision: "none" as const } : note;
-  const words = timelineMarkWords(shown, (h24 ? when24 : when)(note.time), note.link && lookup ? lookup(note.link) : null);
+  const words = timelineMarkWords(shown, clock(note.time), note.link && lookup ? lookup(note.link) : null);
   return (
     <button
       type="button"
@@ -165,8 +168,6 @@ const Diamond = memo(function Diamond({ note, pct, lookup, h24, plain, row }: Di
 
 interface Props {
   project: TimelineProjector;
-  /** Kept for the caller (Timeline passes it). The marks hang under the track, so their place no longer depends on the lanes. */
-  laneCount?: number;
   lookup?: RecordLookup | null;
   /**
    * The track's width in chrome px, when the caller knows it (a test). Left out, the layer measures its
@@ -189,7 +190,7 @@ type PilePlate = Extract<TrackPlate<LaidMark>, { type: "pile" }>;
 
 export function NotesLayer({ project, lookup = null, trackPx }: Props) {
   const notes = useNotesStore((s) => s.notes);
-  const h24 = useClockForm((s) => s.h24);
+  const clock = useMoment();
   const found = lookup ?? NO_LOOKUP;
   const { views } = useMarkViews(found);
   const open = useOpenRecordKeys();
@@ -230,6 +231,20 @@ export function NotesLayer({ project, lookup = null, trackPx }: Props) {
     },
     [openRecord],
   );
+  /**
+   * A right-click on a record's plate (a single mark or a member of an unfolded column): the record's menu,
+   * with the plate as the opener. No window opens here.
+   */
+  const onContext = useCallback((key: string, e: MouseEvent<HTMLElement>) => {
+    const view = latest.current.views.find((v) => v.key === key);
+    if (view) openTagMenuFrom(e, [view.record], "plate");
+  }, []);
+  /** A right-click on a pile's own plate: the menu's list of the pile's records. */
+  const onPileContext = useCallback((keys: string[], e: MouseEvent<HTMLElement>) => {
+    // In the column's own order.
+    const records = keys.flatMap((key) => latest.current.views.find((v) => v.key === key)?.record ?? []);
+    openTagMenuFrom(e, records, "plate");
+  }, []);
   /** When focus sits inside the pile's group (on a member of its column) it goes to the pile button, so a fold never drops it to the page. */
   const focusPile = useCallback((key: string) => {
     const groups = host.current?.querySelectorAll<HTMLElement>("[data-mark-pile-group]") ?? [];
@@ -315,7 +330,6 @@ export function NotesLayer({ project, lookup = null, trackPx }: Props) {
     return out.sort((a, b) => a.time - b.time || rank(a) - rank(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }, [layout, places]);
 
-  const clock = h24 ? when24 : when;
   /** A member's words, as a single mark carries them. */
   const wordsOf = (v: MarkView, time: number) => ({
     name: markName(v.kindLabel, v.headline),
@@ -329,7 +343,7 @@ export function NotesLayer({ project, lookup = null, trackPx }: Props) {
     <div ref={host} data-marks-host className="pointer-events-none absolute inset-0">
       {items.map((it) => {
         if (it.kind === "note") {
-          return <Diamond key={it.key} note={it.note} pct={it.pct} lookup={lookup} h24={h24} plain={it.plain} row={it.row} />;
+          return <Diamond key={it.key} note={it.note} pct={it.pct} lookup={lookup} clock={clock} plain={it.plain} row={it.row} />;
         }
         if (it.kind === "pile") {
           const p = it.plate;
@@ -359,6 +373,8 @@ export function NotesLayer({ project, lookup = null, trackPx }: Props) {
               onToggle={onToggle}
               onFold={onFold}
               onMemberOpen={openRecord}
+              onMemberContext={onContext}
+              onPileContext={onPileContext}
             />
           );
         }
@@ -377,6 +393,7 @@ export function NotesLayer({ project, lookup = null, trackPx }: Props) {
             dim={v.timeline === "dim"}
             open={open.has(v.key)}
             onOpen={onOpen}
+            onContext={onContext}
           />
         );
       })}

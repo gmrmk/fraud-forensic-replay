@@ -5,13 +5,12 @@
 // cycles open, a line for each section, one line, open. Every fixture is written here. The real
 // stories' heights (102 px with the count) are checked on the built site.
 //
-// The 216 below is written out on purpose: the shell and the small versions must meet it through the
+// The 252 below is written out on purpose: the shell and the small versions must meet it through the
 // one constant, and bar-metrics-stack.test.ts pins the constant itself.
 import { useCallback, useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { TimelineShell } from "./TimelineShell";
-import { CaseStrip } from "./CaseStrip";
 import { LaneSmall } from "./LaneSmall";
 import { RowsSmall } from "./rows/RowsSmall";
 import { usePlayhead } from "../../store/playhead";
@@ -56,7 +55,7 @@ function makeRows(named: number): { set: TrackSet; ticks: RowTick[] } {
   const trackOf = new Map<string, number>();
   const ticks: RowTick[] = named === 0 ? [] : Array.from({ length: 6 }, (_, n) => {
     trackOf.set(`e${n}`, n % named);
-    return { id: `e${n}`, kind: "k", label: `e${n}`, secondary: "", facts: [], t: MIN + 3 * DAY + n * 2 * HOUR, session: null, challengeVar: null, newDevice: false, blocked: false };
+    return { id: `e${n}`, kind: "k", label: `e${n}`, secondary: "", facts: [], t: MIN + 3 * DAY + n * 2 * HOUR, challengeVar: null, newDevice: false, blocked: false };
   });
   const set: TrackSet = {
     by: "g", heading: "Group", tracks, named, trackOf, scale: null, step: 0, barPalette: "", barName: "Weight", barUnit: "kg", memberLabel: "",
@@ -102,9 +101,9 @@ function Harness({ start = "each", empty = false, solo, slots }: HarnessProps) {
       slots?.push(slot);
       return (
         <>
-          <RowsSmall set={rows.set} ticks={rows.ticks} slot={slot} grids={GRIDS} soloKey={null} inset={216} plotPx={1000} onOpen={() => { setOpened("rows"); setStep("open"); }} />
+          <RowsSmall set={rows.set} ticks={rows.ticks} slot={slot} grids={GRIDS} soloKey={null} inset={252} plotPx={1000} onOpen={() => { setOpened("rows"); setStep("open"); }} />
           {empty ? null : (
-            <LaneSmall lane={LANE} slot={slot} head={{ grids: GRIDS }} formatTime={(ms) => String(ms)} inset={216} plotPx={1000} onToggle={() => { setOpened("lane"); setStep("open"); }} />
+            <LaneSmall lane={LANE} slot={slot} head={{ grids: GRIDS }} formatTime={(ms) => String(ms)} inset={252} plotPx={1000} onToggle={() => { setOpened("lane"); setStep("open"); }} />
           )}
         </>
       );
@@ -123,7 +122,7 @@ function Harness({ start = "each", empty = false, solo, slots }: HarnessProps) {
         folded: step !== "open",
         onToggle: () => setStep((s) => NEXT[s]),
         noun: "event",
-        strip: <CaseStrip times={[MIN + 1, MIN + 4 * DAY]} seeks={false} />,
+        strip: <i data-testid="strip" />,
         solo,
         ...(step === "each" ? { more } : {}),
       }}
@@ -150,31 +149,31 @@ beforeEach(() => {
 });
 
 describe("a line for each section", () => {
-  it("puts the Timeline's line and one line for each section on one grid with a name column of 216 px", () => {
+  it("puts the slider and the hours on a line of their own under the top row, after a name column of 252 px, and then a line for each section", () => {
     const { container } = render(<Harness />);
     const stack = stackOf(container) as HTMLElement;
-    expect(stack).not.toBeNull();
-    expect(stack.getAttribute("style")).toContain("216px");
-    expect(stack.getAttribute("style")).toContain("grid");
-    const lines = stack.querySelector("[data-stack-lines]") as HTMLElement;
-    expect(lines.parentElement).toBe(stack);
-    expect(lines.getAttribute("style")).toContain("1 / span 2");
-    // The Timeline's own line: the button and the clock in the first column, the slider after them.
-    expect(stack.firstElementChild?.contains(foldButton(container))).toBe(true);
-    expect(stack.firstElementChild?.querySelector("[data-head-clock]")).not.toBeNull();
-    expect(stack.contains(slider())).toBe(true);
+    // The top row holds the button, the readout and the transport, and no slider.
+    expect(stack.hasAttribute("data-bar-head")).toBe(true);
+    const play = container.querySelector("button[aria-label^='Play']");
+    for (const part of [foldButton(container), screen.getByTestId("readout"), play]) expect(stack.contains(part)).toBe(true);
+    expect(stack.contains(slider())).toBe(false);
+    const own = slider().parentElement as HTMLElement;
+    expect(own.style.marginLeft).toBe("252px");
+    expect(own.contains(container.querySelector("[data-timeline-axis]"))).toBe(true);
+    expect(slider().contains(screen.getByTestId("strip"))).toBe(true);
     // Each section's small version stands in the lines, with a name column of the same width.
+    const lines = container.querySelector("[data-stack-lines]") as HTMLElement;
+    expect(lines.parentElement).toBe(stack.parentElement);
     expect(lines.querySelector("[data-rows-small]")).not.toBeNull();
     expect(lines.querySelector("[data-lane-small]")).not.toBeNull();
-    expect((lines.querySelector("[data-small-name]") as HTMLElement).style.width).toBe("216px");
-    expect(((lines.querySelector("[data-lane-small]") as HTMLElement).firstElementChild as HTMLElement).style.width).toBe("216px");
+    expect((lines.querySelector("[data-small-name]") as HTMLElement).style.width).toBe("252px");
+    expect(((lines.querySelector("[data-lane-small]") as HTMLElement).firstElementChild as HTMLElement).style.width).toBe("252px");
     // Each small version carries its own button.
     expect(lines.querySelector("[data-small-open]")).not.toBeNull();
     expect(lines.querySelector("[data-lane-small-name]")).not.toBeNull();
-    // Nothing of the open bar is drawn, and the transport is in the grid's last column.
+    // Nothing of the open bar is drawn.
     expect(container.querySelector("[data-timeline-gestures]")).toBeNull();
     expect(container.querySelectorAll("[data-eyes='TIMELINE-ROOT']")).toHaveLength(1);
-    expect(stack.querySelector("button[aria-label^='Play']")).not.toBeNull();
   });
 
   it("gives the lines the whole case as their scale, the slider's own", () => {
@@ -226,20 +225,18 @@ describe("a line for each section", () => {
     expect(usePlayhead.getState().playhead).toBe(PH);
   });
 
-  it("reaches one line by one more fold, and the line is B7's: no grid, no lines", () => {
+  it("reaches one line by one more fold, with the slider in the top row and no lines", () => {
     const { container } = render(<Harness />);
     const button = foldButton(container);
     fireEvent.click(button);
     expect(stackOf(container)).toBeNull();
     expect(container.querySelector("[data-stack-lines]")).toBeNull();
     expect(container.querySelector("[data-rows-small]")).toBeNull();
-    expect(slider().querySelector("[data-case-strip]")).not.toBeNull();
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    // The one line keeps the flex row it always had.
-    const row = button.parentElement?.parentElement as HTMLElement;
-    expect(row.className).toContain("flex items-center gap-4");
-    expect(row.getAttribute("style") ?? "").toBe("");
-    expect(row.hasAttribute("data-bar-stack")).toBe(false);
+    const row = container.querySelector("[data-bar-head]") as HTMLElement;
+    expect(row.contains(button)).toBe(true);
+    expect(row.contains(slider())).toBe(true);
+    expect(slider().contains(screen.getByTestId("strip"))).toBe(true);
   });
 
   it("keeps the Timeline button as one DOM node, with the focus on it, across open, each, one line and open again", () => {
@@ -281,25 +278,25 @@ describe("a line for each section", () => {
     }
   });
 
-  it("carries the row that is alone on its first line, with the control that clears it", () => {
+  it("carries the row that is alone in its top row, with the control that clears it", () => {
     const onClear = vi.fn();
     const { container } = render(<Harness solo={{ name: "Group 2", onClear }} />);
     const stack = stackOf(container) as HTMLElement;
     const clear = container.querySelector("[data-solo-clear]") as HTMLElement;
-    expect(stack.firstElementChild?.contains(clear)).toBe(true);
-    expect(follows(container.querySelector("[data-head-clock]") as Element, clear)).toBe(true);
+    expect(stack.contains(clear)).toBe(true);
+    expect(follows(screen.getByTestId("readout"), clear)).toBe(true);
     expect(follows(clear, slider())).toBe(true);
     fireEvent.click(clear);
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 
-  it("follows the visual order in the document: button, clock, slider, transport, then the rows' button, then the lane's", () => {
+  it("follows the visual order in the document: button, readout, transport, slider, then the rows' button, then the lane's", () => {
     const { container } = render(<Harness />);
-    const clock = container.querySelector("[data-head-clock]") as HTMLElement;
+    const readout = screen.getByTestId("readout");
     const play = container.querySelector("button[aria-label^='Play']") as HTMLElement;
     const rowsButton = container.querySelector("[data-small-open]") as HTMLElement;
     const laneButton = container.querySelector("[data-lane-small-name]") as HTMLElement;
-    const order = [foldButton(container), clock, slider(), play, rowsButton, laneButton];
+    const order = [foldButton(container), readout, play, slider(), rowsButton, laneButton];
     for (let i = 1; i < order.length; i += 1) expect(follows(order[i - 1], order[i]), `step ${i}`).toBe(true);
   });
 
@@ -322,8 +319,8 @@ describe("a pack with nothing to draw under a line for each section", () => {
     const { container } = render(<Harness empty />);
     const lines = container.querySelector("[data-stack-lines]") as HTMLElement;
     expect(lines.childElementCount).toBe(0);
-    expect(lines.getAttribute("style")).not.toMatch(/padding|margin|height/);
-    for (const gone of ["[data-small-plot]", "[data-small-label]", "[data-lane-small]", "[data-rows-small]"]) {
+    expect(lines.hasAttribute("style")).toBe(false);
+    for (const gone of ["[data-small-plot]", "[data-lane-small]", "[data-rows-small]"]) {
       expect(container.querySelector(gone), gone).toBeNull();
     }
     expect(container.textContent).not.toMatch(/0 to 0/i);
@@ -333,12 +330,11 @@ describe("a pack with nothing to draw under a line for each section", () => {
 });
 
 describe("the one line, with no `more`", () => {
-  it("draws no stack and keeps the row of B7", () => {
+  it("draws no stack, and the slider stands in the top row", () => {
     const { container } = render(<Harness start="line" />);
     expect(stackOf(container)).toBeNull();
     expect(container.querySelector("[data-stack-lines]")).toBeNull();
-    const row = foldButton(container).parentElement?.parentElement as HTMLElement;
-    expect(row.className).toContain("flex items-center gap-4");
-    expect(slider().contains(container.querySelector("[data-case-strip]"))).toBe(true);
+    expect(container.querySelector("[data-bar-head]")?.contains(slider())).toBe(true);
+    expect(slider().contains(screen.getByTestId("strip"))).toBe(true);
   });
 });

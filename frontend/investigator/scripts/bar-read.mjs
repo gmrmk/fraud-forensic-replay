@@ -3,8 +3,8 @@
  *
  * Each `read*` function below runs inside the page (`page.evaluate`), so it holds no closure over
  * this module: a helper it needs is written inside it. Each takes one object of selectors and
- * options and gives plain facts, with an element that is not there read as null, so a page
- * without a part gives a named rule and not a timeout. The judgment is lane-check.mjs. Nothing
+ * options (readUnderCredit takes the credit's element) and gives plain facts, with an element that
+ * is not there read as null, so a page without a part gives a named rule and not a timeout. The judgment is lane-check.mjs. Nothing
  * here waits: the crawl waits with waitFor and waitForFunction before it reads.
  *
  * Where each thing is read (the capstone playbar, GATE-1 and GATE-2):
@@ -14,10 +14,10 @@
  *   number at line     [data-lane-figure="<id>"] and its            LaneFigure.tsx, in a plot; no element when
  *                      data-lane-figure-value                       no bucket holds the playhead
  *   lane small         [data-lane-small="<id>"], [data-lane-small-plot], [data-lane-small-name] (its name text is
- *                      the first span that is not aria-hidden and not [data-lane-small-words]), [data-lane-small-range]
+ *                      the first span that is not aria-hidden and not [data-lane-small-words])
  *   rows               [data-track-rows], [data-track-plot], [data-track-header] button
- *   rows small         [data-rows-small], [data-small-plot], [data-small-label], [data-small-open], [data-small-count-figure]
- *   line for each      [data-stack-lines] in TimelineShell.tsx, the Timeline strip [data-case-strip],
+ *   rows small         [data-rows-small], [data-small-plot], [data-small-open], [data-small-count-figure]
+ *   line for each      [data-stack-lines] in TimelineShell.tsx, the Timeline strip [data-day-chart],
  *   section            the Timeline button [data-bar-fold]
  *   lane depth         [data-lane-lines-toggle], [data-lane-line-row], [data-lane-line-plot], [data-line-piece]
  *   kind lines         [data-kinds-fold], [data-kind-line], [data-kind-plot]
@@ -84,7 +84,7 @@ export const readLane = ({ id, slider }) => {
     present: lane !== null,
     nodeLabel: text('[data-magnitude-node]'),
     label: text('[data-magnitude-label]'),
-    unit: text('[data-magnitude-unit]'),
+    unit: /^The unit is (.+)\.$/m.exec(button?.getAttribute('data-tip') ?? '')?.[1] ?? null,
     readout,
     plot: box(plot),
     track: box(track),
@@ -97,7 +97,8 @@ export const readLane = ({ id, slider }) => {
 };
 
 /**
- * The lane's fold state, its height and the bottom stack's height, right now. The open plot is not
+ * The lane's fold state, its height, the bottom stack's height and that of the open rows' list (0 when
+ * the page draws none, or has the rows folded), right now. The open plot is not
  * drawn (`plotHidden`) when it is hidden, or when it is not in the document and the small version's
  * plot stands in its place; `small` is whether that plot is drawn.
  */
@@ -113,6 +114,7 @@ export const readFold = ({ id }) => {
     small: lane === null ? null : small !== null,
     height: lane ? lane.getBoundingClientRect().height : null,
     stack: Number.isFinite(stack) ? stack : null,
+    list: document.querySelector('[data-track-scroller]')?.getBoundingClientRect().height ?? 0,
   };
 };
 
@@ -151,7 +153,7 @@ export const readSmalls = ({ slider, scope }) => {
           id,
           drawn: plot !== null,
           plot: box(plot),
-          gap: gapOf([name, el.querySelector('[data-lane-small-range]')], plot),
+          gap: gapOf([name], plot),
           readout: plot ? { at: now === null ? null : Number(now), empty: figure === null, value: value === null ? null : Number(value) } : null,
         };
       })
@@ -168,11 +170,11 @@ export const readSmalls = ({ slider, scope }) => {
         expanded: toggle ? toggle.getAttribute('aria-expanded') === 'true' : null,
         plot: box(rowsPlot),
         track: box(track),
-        gap: gapOf([rowsEl.querySelector('[data-small-label]'), open?.querySelector(':scope > span:last-child') ?? null], rowsPlot),
+        gap: gapOf([open?.querySelector(':scope > span:last-child') ?? null], rowsPlot),
         figure: rowsEl.querySelector('[data-small-count-figure]') !== null,
       }
     : null;
-  return { rows, lanes, strip: box(document.querySelector('[data-case-strip]')), stackDrawn: document.querySelector('[data-stack-lines]') !== null };
+  return { rows, lanes, strip: box(document.querySelector('[data-day-chart]')), stackDrawn: document.querySelector('[data-stack-lines]') !== null };
 };
 
 /** The bar's panel height and the bottom stack's, and what is left of the sections after one more fold. */
@@ -238,6 +240,38 @@ export const readBar = ({ bar }) => {
     marker: Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null,
     credit: rect(document.querySelector('[data-map-credit]')),
   };
+};
+
+/**
+ * The first text that lies under the map credit, cut to 40 characters, or null. `credit` is the credit's
+ * element, whose children are its drawn parts. A text counts only as far as it is seen: a row that a
+ * scrolling list has cut off at its edge covers nothing, so its box is cut to every ancestor that does
+ * not let its content show outside it. Nothing above a fixed element cuts it.
+ * SHORTCUT: an absolutely placed text is cut by an ancestor it in fact escapes, one that cuts and is not
+ * positioned; follow the containing blocks if the app comes to draw such a text near the credit.
+ */
+export const readUnderCredit = (credit) => {
+  const ownText = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim() !== '');
+  const cuts = (overflow) => /^(auto|scroll|hidden|clip)$/.test(overflow);
+  const seen = (node) => {
+    let { left, right, top, bottom } = node.getBoundingClientRect();
+    for (let el = node; el.parentElement && getComputedStyle(el).position !== 'fixed'; el = el.parentElement) {
+      const style = getComputedStyle(el.parentElement);
+      const box = el.parentElement.getBoundingClientRect();
+      if (cuts(style.overflowX)) [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
+      if (cuts(style.overflowY)) [top, bottom] = [Math.max(top, box.top), Math.min(bottom, box.bottom)];
+    }
+    return right > left && bottom > top ? { left, right, top, bottom } : null;
+  };
+  const parts = [...credit.children].map((c) => c.getBoundingClientRect());
+  for (const node of document.querySelectorAll('body *')) {
+    if (credit.contains(node) || !ownText(node) || getComputedStyle(node).visibility === 'hidden') continue;
+    const b = seen(node);
+    if (b && parts.some((r) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top)) {
+      return node.textContent.trim().slice(0, 40);
+    }
+  }
+  return null;
 };
 
 /** A row of the rows section (TrackRows.tsx), which the crawl waits for in a pack with no place. */

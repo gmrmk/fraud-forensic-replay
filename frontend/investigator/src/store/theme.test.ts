@@ -1,5 +1,9 @@
 // frontend/investigator/src/store/theme.test.ts
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_COLOR, DEFAULT_THEME } from "../theme/axes";
 import {
   applyThemeAttrs,
   initialTheme,
@@ -104,10 +108,12 @@ describe("initialColor precedence", () => {
     expect(initialColor()).toBe("monochrome");
   });
 
-  it("returns DEFAULT_COLOR ('neon') when no URL param and no localStorage", () => {
+  it("opens in Quiet when no URL param and no localStorage, and the page's first paint is in the same scheme", () => {
     resetUrl();
     localStorage.clear();
-    expect(initialColor()).toBe("neon");
+    expect(initialColor()).toBe("quiet");
+    const html = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../index.html"), "utf8");
+    expect(html).toContain(`<html lang="en" data-theme="${DEFAULT_THEME}" data-color="${DEFAULT_COLOR}">`);
   });
 
   it("ignores invalid URL param and falls back to localStorage", () => {
@@ -119,7 +125,7 @@ describe("initialColor precedence", () => {
   it("ignores invalid URL param and falls back to default when localStorage also absent", () => {
     setUrlParam("color", "bogus");
     localStorage.clear();
-    expect(initialColor()).toBe("neon");
+    expect(initialColor()).toBe("quiet");
   });
 });
 
