@@ -123,6 +123,13 @@ describe("VerdictCapsule", () => {
     expect(root(container).classList.contains("whitespace-nowrap")).toBe(true);
   });
 
+  it("draws KEY TAKEOVER in its own red, and no other fail word", () => {
+    const { container } = render(
+      <VerdictCapsule segments={[{ word: "KEY TAKEOVER", tone: "fail", count: 1 }, { word: "ATO", tone: "fail", count: 1 }]} />,
+    );
+    expect(segments(container).map((s) => s.style.color)).toEqual(["var(--key-takeover)", "var(--alarm-on-panel)"]);
+  });
+
   it("the plate is the theme background at 0.9", () => {
     expect(PLATE_ALPHA).toBe(0.9);
     expect(PLATE).toBe("rgb(var(--bg-rgb) / 0.9)");

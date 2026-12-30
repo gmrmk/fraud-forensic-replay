@@ -9,6 +9,9 @@ interface Props {
   outside?: boolean;
 }
 
+/** Key takeover is red in every colour scheme; every other word takes its tone's colour. */
+const wordColour = (s: PileSegment): string => (s.word === "KEY TAKEOVER" ? "var(--key-takeover)" : TONE_STYLE[s.tone].text);
+
 /** A decision's word in its status colour: one segment per word, ×N when a pile counts several.
  *  A square neutral plate with each word in its tone. Lit is a 1 px outline in the lead tone; only
  *  opacity transitions. Visual only; the caller wraps it in the button that owns the name and the
@@ -34,7 +37,7 @@ export function VerdictCapsule({ segments, lit = false, dim = false, outside = f
           data-tone={s.tone}
           data-short={s.word.length <= 3 || undefined}
           className="flex items-center gap-1"
-          style={{ color: outside ? "var(--text-muted)" : TONE_STYLE[s.tone].text, padding: "0 6px" }}
+          style={{ color: outside ? "var(--text-muted)" : wordColour(s), padding: "0 6px" }}
         >
           {s.word}
           {s.count > 1 && <span className="tracking-normal text-[color:var(--text-muted)]">×{s.count}</span>}
