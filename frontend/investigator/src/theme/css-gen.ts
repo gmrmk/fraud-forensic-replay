@@ -6,7 +6,7 @@
 // Globe tokens are intentionally excluded - the WebGL globe reads PALETTES
 // directly from JS; emitting them here would be dead CSS.
 
-import { inspectorTextOf, tagFillOf, type ThemePalette, type PaletteTable } from "./tokens";
+import { PALETTES, inspectorTextOf, tagFillOf, type ThemePalette, type PaletteTable } from "./tokens";
 import { THEMES, COLOR_MODES } from "./axes";
 import { hexToRgbTriplet } from "./to-rgb";
 
@@ -50,6 +50,8 @@ export function paletteToCssBlock(p: ThemePalette): string {
     //    tuned for the dark globe and drop to ~1.1:1 as panel text). ──
     `  --r1-on-panel: ${onPanel.r1}; --r2-on-panel: ${onPanel.r2}; --r3-on-panel: ${onPanel.r3};`,
     `  --alarm-on-panel: ${onPanel.alarm}; --text-faint-on-panel: ${onPanel.textFaint};`,
+    // The Key takeover badge is red in every scheme: neon's alarm is a true red, legible on the badge's plate.
+    `  --key-takeover: ${PALETTES[theme].neon.onPanel.alarm};`,
     // The two slots a custom note can take beside r1 to r3, built the same way (legibleOnPanel).
     `  --r0-on-panel: ${onPanel.r0}; --r4-on-panel: ${onPanel.r4};`,
     // The bar's second lines: --text-muted, darkened in light.
